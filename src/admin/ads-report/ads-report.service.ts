@@ -208,11 +208,15 @@ export function normalizeFa(input: string): string {
 
 const TOKEN_SPLIT = /[^\u0600-\u06FF0-9a-zA-Z]+/;
 
-/** آیا نام با نام‌مترادف تطبیق می‌کند؟ تک‌واژه → تطبیق توکن؛ چندواژه → زیررشته */
+/** آیا نام با نام‌مترادف تطبیق می‌کند؟ تک‌واژه → تطبیق توکن؛ چندواژه → زیررشته.
+ *  (۲۹-۱۱) کد مرکبِ عددی مثل سایز لاستیک «900-20» یا گرید «10.00-20» —
+ *  توکن‌سازی جداکننده‌اش را می‌بُرد و هرگز به‌عنوان توکن نمی‌نشیند؛ پس
+ *  زیررشته‌ای روی نام نرمال‌شده تطبیق می‌خورد */
 function matchesAlias(normalizedName: string, tokens: Set<string>, alias: string): boolean {
   const a = normalizeFa(alias);
   if (!a) return false;
   if (a.includes(' ')) return normalizedName.includes(a);
+  if (/^[\d][\d\-./]*[-./][\d\-./]*$/.test(a)) return normalizedName.includes(a);
   return tokens.has(a);
 }
 
