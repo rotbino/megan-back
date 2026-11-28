@@ -51,6 +51,11 @@ export interface TaxonomyAttr {
   key: string;
   label: string;
   hint?: string;
+  /** وابستگی سطح ویژگی (۲۹-۱۱): خودِ ویژگی فقط وقتی معنا/نمایش دارد که
+   *  ویژگیِ `key` یکی از `any` را داشته باشد — مثلاً «وضعیت آبستنی» فقط
+   *  با جنسیت=ماده؛ «سایز باند» فقط با نوع=باند. تا پیش از برقراری شرط،
+   *  فرانت ویژگی را نشان نمی‌دهد؛ انتخابش مقدار والد را خودکار می‌نشاند */
+  when?: { key: string; any: string[] };
   options: TaxonomyAttrOption[];
 }
 
@@ -62,6 +67,7 @@ export interface TaxonomyAttrPublic {
   key: string;
   label: string;
   hint?: string;
+  when?: { key: string; any: string[] };
   options: { label: string; when?: { key: string; any: string[] } }[];
 }
 

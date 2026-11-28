@@ -363,10 +363,11 @@ export class AdsReportService {
             // (۲۹-۱۱) اتریبیوت‌های کامل = درون‌خطی + نگاشت taxonomy-attrs؛
             // در پاسخ عمومی match حذف می‌شود — مترادف‌های نام فقط سمت سرور
             // برای تطبیق نام آزاد آگهی‌ها لازم‌اند (حجم پاسخ درخت را نصف می‌کند)
-            const attrs = nodeAttrs(n).map(({ key, label, hint, options }) => ({
+            const attrs = nodeAttrs(n).map(({ key, label, hint, when, options }) => ({
               key,
               label,
               ...(hint ? { hint } : {}),
+              ...(when ? { when } : {}),
               options: options.map((o) => ({
                 label: o.label,
                 ...(o.when ? { when: o.when } : {}),
