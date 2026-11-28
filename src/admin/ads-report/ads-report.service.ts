@@ -17,7 +17,7 @@ import {
   type TaxonomyNode,
 } from './taxonomy-v2';
 import type { GetAdsReportDto, GetCatalogListDto } from './dto';
-import { PAYMENT_OPTIONS, SELLER_TYPE_OPTIONS } from './dto';
+import { CHEQUE_LABEL, PAYMENT_OPTIONS, SELLER_TYPE_OPTIONS } from './dto';
 
 /** ── (۲۸-۱۱ دور ۵) شرایط معاملهٔ عمده — فیلترهای هم‌مقیاس خریدار عمده ──
  *  همان زبان فیلتر باسکول: نوع فروشنده (کشاورز/تولیدکننده/…) + نحوهٔ پرداخت
@@ -27,13 +27,22 @@ import { PAYMENT_OPTIONS, SELLER_TYPE_OPTIONS } from './dto';
 const SELLER_TYPES = new Set<string>(SELLER_TYPE_OPTIONS);
 const PAYMENTS = new Set<string>(PAYMENT_OPTIONS);
 
-/** پاک‌سازی انتخاب کاربر — فقط مقادیر مجاز فیلترها */
+/** پاک‌سازی انتخاب کاربر — فقط مقادیر مجاز فیلترها.
+ *  (دور ۷ — بازخورد مالک): پرداخت = سوییچ چکی (نه سه گزینه) + سوییچ
+ *  حق‌العمل‌کاری برای محصولات کشاورزی */
 function sanitizeTrade(
   dto: GetCatalogListDto,
-): { sellerTypes: string[]; payments: string[]; analysisOnly: boolean; shippingOnly: boolean } {
+): {
+  sellerTypes: string[];
+  chequeOnly: boolean;
+  commissionOnly: boolean;
+  analysisOnly: boolean;
+  shippingOnly: boolean;
+} {
   return {
     sellerTypes: (dto.sellerTypes ?? []).filter((s) => SELLER_TYPES.has(s)),
-    payments: (dto.payments ?? []).filter((p) => PAYMENTS.has(p)),
+    chequeOnly: dto.chequeOnly === true,
+    commissionOnly: dto.commissionOnly === true,
     analysisOnly: dto.analysisOnly === true,
     shippingOnly: dto.shippingOnly === true,
   };
@@ -41,11 +50,20 @@ function sanitizeTrade(
 
 /** شرط‌های SQL شرایط معامله — برای مسیر خالص؛ هر گزینه = شرط مستقل */
 function tradeConds(
-  t: { sellerTypes: string[]; payments: string[]; analysisOnly: boolean; shippingOnly: boolean },
+  t: {
+    sellerTypes: string[];
+    chequeOnly: boolean;
+    commissionOnly: boolean;
+    analysisOnly: boolean;
+    shippingOnly: boolean;
+  },
 ): Prisma.ProductWhereInput[] {
   return [
     ...(t.sellerTypes.length ? [{ sellerType: { in: t.sellerTypes } }] : []),
-    ...(t.payments.length ? [{ paymentTypes: { hasSome: t.payments } }] : []),
+    // پرداخت چکی — آگهی باید «چک سررسید» را پذیرفته باشد (پیش‌فرض نقد)
+    ...(t.chequeOnly ? [{ paymentTypes: { has: CHEQUE_LABEL } }] : []),
+    // فروش حق‌العمل‌کاری — فقط محصولات کشاورزی (فرم پنل همان‌جا فعالش می‌کند)
+    ...(t.commissionOnly ? [{ commissionSale: true }] : []),
     ...(t.analysisOnly ? [{ hasAnalysis: true }] : []),
     ...(t.shippingOnly ? [{ shipping: true }] : []),
   ];
@@ -87,11 +105,15 @@ export interface AdsReportRow {
   updated_at: Date;
   /** اتریبیوت‌های استخراج‌شده از نام آزاد — فقط برای گره‌های دارای تعریف attrs */
   resolved_attrs?: Record<string, string>;
-  /** (۲۸-۱۱ دور ۵) شرایط معامله — بج کارت */
+  /** (۲۸-۱۱ دور ۵/۷) شرایط معامله — بج کارت */
   seller_type?: string | null;
   payment_types?: string[];
   has_analysis?: boolean;
   shipping?: boolean;
+  /** (دور ۷) فروش حق‌العمل‌کاری — کشاورزی */
+  commission_sale?: boolean;
+  /** (دور ۷) ویژگی‌های آزاد واقعی (باسکولی) — برچسب→مقدار */
+  extra_attrs?: Record<string, string>;
 }
 
 /** ردیف عمومی کاتالوگ v2 — بدون تلفن/وضعیت ادمین (صفحهٔ /product-filter) */
@@ -113,19 +135,26 @@ export interface PublicCatalogRow {
   photo: string | null;
   updated_at: Date;
   resolved_attrs?: Record<string, string>;
-  /** (۲۸-۱۱ دور ۵) شرایط معامله — بج کارت برای اعتماد خریدار */
+  /** (۲۸-۱۱ دور ۵/۷) شرایط معامله — بج کارت برای اعتماد خریدار */
   seller_type?: string | null;
   payment_types?: string[];
   has_analysis?: boolean;
   shipping?: boolean;
+  /** (دور ۷) فروش حق‌العمل‌کاری — کشاورزی */
+  commission_sale?: boolean;
+  /** (دور ۷) ویژگی‌های آزادِ واقعیِ آگهی (مثل «تعداد در بسته»ی باسکولی) —
+   *  برچسب→مقدار؛ چیزی که در تاکسونومی تعریف نشده ولی از دیتای واقعی آمده */
+  extra_attrs?: Record<string, string>;
 }
 
 /** (۲۸-۱۱ دور ۵) شمارش فیلترهای شرایط معامله — کنار هر گزینه، مثل بقیهٔ فاست‌ها */
 export interface PublicCatalogTradeFacets {
   /** نوع فروشنده → شمار آگهی (بقیهٔ فیلترها به‌جز خودش)؛ «نامشخص» شمرده نمی‌شود */
   sellerTypes: Record<string, number>;
-  /** نحوهٔ پرداخت → شمار آگهی که آن را می‌پذیرد */
-  payments: Record<string, number>;
+  /** (دور ۷) شمار آگهی‌هایی که چک سررسید می‌پذیرند — سوییچ «پرداخت چکی» */
+  cheque: number;
+  /** (دور ۷) شمار فروش‌های حق‌العمل‌کاری — سوییچ کشاورزی */
+  commission: number;
   /** شمار آگهی‌های دارای گواهی/آنالیز کیفیت */
   analysis: number;
   /** شمار آگهی‌های ارسال‌دار (باربری) */
@@ -556,8 +585,9 @@ export class AdsReportService {
         select: {
           id: true, productName: true, features: true, provinceId: true, cityId: true, unit: true,
           minSalePrice: true, minSaleAmount: true, stock: true, isLadder: true, updatedAt: true,
-          // (دور ۵) شرایط معامله — فیلتر/فاست در حافظه مثل بقیه
+          // (دور ۵/۷) شرایط معامله — فیلتر/فاست در حافظه مثل بقیه
           sellerType: true, paymentTypes: true, hasAnalysis: true, shipping: true,
+          commissionSale: true,
         },
       });
 
@@ -594,7 +624,8 @@ export class AdsReportService {
           moq?: boolean;
           attr?: string;
           sellerType?: boolean;
-          payment?: boolean;
+          cheque?: boolean;
+          commission?: boolean;
           analysis?: boolean;
           shipping?: boolean;
         } = {},
@@ -624,11 +655,12 @@ export class AdsReportService {
         ) {
           return false;
         }
-        if (
-          !skip.payment &&
-          trade.payments.length &&
-          !trade.payments.some((p) => (c.paymentTypes ?? []).includes(p))
-        ) {
+        // (دور ۷) سوییچ «پرداخت چکی» — آگهی باید چک سررسید را پذیرفته باشد
+        if (!skip.cheque && trade.chequeOnly && !(c.paymentTypes ?? []).includes(CHEQUE_LABEL)) {
+          return false;
+        }
+        // (دور ۷) سوییچ «فروش حق‌العمل‌کاری»
+        if (!skip.commission && trade.commissionOnly && !c.commissionSale) {
           return false;
         }
         if (!skip.analysis && trade.analysisOnly && !c.hasAnalysis) return false;
@@ -677,11 +709,13 @@ export class AdsReportService {
         const subset = enriched.filter((c) => matchC(c, { sellerType: true }));
         sellerTypeCounts[label] = subset.filter((c) => c.sellerType === label).length;
       }
-      const paymentCounts: Record<string, number> = {};
-      for (const label of PAYMENT_OPTIONS) {
-        const subset = enriched.filter((c) => matchC(c, { payment: true }));
-        paymentCounts[label] = subset.filter((c) => (c.paymentTypes ?? []).includes(label)).length;
-      }
+      // (دور ۷) سوییچ‌ها: چکی / حق‌العمل‌کاری — شمارش با بقیهٔ فیلترها به‌جز خودشان
+      const chequeCount = enriched
+        .filter((c) => matchC(c, { cheque: true }))
+        .filter((c) => (c.paymentTypes ?? []).includes(CHEQUE_LABEL)).length;
+      const commissionCount = enriched
+        .filter((c) => matchC(c, { commission: true }))
+        .filter((c) => c.commissionSale).length;
       const analysisCount = enriched
         .filter((c) => matchC(c, { analysis: true }))
         .filter((c) => c.hasAnalysis).length;
@@ -699,7 +733,8 @@ export class AdsReportService {
         attrs: attrCounts,
         trade: {
           sellerTypes: sellerTypeCounts,
-          payments: paymentCounts,
+          cheque: chequeCount,
+          commission: commissionCount,
           analysis: analysisCount,
           shipping: shippingCount,
         },
@@ -786,7 +821,7 @@ export class AdsReportService {
       const facetWhere: Prisma.ProductWhereInput = { AND: [...noLocation, ...rangeConds, ...tConds] };
       // بازهٔ واقعی — شرط با مکان و بدون بازه‌ها
       const boundsWhere: Prisma.ProductWhereInput = { AND: base };
-      const [byProvince, byCity, priceAgg, moqAgg, bySellerType, payCount, payCheque, payCredit, analysisN, shippingN] =
+      const [byProvince, byCity, priceAgg, moqAgg, bySellerType, payCheque, commissionN, analysisN, shippingN] =
         await Promise.all([
           this.prisma.product.groupBy({ by: ['provinceId'], _count: { _all: true }, where: facetWhere }),
           this.prisma.product.groupBy({ by: ['cityId'], _count: { _all: true }, where: facetWhere }),
@@ -813,35 +848,25 @@ export class AdsReportService {
               ],
             },
           }),
-          // پرداخت: سه شمارش جدا (hasSome = «یکی از» OR است؛ هر گزینه باید خودش
-          // با بقیهٔ شرط‌ها جز پرداخت شمرده شود)
+          // (دور ۷) پرداخت چکی — یک شمارش (سوییچ؛ پیش‌فرض نقد شمرده نمی‌شود)
           this.prisma.product.count({
             where: {
               AND: [
                 ...noLocation,
                 ...rangeConds,
-                ...tradeConds({ ...trade, payments: [] }),
-                { paymentTypes: { has: 'نقد' } },
+                ...tradeConds({ ...trade, chequeOnly: false }),
+                { paymentTypes: { has: CHEQUE_LABEL } },
               ],
             },
           }),
+          // (دور ۷) فروش حق‌العمل‌کاری
           this.prisma.product.count({
             where: {
               AND: [
                 ...noLocation,
                 ...rangeConds,
-                ...tradeConds({ ...trade, payments: [] }),
-                { paymentTypes: { has: 'چک سررسید' } },
-              ],
-            },
-          }),
-          this.prisma.product.count({
-            where: {
-              AND: [
-                ...noLocation,
-                ...rangeConds,
-                ...tradeConds({ ...trade, payments: [] }),
-                { paymentTypes: { has: 'اعتباری' } },
+                ...tradeConds({ ...trade, commissionOnly: false }),
+                { commissionSale: true },
               ],
             },
           }),
@@ -869,7 +894,8 @@ export class AdsReportService {
         attrs: {},
         trade: {
           sellerTypes: sellerTypeCounts,
-          payments: { 'نقد': payCount, 'چک سررسید': payCheque, 'اعتباری': payCredit },
+          cheque: payCheque,
+          commission: commissionN,
           analysis: analysisN,
           shipping: shippingN,
         },
@@ -1059,7 +1085,7 @@ export class AdsReportService {
         attrs: {},
         price: { min: null, max: null },
         moq: { min: null, max: null },
-        trade: { sellerTypes: {}, payments: {}, analysis: 0, shipping: 0 },
+        trade: { sellerTypes: {}, cheque: 0, commission: 0, analysis: 0, shipping: 0 },
       } satisfies PublicCatalogFacets,
       items: [] as PublicCatalogRow[],
     };
@@ -1073,6 +1099,7 @@ export class AdsReportService {
       minSalePrice: number; unit: string; isLadder: boolean; viewCount: number;
       createdAt: Date; updatedAt: Date;
       sellerType?: string | null; paymentTypes?: string[]; hasAnalysis?: boolean; shipping?: boolean;
+      commissionSale?: boolean;
     }>,
     withAttrs: boolean,
   ): Promise<PublicCatalogRow[]> {
@@ -1098,11 +1125,13 @@ export class AdsReportService {
       photo: r.photo,
       updated_at: r.updated_at,
       ...(r.resolved_attrs ? { resolved_attrs: r.resolved_attrs } : {}),
-      // (۲۸-۱۱ دور ۵) شرایط معامله — بج کارت
+      // (۲۸-۱۱ دور ۵/۷) شرایط معامله — بج کارت
       ...(r.seller_type != null ? { seller_type: r.seller_type } : {}),
       ...(r.payment_types?.length ? { payment_types: r.payment_types } : {}),
       ...(r.has_analysis ? { has_analysis: true } : {}),
       ...(r.shipping ? { shipping: true } : {}),
+      ...(r.commission_sale ? { commission_sale: true } : {}),
+      ...(r.extra_attrs ? { extra_attrs: r.extra_attrs } : {}),
     }));
   }
 
@@ -1114,6 +1143,7 @@ export class AdsReportService {
       minSalePrice: number; unit: string; isLadder: boolean; viewCount: number;
       createdAt: Date; updatedAt: Date; features?: unknown;
       sellerType?: string | null; paymentTypes?: string[]; hasAnalysis?: boolean; shipping?: boolean;
+      commissionSale?: boolean;
     }>,
     withAttrs: boolean,
   ): Promise<AdsReportRow[]> {
@@ -1175,12 +1205,39 @@ export class AdsReportService {
         ...(withAttrs && v2Key
           ? { resolved_attrs: resolveProductAttrs(p.productName, p.features, effectiveAttrs(v2Key)) }
           : {}),
-        // (۲۸-۱۱ دور ۵) شرایط معامله — عبور مستقیم برای بج کارت
+        // (۲۸-۱۱ دور ۵/۷) شرایط معامله — عبور مستقیم برای بج کارت
         ...(p.sellerType != null ? { seller_type: p.sellerType } : {}),
         ...(p.paymentTypes?.length ? { payment_types: p.paymentTypes } : {}),
         ...(p.hasAnalysis ? { has_analysis: true } : {}),
         ...(p.shipping ? { shipping: true } : {}),
+        ...(p.commissionSale ? { commission_sale: true } : {}),
+        // (دور ۷) ویژگی‌های آزادِ واقعی (باسکولی مثل «تعداد در بسته») — آن‌هایی
+        // که به اتریبیوت تعریف‌شدهٔ همین گره نمی‌خورند، با برچسب خودشان
+        // به کارت می‌آیند؛ مبنای دادهٔ واقعی نه ساختگی
+        ...(Object.keys(extraFreeAttrs(p.features, v2Key)).length
+          ? { extra_attrs: extraFreeAttrs(p.features, v2Key) }
+          : {}),
       };
     });
   }
+}
+
+/** (دور ۷) ویژگی‌های آزادِ واقعیِ آگهی — features ای که به هیچ اتریبیوتِ
+ *  تعریف‌شدهٔ گرهٔ v2 خودش نمی‌خورد (مثل «تعداد در بسته»ی ایمپورت باسکولی)؛
+ *  خروجی = برچسب→مقدار برای نمایش روی کارت؛ چیزی که مپ است در resolved_attrs است */
+export function extraFreeAttrs(
+  features: unknown,
+  v2Key: string | null,
+): Record<string, string> {
+  if (!Array.isArray(features) || features.length === 0) return {};
+  const attrs = v2Key ? effectiveAttrs(v2Key) : [];
+  const out: Record<string, string> = {};
+  for (const f of features) {
+    if (!f || typeof f.key !== 'string' || typeof f.value !== 'string') continue;
+    const value = f.value.trim();
+    if (!value) continue;
+    const hits = attrs.some((a) => a.key === f.key || a.label === f.key);
+    if (!hits) out[f.key] = value;
+  }
+  return out;
 }

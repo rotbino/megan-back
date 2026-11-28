@@ -255,6 +255,13 @@ export class CreateProductDto {
   @IsBoolean()
   shipping?: boolean;
 
+  /** (۲۸-۱۱ دور ۷) فروش حق‌العمل‌کاری — فقط محصولات کشاورزی؛ فرم همان‌جا
+   *  سوییچش را نشان می‌دهد؛ فیلتر پیشرفته با سوییچ «فروش حق‌العمل‌کاری» می‌گیرد */
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  commissionSale?: boolean;
+
   /** URLهای عمومی حاصل از uploadImage (حداکثر ۴ عکس مثل پاسکال) */
   @IsOptional()
   @IsArray()

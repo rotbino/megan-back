@@ -554,6 +554,9 @@ model Product {
   hasAnalysis  Boolean @default(false) @map("has_analysis")
   /// ارسال با باربری — فروشنده بار را می‌فرستد
   shipping    Boolean @default(false) @map("shipping")
+  /// (۲۸-۱۱ دور ۷) فروش حق‌العمل‌کاری — فقط محصولات کشاورزی؛ فروشنده از فرم
+  /// پنل فعالش می‌کند و خریدار در فیلتر پیشرفته سوییچ «فروش حق‌العمل‌کاری» می‌گیرد
+  commissionSale Boolean @default(false) @map("commission_sale")
 
   /// (۱۸-۱۱ «ثبت گروهی محصول») آگهیِ ایمپورت‌شدهٔ پیشینی که مالکش هنوز با
   /// دکمهٔ «ایمپورت از وب» اجازه/اطلاع خود را نداده — در پنل خودِ مالک

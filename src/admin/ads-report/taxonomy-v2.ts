@@ -2352,9 +2352,19 @@ export function taxonomySubtreeKeys(key: string): string[] {
 /** زنجیرهٔ اتریبیوت‌های مؤثر روی یک گره — از ریشه تا خود گره (ارث‌بری) */
 export function effectiveAttrs(key: string): TaxonomyAttr[] {
   const chain = flattenTaxonomy().filter((n) => key === n.key || key.startsWith(`${n.key}.`));
-  const attrs: TaxonomyAttr[] = [];
-  for (const n of chain) if (n.attrs?.length) attrs.push(...n.attrs);
-  return attrs;
+  // (۲۸-۱۱ دور ۷) کلید تکراری = اتریبیوت عمومیِ خانواده + نسخهٔ تخصصیِ برگ
+  // (مثل درجه کیفیتِ agri.fruit و درجه کیفیتِ agri.fruit.apple) — تعریفِ برگ
+  // بر خانواده مقدم است؛ ترتیب نهایی همچنان خانواده-اول (شروع از عمومی‌ها)
+  const out: TaxonomyAttr[] = [];
+  const seen = new Set<string>();
+  for (const n of [...chain].reverse()) {
+    for (const a of n.attrs ?? []) {
+      if (seen.has(a.key)) continue;
+      seen.add(a.key);
+      out.push(a);
+    }
+  }
+  return out.reverse();
 }
 
 /** مسیر نمایشی نام‌ها — مثل «کشاورزی و باغبانی ← حبوبات ← نخود» */

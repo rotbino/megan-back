@@ -169,11 +169,12 @@ export interface ProductDto {
   status: string;
   features?: Array<{ key: string; value: string }>;
   rejectionReasons?: string[];
-  /** (۲۸-۱۱ دور ۵) شرایط معاملهٔ عمده — فرم ویرایش برای پیش‌پر کردن همین‌ها را می‌خواند */
+  /** (۲۸-۱۱ دور ۵/۷) شرایط معاملهٔ عمده — فرم ویرایش برای پیش‌پر کردن همین‌ها را می‌خواند */
   sellerType?: string | null;
   paymentTypes?: string[];
   hasAnalysis?: boolean;
   shipping?: boolean;
+  commissionSale?: boolean;
 }
 
 /** قالب تاریخ پاسکال: «YYYY-MM-DD HH:mm:ss» */
@@ -876,6 +877,7 @@ export class ProductsService {
         paymentTypes: dto.paymentTypes ?? [],
         hasAnalysis: dto.hasAnalysis ?? false,
         shipping: dto.shipping ?? false,
+        commissionSale: dto.commissionSale ?? false,
         status: 'pending',
         userId: user.id,
         // فروشنده ویژه = بسته فعال — denorm برای سورت لیست (۳۰-۱۰)
@@ -1302,6 +1304,7 @@ export class ProductsService {
         paymentTypes: dto.paymentTypes ?? [],
         hasAnalysis: dto.hasAnalysis ?? false,
         shipping: dto.shipping ?? false,
+        commissionSale: dto.commissionSale ?? false,
         // بدون تایید مجدد (خواسته مالک ۴-۱۱): وضعیت فعلی می‌ماند؛ فقط ردشده
         // برای بازبینیِ اصلاحات به «در انتظار» می‌رود
         status: p.status === 'rejected' ? 'pending' : p.status,
@@ -1873,11 +1876,12 @@ export class ProductsService {
       status: string;
       features: unknown;
       rejectionReasons: unknown;
-      // (۲۸-۱۱ دور ۵) شرایط معاملهٔ عمده
+      // (۲۸-۱۱ دور ۵/۷) شرایط معاملهٔ عمده
       sellerType?: string | null;
       paymentTypes?: string[];
       hasAnalysis?: boolean;
       shipping?: boolean;
+      commissionSale?: boolean;
       createdAt: Date;
       updatedAt: Date;
     },
@@ -1959,6 +1963,7 @@ export class ProductsService {
       paymentTypes: Array.isArray(p.paymentTypes) ? p.paymentTypes : [],
       hasAnalysis: p.hasAnalysis === true,
       shipping: p.shipping === true,
+      commissionSale: p.commissionSale === true,
       ...(p.status !== 'confirmed' ? { rejectionReasons } : {}),
     };
   }
