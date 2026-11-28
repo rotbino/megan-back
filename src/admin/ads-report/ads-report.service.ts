@@ -12,8 +12,10 @@ import {
   effectiveAttrs,
   findTaxonomyNode,
   flattenTaxonomy,
+  nodeAttrs,
   taxonomyPath,
   type TaxonomyAttr,
+  type TaxonomyAttrPublic,
   type TaxonomyNode,
 } from './taxonomy-v2';
 import type { GetAdsReportDto, GetCatalogListDto } from './dto';
@@ -77,7 +79,9 @@ export interface TaxonomyCountNode {
   /** مثال «نوع کالا» — فقط برگ‌ها (۲۷-۱۱)؛ پلیس‌هولدر فرم‌های فرانت */
   example?: string;
   count: number;
-  attrs?: TaxonomyAttr[];
+  /** (۲۹-۱۱) اتریبیوت‌های عمومی — بدون match (مترادف‌های نام فقط
+   *  سمت سرور لازم‌اند؛ حذفش حجم پاسخ درخت را نصف می‌کند) */
+  attrs?: TaxonomyAttrPublic[];
   children?: TaxonomyCountNode[];
 }
 
@@ -356,13 +360,25 @@ export class AdsReportService {
 
         const build = (nodes: TaxonomyNode[]): TaxonomyCountNode[] =>
           nodes.map((n) => {
+            // (۲۹-۱۱) اتریبیوت‌های کامل = درون‌خطی + نگاشت taxonomy-attrs؛
+            // در پاسخ عمومی match حذف می‌شود — مترادف‌های نام فقط سمت سرور
+            // برای تطبیق نام آزاد آگهی‌ها لازم‌اند (حجم پاسخ درخت را نصف می‌کند)
+            const attrs = nodeAttrs(n).map(({ key, label, hint, options }) => ({
+              key,
+              label,
+              ...(hint ? { hint } : {}),
+              options: options.map((o) => ({
+                label: o.label,
+                ...(o.when ? { when: o.when } : {}),
+              })),
+            }));
             const out: TaxonomyCountNode = {
               key: n.key,
               name: n.name,
               count: counts.get(n.key) ?? 0,
               ...(n.icon ? { icon: n.icon } : {}),
               ...(n.example ? { example: n.example } : {}),
-              ...(n.attrs?.length ? { attrs: n.attrs } : {}),
+              ...(attrs.length ? { attrs } : {}),
             };
             if (n.children?.length) out.children = build(n.children);
             return out;

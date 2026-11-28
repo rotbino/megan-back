@@ -26,6 +26,14 @@
  * برگ‌ها به‌تدریج و با تأیید مالک اتریبیوت می‌گیرند.
  */
 
+// (۲۹-۱۱) قانون کلی اتریبیوت‌ها (خواستهٔ مالک): اتریبیوت‌های عمومی‌تر روی
+// گره‌های بالاتر (ریشه → شاخه → خانواده → برگ) تعریف می‌شوند و فرزندان
+// به ارث می‌برند — تعریف خاص‌تر همان کلید را می‌پوشاند. تعریف‌های درون‌خطی
+// همین فایل + تعریف‌های تکمیلی فایل‌های taxonomy-attrs/<شاخه>.ts با nodeAttrs
+// به هم می‌چسبند؛ اتریبیوت‌های یونیورسال (بسته‌بندی/برند/درجه/کشور مبدأ)
+// روی ۱۵ ریشه می‌نشینند و همهٔ ۶۱۳ برگ به‌ارث می‌برندشان.
+import { TAXONOMY_ATTRS_V2 } from './taxonomy-attrs';
+
 export interface TaxonomyAttrOption {
   /** برچسب نمایش */
   label: string;
@@ -44,6 +52,17 @@ export interface TaxonomyAttr {
   label: string;
   hint?: string;
   options: TaxonomyAttrOption[];
+}
+
+/** اتریبیوت عمومی‌شدهٔ پاسخ getTree — بدون match (۲۹-۱۱): مترادف‌های
+ *  نامِ آزاد فقط سمت سرور برای resolveProductAttrs لازم‌اند؛ حذفشان از
+ *  پاسخ درخت، حجم آن را با تعریف اتریبیوت همهٔ ۶۱۳ برگ نصف می‌کند.
+ *  فرانت (فیلتر + فرم ویژگی‌ها) فقط label/when را می‌خواهد. */
+export interface TaxonomyAttrPublic {
+  key: string;
+  label: string;
+  hint?: string;
+  options: { label: string; when?: { key: string; any: string[] } }[];
 }
 
 export interface TaxonomyNode {
@@ -2318,12 +2337,23 @@ export interface FlatTaxonomyNode extends TaxonomyNode {
   parentKey: string | null;
 }
 
+/** اتریبیوت‌های نهایی یک گره — تعریف درون‌خطی + تعریف تکمیلی نگاشت‌شده
+ *  (taxonomy-attrs/<شاخه>.ts). ادغام ساده: کلید تکراری بین این دو نباید
+ *  بیفتد (اسکریپت اعتبارسنجی چک می‌کند)؛ ارث‌بری/پوشایش عمق‌ها را
+ *  effectiveAttrs انجام می‌دهد */
+export function nodeAttrs(n: TaxonomyNode): TaxonomyAttr[] {
+  const extra = TAXONOMY_ATTRS_V2[n.key];
+  if (!extra?.length) return n.attrs ?? [];
+  return [...(n.attrs ?? []), ...extra];
+}
+
 /** همهٔ گره‌ها به‌صورت مسطح — ترتیب عمق-اول مثل ظاهر درخت */
 export function flattenTaxonomy(roots: TaxonomyNode[] = TAXONOMY_V2_ROOTS): FlatTaxonomyNode[] {
   const out: FlatTaxonomyNode[] = [];
   const walk = (nodes: TaxonomyNode[], level: number, parentKey: string | null) => {
     for (const n of nodes) {
-      out.push({ ...n, level, parentKey });
+      const attrs = nodeAttrs(n);
+      out.push(attrs.length ? { ...n, level, parentKey, attrs } : { ...n, level, parentKey });
       if (n.children?.length) walk(n.children, level + 1, n.key);
     }
   };
