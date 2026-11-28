@@ -207,7 +207,9 @@ export function resolveAttrsForName(
  *  فروشنده در پنل ویژگی‌های کالا را از اتریبیوت‌های دسته‌اش انتخاب می‌کند
  *  (features با key = کلید یا برچسب ویژگی، value = برچسب گزینه/نام‌مترادف)؛
  *  دستی بر نام‌محور مقدم است؛ مقدار دستی فقط وقتی پذیرفته می‌شود که به یک
- *  گزینهٔ معتبر همان ویژگی بخورد — گزینهٔ «سایر/بدون برند» هم مثل بقیه. */
+ *  گزینهٔ معتبر همان ویژگی بخورد — گزینهٔ «سایر/بدون برند» هم مثل بقیه.
+ *  (دور ۶) مقدار آزاد «سایر» — وقتی به هیچ گزینه‌ای نمی‌خورد، متن خودِ
+ *  فروشنده همان‌طور خام برگردد تا روی کارت دیده شود و فیلتر «سایر» بگیردش */
 export function resolveProductAttrs(
   productName: string,
   features: unknown,
@@ -225,6 +227,7 @@ export function resolveProductAttrs(
       (o) => o.label === value || o.match.includes(value),
     );
     if (opt) out[attr.key] = opt.label;
+    else out[attr.key] = value;
   }
   return out;
 }
@@ -241,7 +244,13 @@ function passesAttrFilter(
   for (const attr of attrs) {
     const wanted = selection[attr.key];
     if (!wanted || wanted.size === 0) continue;
-    if (!wanted.has(resolved[attr.key] ?? '')) return false;
+    const val = resolved[attr.key] ?? '';
+    if (wanted.has(val)) continue;
+    // (دور ۶) «سایر» — گزینهٔ علامتِ «بقیهٔ برندها/مقادیر»: مقدار آزادِ فرم
+    // فروشنده (مثل برند دلخواه که در هیچ گزینه‌ای نیست) هم اینجا بیاید؛
+    // آگهیِ اصلاً-بدون-مقدار نمی‌آید («سایر» یعنی دارد، ولی بیرونِ لیست)
+    if (val && wanted.has('سایر') && !attr.options.some((o) => o.label === val)) continue;
+    return false;
   }
   return true;
 }

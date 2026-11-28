@@ -14,6 +14,8 @@ import { PresenceModule } from '../presence/presence.module';
   imports: [AuthModule, CategoriesModule, LocationsModule, UploadsModule, CallsModule, PresenceModule],
   controllers: [ProductsController],
   providers: [ProductsService, WebImportService],
-  exports: [ProductsService],
+  // WebImportService هم export شد (دور ۶): TasksService وضعیت ایمپورتِ کاربر
+  // (واجد شرایط / هنوز ایمپورت نزده) برای تسک «ایمپورت یک‌دقیقه‌ای» می‌خواند.
+  exports: [ProductsService, WebImportService],
 })
 export class ProductsModule {}

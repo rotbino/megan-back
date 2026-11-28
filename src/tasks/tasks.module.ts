@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
+import { ProductsModule } from '../products/products.module';
 import { TasksController } from './tasks.controller';
 import { TasksService } from './tasks.service';
 
@@ -7,7 +8,9 @@ import { TasksService } from './tasks.service';
 @Module({
   // AuthModule: JwtModule/JwtService را export می‌کند — JwtAuthGuard به آن
   // برای امضای توکن نیاز دارد (الگوی همهٔ ماژول‌های گارددار).
-  imports: [AuthModule],
+  // ProductsModule (دور ۶): WebImportService — وضعیت ایمپورت از وب برای
+  // تسک «محصولات خود را در یک دقیقه ایمپورت کنید» (خواستهٔ مالک).
+  imports: [AuthModule, ProductsModule],
   controllers: [TasksController],
   providers: [TasksService],
   exports: [TasksService],
