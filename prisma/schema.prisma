@@ -1867,3 +1867,140 @@ model AffiliateSetting {
   updatedBy String? @map("updated_by") @db.ObjectId
   updatedAt DateTime @updatedAt
 }
+
+// ─── CRM دعوت (۱-۱۲) ─────────────────────────────────────────────────────────
+// پنل «سی‌آرام دعوت» — فعال‌سازی کاربران ایمپورت‌شدهٔ باسکول توسط تیم پشتیبان.
+// مدل‌ها عمداً رابطهٔ Prisma به User ندارند (id رشتهٔ ساده مثل الگوی File و
+// پرس‌وجوهای raw importer) — چرخهٔ عمر سرنخ با aggregationهای زندهٔ User/Product
+// سینک می‌شود، نه با join.
+
+/// پشتیبان — عضو تیم دعوت. مدیر هم یک پشتیبان با isManager=true است.
+/// حساب ورودش (اختیاری) AdminUser با role=SUPPORTER است؛ لینک دعوتش با
+/// کد رفرال روی User همتایش (زیرمجموعه‌گیری و پاداش آینده).
+model CrmSupporter {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  name      String
+  /// شماره موبایل پشتیبان — یکتا؛ هم برای تماس‌های واقعی هم به‌عنوان username ورود
+  phone     String   @unique
+  /// AdminUser وصل به این پشتیبان (role=SUPPORTER) — ورود پنل CRM
+  adminUserId String? @map("admin_user_id") @db.ObjectId
+  /// User پشتیبان — برای کد رفرال/زیرمجموعه‌های لینک دعوت
+  userId    String?  @map("user_id") @db.ObjectId
+
+  /// گره‌های دستهٔ سپرده‌شده — id عددی تاکسونومی (ریشه یا هر زیرگروه؛
+  /// ترکیبی و بدون محدودیت تعداد؛ دامنهٔ دید پشتیبان = اجتماع زیردرخت‌ها)
+  categoryIds Int[]  @map("category_ids")
+
+  /// سهمیهٔ تماس جدید روزانه (کارتابل) — خواستهٔ مالک: حداقل ۳۰
+  dailyTarget Int     @default(30) @map("daily_target")
+  isManager   Boolean @default(false) @map("is_manager")
+  isActive    Boolean @default(true) @map("is_active")
+  note        String?
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive])
+}
+
+/// سرنخ — یک کاربر باسکولی که فرایند دعوتش شروع شده. فیلدهای آماری
+/// snapshot هستند (هنگام شروع/سینک تازه می‌شوند) برای سورت/فیلتر سبک؛
+/// حقیقت زنده همیشه از User/Product خوانده می‌شود.
+model CrmLead {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId      String   @map("user_id") @db.ObjectId
+  /// شماره موبایل کاربر هدف — یکتا (کلید شروع دعوت)
+  phone       String   @unique
+
+  /// پشتیبانِ مالک فرایند (null = رهاشده/برگشتی به استخر)
+  supporterId String?  @map("supporter_id") @db.ObjectId
+
+  /// قیف دعوت — فقط به جلو می‌رود مگر OPTED_OUT:
+  /// NEW → CALLED → AGREED → LINK_SENT → LOGGED_IN → IMPORTED → ACTIVE
+  /// OPTED_OUT جدا است (درخواست خود کاربر: اکانت غیرفعال شد)
+  stage       String   @default("NEW")
+  stageChangedAt DateTime? @map("stage_changed_at")
+
+  // ── snapshot (سینک/شروع تازه می‌کند) ──
+  adsCount        Int       @default(0) @map("ads_count")
+  lastPriceUpdateAt DateTime? @map("last_price_update_at")
+  lastLoginAt     DateTime? @map("last_login_at")
+  provinceId      Int?
+  cityId          Int?
+  /// دستهٔ اصلی کاربر (پرمصرف‌ترین دستهٔ آگهی‌هایش) — برای گزارش به تفکیک گروه
+  categoryId      Int?
+  /// امتیاز اهمیت ۰..۱۰۰ — تازگی آپدیت باسکول + تعداد آگهی + پرمیوم/احراز
+  score           Int       @default(0)
+  /// آخرین رویداد خودکار کاربر که سینک دید (login/import/price)
+  lastEventAt     DateTime? @map("last_event_at")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([supporterId, stage])
+  @@index([stage])
+  @@index([userId])
+}
+
+/// یاداشت تایم‌لاین سرنخ — هم پشتیبان می‌نویسد هم سیستم (رویدادهای خودکار)
+model CrmLeadNote {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+  leadId String @map("lead_id") @db.ObjectId
+
+  /// SUPPORTER | SYSTEM | MANAGER
+  authorType String
+  authorId   String? @map("author_id") @db.ObjectId
+  authorName String? @map("author_name")
+  /// CALL | SMS | NOTE | STAGE | ACCOUNT | EVENT | START
+  kind       String
+  text       String
+  /// متادیتا (نتیجهٔ تماس، لینک پیامک، مرحلهٔ قبل/بعد و…)
+  meta       Json?
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([leadId, createdAt(sort: Desc)])
+}
+
+/// تسک کارتابل پشتیبان — تا «انجام» شود همان‌جا می‌ماند (خواستهٔ مالک)
+model CrmTask {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+  leadId String @map("lead_id") @db.ObjectId
+  /// پشتیبان مالک تسک — null = تسک رهاشده (سرنخ به استخر برگشته)
+  supporterId String? @map("supporter_id") @db.ObjectId
+
+  /// FIRST_CALL | FOLLOWUP | TRAINING | PRICE | OTHER
+  type   String @default("FOLLOWUP")
+  title  String
+  /// موعد — سررسی/امروز/آینده از همین فیلد جدا می‌شود
+  dueAt  DateTime @map("due_at")
+  /// OPEN | DONE | CANCELED
+  status String @default("OPEN")
+  doneAt DateTime? @map("done_at")
+  /// نتیجه/متن خلاصهٔ هنگام انجام
+  result String?
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt
+
+  @@index([supporterId, status, dueAt])
+  @@index([leadId, status, dueAt(sort: Desc)])
+}
+
+/// اطلاع‌رسانی درون-CRM برای پشتیبان — «فلان کاربر وارد شد/قیمت آپدیت کرد»
+model CrmNotification {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+  supporterId String @map("supporter_id") @db.ObjectId
+  leadId String? @map("lead_id") @db.ObjectId
+
+  /// LOGIN | IMPORT | PRICE | STAGE | TASK_OVERDUE | LEAD_NEW
+  type  String
+  title String
+  body  String?
+  readAt DateTime? @map("read_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([supporterId, readAt])
+  @@index([supporterId, createdAt(sort: Desc)])
+}

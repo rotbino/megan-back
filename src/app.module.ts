@@ -37,6 +37,7 @@ import { ServiceSignupsModule } from './service-signups/service-signups.module';
 import { ImporterModule } from './importer/importer.module';
 import { AdminModule } from './admin/admin.module';
 import { CatalogV2Module } from './catalog-v2/catalog-v2.module';
+import { CrmModule } from './crm/crm.module';
 
 /**
  * ریشه API مگان — فقط ماژول‌های ویژگی؛ زیرساخت مشترک در CommonModule
@@ -78,6 +79,7 @@ import { CatalogV2Module } from './catalog-v2/catalog-v2.module';
     TasksModule, // تسک‌های کاربر — کارهای مهم مانده برای زنگولهٔ اعلان (۱۱-۱۱ دور ۴)
     ServiceSignupsModule, // ثبت‌نام سرویس‌های تخصصی — ریتو/همخرید از /services (۱۱-۱۲)
     ImporterModule, // ایمپورتر پاسکال — ابزار داخلی ادمین /api/v1/importer (۱۳-۱۱)
+    CrmModule, // سی‌آرام دعوت — پنل تیم فعال‌سازی کاربران باسکولی (۳۰-۱۱)
     AdminModule, // پنل ادمین — کد کاملاً جدا در src/admin/
     CatalogV2Module, // کاتالوگ عمومی v2 — صفحهٔ /product-filter (مهاجرت موازی ۱۶-۱۱)
   ],

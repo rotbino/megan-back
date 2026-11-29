@@ -1,0 +1,93 @@
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  Max,
+  Min,
+  MinLength,
+} from 'class-validator';
+
+/** فیلترهای استخر سرنخ‌ها — همه اختیاری؛ مقادیر از URL می‌آیند (فیلتر ماندگار) */
+export class CrmPoolQueryDto {
+  @IsOptional() @IsString() q?: string;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(5) @Max(50) pageSize?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt() provinceId?: number;
+  @IsOptional() @Type(() => Number) @IsInt() cityId?: number;
+
+  /** فقط کاربرانی که آپدیت قیمت باسکولشان تازه‌تر از این پنجره است — «داغ‌ها» */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(3650) recencyDays?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) adsMin?: number;
+  @IsOptional() @Type(() => Boolean) premiumOnly?: boolean;
+  @IsOptional() @Type(() => Boolean) contactableOnly?: boolean;
+  @IsOptional() @IsIn(['never', 'logged']) loginStatus?: 'never' | 'logged';
+  @IsOptional() @IsIn(['score', 'recency', 'ads']) sort?: 'score' | 'recency' | 'ads';
+}
+
+export class CrmStartDto {
+  @IsArray() @IsString({ each: true }) userIds!: string[];
+}
+
+export class CrmNoteDto {
+  @IsString() @MinLength(1) @Length(1, 2000) text!: string;
+}
+
+export class CrmCallDto {
+  @IsIn(['AGREED', 'REFUSED', 'NO_ANSWER', 'CALL_LATER', 'OPT_OUT']) outcome!: string;
+  @IsOptional() @IsString() @Length(0, 1000) text?: string;
+  /** چند روز بعد تماس پیگیری — خالی = پیش‌فرض بر اساس نتیجه */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(60) followUpDays?: number;
+  @IsOptional() @IsString() taskId?: string;
+}
+
+export class CrmScheduleDto {
+  @IsOptional() @IsIn(['FIRST_CALL', 'FOLLOWUP', 'TRAINING', 'PRICE', 'OTHER']) type?: string;
+  @IsOptional() @IsString() @Length(0, 120) title?: string;
+  @IsISO8601() dueAt!: string;
+}
+
+export class CrmAccountDto {
+  @Type(() => Boolean) @IsBoolean() active!: boolean;
+}
+
+export class CrmTasksQueryDto {
+  @IsOptional() @Type(() => Boolean) includeSuggestions?: boolean;
+}
+
+export class CrmTaskDoneDto {
+  @IsOptional() @IsString() @Length(0, 300) result?: string;
+}
+
+export class CrmNotificationsReadDto {
+  @IsOptional() @IsArray() @IsString({ each: true }) ids?: string[];
+  @IsOptional() @Type(() => Boolean) all?: boolean;
+}
+
+/** ساخت/ویرایش پشتیبان — فقط مدیر */
+export class CrmSupporterCreateDto {
+  @IsString() @MinLength(2) @Length(2, 60) name!: string;
+  @IsString() @Matches(/^09\d{9}$/, { message: 'شمارهٔ موبایل معتبر نیست' }) phone!: string;
+  @IsOptional() @IsString() @MinLength(6) @Length(6, 40) password?: string;
+  @IsOptional() @IsArray() @IsInt({ each: true }) categoryIds?: number[];
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) dailyTarget?: number;
+  @IsOptional() @IsString() @Length(0, 300) note?: string;
+}
+
+export class CrmSupporterUpdateDto {
+  @IsOptional() @IsString() @MinLength(2) @Length(2, 60) name?: string;
+  @IsOptional() @IsString() @Matches(/^09\d{9}$/, { message: 'شمارهٔ موبایل معتبر نیست' }) phone?: string;
+  @IsOptional() @IsString() @MinLength(6) @Length(6, 40) password?: string;
+  @IsOptional() @IsArray() @IsInt({ each: true }) categoryIds?: number[];
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) dailyTarget?: number;
+  @IsOptional() @Type(() => Boolean) @IsBoolean() isActive?: boolean;
+  @IsOptional() @IsString() @Length(0, 300) note?: string | null;
+}
