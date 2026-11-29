@@ -18,6 +18,14 @@ export const METALS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "hint": "کارخانهٔ تولیدکننده یا مبدأ بار؛ نسخهٔ تخصصی برند برای آهن‌آلات",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "ذوب آهن",
           "match": [
             "ذوب آهن",
@@ -441,6 +449,14 @@ export const METALS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "کارخانه / مبدأ",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "فولاد مبارکه",
           "match": [
             "مبارکه"
@@ -679,6 +695,14 @@ export const METALS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "کارخانه",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "فولاد اهواز",
           "match": [
@@ -1823,6 +1847,14 @@ export const METALS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند / کارخانه",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "آلومینیوم المهدی",
           "match": [
             "المهدی"
@@ -2424,6 +2456,14 @@ export const METALS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "مس ایران (ملی صنایع)",
           "match": [
             "مس ایران",
@@ -2685,6 +2725,14 @@ export const METALS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "معدن / تولیدکننده",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "گل گهر",
           "match": [
             "گل گهر"
@@ -2750,6 +2798,14 @@ export const METALS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "کارخانه",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "چادرملو",
           "match": [

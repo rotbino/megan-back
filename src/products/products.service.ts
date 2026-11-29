@@ -10,6 +10,7 @@ import { LocationsService } from '../locations/locations.service';
 import { UploadsService } from '../uploads/uploads.service';
 import { CallsService, dailyCallLimit } from '../calls/calls.service';
 import { PresenceService } from '../presence/presence.service';
+import { normSellerType } from '../admin/ads-report/dto';
 import { SecurityService } from '../security/security.service';
 import type { AuthUser } from '../common/guards';
 import type {
@@ -174,6 +175,8 @@ export interface ProductDto {
   paymentTypes?: string[];
   hasAnalysis?: boolean;
   shipping?: boolean;
+  /** (۲۹-۱۱) هزینهٔ ارسال با چه کسی است؟ — فقط با shipping */
+  shippingPayer?: 'خریدار' | 'فروشنده' | null;
   commissionSale?: boolean;
 }
 
@@ -873,10 +876,11 @@ export class ProductsService {
         features: (dto.features ?? []) as unknown as object,
         // (۲۸-۱۱ دور ۵) شرایط معاملهٔ عمده — فیلتر پیشرفته همین‌ها را فیلتر می‌کند؛
         // DTO فقط مقادیر مجاز را رد می‌کند (IsIn)
-        sellerType: dto.sellerType ?? null,
+        sellerType: normSellerType(dto.sellerType) ?? null,
         paymentTypes: dto.paymentTypes ?? [],
         hasAnalysis: dto.hasAnalysis ?? false,
         shipping: dto.shipping ?? false,
+        shippingPayer: dto.shipping ? (dto.shippingPayer ?? null) : null,
         commissionSale: dto.commissionSale ?? false,
         status: 'pending',
         userId: user.id,
@@ -1300,10 +1304,11 @@ export class ProductsService {
         features: (dto.features ?? []) as unknown as object,
         // (۲۸-۱۱ دور ۵) شرایط معامله — مثل بقیهٔ فیلدهای فرم از فرانت می‌آید؛
         // خالی‌فرستادن = پاک‌شدن انتخاب قبلی (فرم کل مقادیر فعلی را می‌فرستد)
-        sellerType: dto.sellerType ?? null,
+        sellerType: normSellerType(dto.sellerType) ?? null,
         paymentTypes: dto.paymentTypes ?? [],
         hasAnalysis: dto.hasAnalysis ?? false,
         shipping: dto.shipping ?? false,
+        shippingPayer: dto.shipping ? (dto.shippingPayer ?? null) : null,
         commissionSale: dto.commissionSale ?? false,
         // بدون تایید مجدد (خواسته مالک ۴-۱۱): وضعیت فعلی می‌ماند؛ فقط ردشده
         // برای بازبینیِ اصلاحات به «در انتظار» می‌رود
@@ -1881,6 +1886,7 @@ export class ProductsService {
       paymentTypes?: string[];
       hasAnalysis?: boolean;
       shipping?: boolean;
+      shippingPayer?: string | null;
       commissionSale?: boolean;
       createdAt: Date;
       updatedAt: Date;
@@ -1959,10 +1965,14 @@ export class ProductsService {
       status: p.status,
       features,
       // (۲۸-۱۱ دور ۵) شرایط معاملهٔ عمده — برای پیش‌پر کردن فرم ویرایش/دیده‌شدن پنل
-      sellerType: p.sellerType ?? null,
+      sellerType: normSellerType(p.sellerType) ?? p.sellerType ?? null,
       paymentTypes: Array.isArray(p.paymentTypes) ? p.paymentTypes : [],
       hasAnalysis: p.hasAnalysis === true,
       shipping: p.shipping === true,
+      shippingPayer:
+        p.shipping === true && (p.shippingPayer === 'خریدار' || p.shippingPayer === 'فروشنده')
+          ? p.shippingPayer
+          : null,
       commissionSale: p.commissionSale === true,
       ...(p.status !== 'confirmed' ? { rejectionReasons } : {}),
     };

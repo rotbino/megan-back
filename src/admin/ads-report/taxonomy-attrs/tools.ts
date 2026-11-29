@@ -258,6 +258,14 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "بوش",
           "match": [
             "بوش",
@@ -1585,6 +1593,14 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "پدرولو",
           "match": [
             "پدرولو",
@@ -2111,6 +2127,14 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "سیمیا",
           "match": [
             "سیمیا",
@@ -2292,6 +2316,14 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "دوراسل",
           "match": [
             "دوراسل",
@@ -2441,6 +2473,14 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "اشنایدر",
           "match": [
             "اشنایدر",
@@ -2572,6 +2612,14 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "پارس فانال",
           "match": [
             "پارس فانال"
@@ -2685,6 +2733,14 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "برلیان",
           "match": [
@@ -2914,6 +2970,14 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "سیمنس",
           "match": [
             "سیمنس",
@@ -2945,6 +3009,14 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
         ]
       },
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "LOGO!",
           "match": [
@@ -3073,6 +3145,14 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "ABB",
           "match": [
             "ABB",
@@ -3169,6 +3249,14 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "آتونیکس",
           "match": [
@@ -4073,6 +4161,14 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "هایک‌ویژن",
           "match": [

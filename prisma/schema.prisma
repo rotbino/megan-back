@@ -552,8 +552,10 @@ model Product {
   paymentTypes String[] @default([]) @map("payment_types")
   /// بار دارای گواهی/آنالیز کیفیت (آزما / به‌سایت استاندارد و …)
   hasAnalysis  Boolean @default(false) @map("has_analysis")
-  /// ارسال با باربری — فروشنده بار را می‌فرستد
+  /// ارسال بار به محل فروشنده — خریدار بار را از محل فروشنده حمل می‌کند
   shipping    Boolean @default(false) @map("shipping")
+  /// (۲۹-۱۱) پرداخت‌کنندهٔ هزینهٔ ارسال — 'خریدار' | 'فروشنده' (فقط با shipping)
+  shippingPayer String? @map("shipping_payer")
   /// (۲۸-۱۱ دور ۷) فروش حق‌العمل‌کاری — فقط محصولات کشاورزی؛ فروشنده از فرم
   /// پنل فعالش می‌کند و خریدار در فیلتر پیشرفته سوییچ «فروش حق‌العمل‌کاری» می‌گیرد
   commissionSale Boolean @default(false) @map("commission_sale")

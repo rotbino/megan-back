@@ -190,7 +190,7 @@ export const INPUTS_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         },
         {
-          "label": "بدون برند (جامد/فله)",
+          "label": "بدون برند",
           "match": [
             "جامد",
             "فله"
@@ -2083,6 +2083,14 @@ export const INPUTS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "رویال کنین",
           "match": [
             "رویال کنین",
@@ -2102,20 +2110,6 @@ export const INPUTS_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": [
             "فرسکیز",
             "friskies"
-          ]
-        },
-        {
-          "label": "سایر برندهای خارجی",
-          "match": [
-            "برند خارجی",
-            "وارداتی"
-          ]
-        },
-        {
-          "label": "برند ایرانی",
-          "match": [
-            "ایرانی",
-            "داخلی"
           ]
         }
       ]
@@ -2159,6 +2153,14 @@ export const INPUTS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "پدیگری",
           "match": [
             "پدیگری",
@@ -2171,20 +2173,6 @@ export const INPUTS_ATTRS: Record<string, TaxonomyAttr[]> = {
             "رویال کنین",
             "royal canin",
             "رویال"
-          ]
-        },
-        {
-          "label": "سایر برندهای خارجی",
-          "match": [
-            "برند خارجی",
-            "وارداتی"
-          ]
-        },
-        {
-          "label": "برند ایرانی",
-          "match": [
-            "ایرانی",
-            "داخلی"
           ]
         }
       ]

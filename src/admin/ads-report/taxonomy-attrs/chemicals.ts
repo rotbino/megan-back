@@ -2651,6 +2651,14 @@ export const CHEMICALS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "کرونوس",
           "match": [
             "کرونوس",
@@ -4662,6 +4670,14 @@ export const CHEMICALS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "شیشه اهر",
           "match": [
             "اهر"
@@ -5522,6 +5538,14 @@ export const CHEMICALS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "آکفیکس",
           "match": [
             "آکفیکس",
@@ -6030,6 +6054,14 @@ export const CHEMICALS_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "نفت پاسارگاد",
           "match": [

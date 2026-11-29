@@ -360,6 +360,14 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
       "hint": "برند موتور یا دستگاه سمپاش",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "راتو (RATO)",
           "match": [
             "راتو",
@@ -424,6 +432,14 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "hint": "برند دروگرهای دوچرخ و تیلری",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "کاما (KAMA)",
           "match": [
@@ -933,6 +949,14 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "ققنوس",
           "match": [
@@ -3735,6 +3759,14 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند ماشین افست",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "هایدلبرگ",
           "match": [
             "هایدلبرگ",
@@ -4060,6 +4092,14 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "جوکی",
           "match": [
@@ -4982,6 +5022,14 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "کوماتسو",
           "match": [
             "کوماتسو",
@@ -5084,6 +5132,14 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "کوماتسو",
           "match": [
             "کوماتسو",
@@ -5118,6 +5174,14 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "کوماتسو",
           "match": [
@@ -5222,6 +5286,14 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "ctype",
       "label": "نوع جرثقیل",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "کمرشکن (کامیونی)",
           "match": [
@@ -6576,6 +6648,14 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند موتور",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "پرکینز",
           "match": [
             "پرکینز",
@@ -6703,6 +6783,14 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند پنل",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "جینکو",
           "match": [
@@ -7170,6 +7258,14 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "تویوتا",
           "match": [

@@ -165,6 +165,14 @@ export const AUTOMOTIVE_ATTRS: Record<string, TaxonomyAttr[]> = {
       "hint": "برندهای رایج بازار کامیون سنگین ایران",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "بنز",
           "match": [
             "بنز",
@@ -274,6 +282,14 @@ export const AUTOMOTIVE_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "نیسان (زامیاد)",
           "match": [
@@ -387,6 +403,14 @@ export const AUTOMOTIVE_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "بنز",
           "match": [
@@ -875,6 +899,14 @@ export const AUTOMOTIVE_ATTRS: Record<string, TaxonomyAttr[]> = {
       "hint": "برندهای پرمصرف روغن در بازار ایران",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "ایرانول",
           "match": [
             "ایرانول",
@@ -1160,6 +1192,14 @@ export const AUTOMOTIVE_ATTRS: Record<string, TaxonomyAttr[]> = {
       "hint": "تولیدکننده‌های ایرانی و برندهای وارداتی رایج",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "ایران تایر",
           "match": [
             "ایران تایر",
@@ -1343,6 +1383,14 @@ export const AUTOMOTIVE_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "بریدستون",
           "match": [
             "بریدستون",
@@ -1460,6 +1508,14 @@ export const AUTOMOTIVE_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "یزد تایر",
           "match": [
             "یزد تایر",
@@ -1541,6 +1597,14 @@ export const AUTOMOTIVE_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "یزد تایر",
           "match": [
@@ -1637,6 +1701,14 @@ export const AUTOMOTIVE_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "بریدستون",
           "match": [

@@ -229,7 +229,7 @@ export const SPORTS_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         },
         {
-          "label": "بدون برند (فله)",
+          "label": "بدون برند",
           "match": [
             "فله"
           ]
@@ -1656,7 +1656,7 @@ export const SPORTS_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         },
         {
-          "label": "بدون برند (فله)",
+          "label": "بدون برند",
           "match": [
             "فله"
           ]
@@ -1758,7 +1758,7 @@ export const SPORTS_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         },
         {
-          "label": "بدون برند (فله)",
+          "label": "بدون برند",
           "match": [
             "فله"
           ]
@@ -1881,7 +1881,7 @@ export const SPORTS_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         },
         {
-          "label": "بدون برند (فله)",
+          "label": "بدون برند",
           "match": [
             "فله"
           ]

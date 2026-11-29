@@ -200,7 +200,7 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "hint": "نسخهٔ تخصصی برند برای چای",
       "options": [
         {
-          "label": "بدون برند (فله)",
+          "label": "بدون برند",
           "match": [
             "فله"
           ]
@@ -318,7 +318,7 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
-          "label": "بدون برند (فله)",
+          "label": "بدون برند",
           "match": [
             "فله"
           ]
@@ -423,7 +423,7 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
-          "label": "بدون برند (فله)",
+          "label": "بدون برند",
           "match": [
             "فله"
           ]
@@ -502,6 +502,14 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "کوکاکولا",
           "match": [
@@ -587,6 +595,14 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "دماوند",
           "match": [
@@ -896,7 +912,7 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
-          "label": "بدون برند (فله)",
+          "label": "بدون برند",
           "match": [
             "فله"
           ]
@@ -1332,7 +1348,7 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
-          "label": "بدون برند (فله / خام)",
+          "label": "بدون برند",
           "match": [
             "فله",
             "خام"
@@ -1437,7 +1453,7 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
-          "label": "بدون برند (لبنیات محلی)",
+          "label": "بدون برند",
           "match": [
             "فله",
             "محلی",
@@ -1591,7 +1607,7 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
-          "label": "بدون برند (محلی)",
+          "label": "بدون برند",
           "match": [
             "فله",
             "محلی",
@@ -1711,7 +1727,7 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
-          "label": "بدون برند (فله سنتی)",
+          "label": "بدون برند",
           "match": [
             "فله",
             "سنتی",
@@ -1889,6 +1905,14 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "hint": "نسخهٔ تخصصی برند برای چیپس",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "چیتوز",
           "match": [
             "چیتوز",
@@ -1971,6 +1995,14 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "hint": "نسخهٔ تخصصی برند برای بیسکویت",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "ویتانا",
           "match": [
             "ویتانا"
@@ -2032,6 +2064,14 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "hint": "نسخهٔ تخصصی برند برای شکلات",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "فرمند",
           "match": [
@@ -2219,6 +2259,14 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "hint": "نسخهٔ تخصصی برند برای پاستیل",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "هاریبو",
           "match": [
@@ -2546,6 +2594,14 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "hint": "نسخهٔ تخصصی برند برای ماکارونی",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "زر (زرماکارون)",
           "match": [
             "ماکارونی زر",
@@ -2727,7 +2783,7 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         },
         {
-          "label": "بدون برند (فله)",
+          "label": "بدون برند",
           "match": [
             "فله",
             "بدون برند"
@@ -3531,6 +3587,14 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "hint": "نسخهٔ تخصصی برند برای رب گوجه‌فرنگی",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "مهرام",
           "match": [

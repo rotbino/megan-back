@@ -940,6 +940,14 @@ export const HEALTH_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "لیتمن",
           "match": [
             "لیتمن",
@@ -1020,6 +1028,14 @@ export const HEALTH_ATTRS: Record<string, TaxonomyAttr[]> = {
       "key": "brand",
       "label": "برند",
       "options": [
+        {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
         {
           "label": "اومرون",
           "match": [
@@ -1301,6 +1317,14 @@ export const HEALTH_ATTRS: Record<string, TaxonomyAttr[]> = {
       "label": "برند",
       "options": [
         {
+          "label": "بدون برند",
+          "match": [
+            "فله",
+            "بدون برند",
+            "بدون مارک"
+          ]
+        },
+        {
           "label": "موشر",
           "match": [
             "موشر",
@@ -1327,14 +1351,6 @@ export const HEALTH_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": [
             "سولینگن",
             "Solingen"
-          ]
-        },
-        {
-          "label": "برند ایرانی",
-          "match": [
-            "برند ایرانی",
-            "ساخت ایران",
-            "تولید ایران"
           ]
         },
         {
