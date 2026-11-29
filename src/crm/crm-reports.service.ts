@@ -172,7 +172,7 @@ export class CrmReportsService {
     const data: CrmReport = {
       generatedAt: new Date().toISOString(),
       scoped: !!supporterId,
-      funnel: ['NEW', 'CALLED', 'AGREED', 'LINK_SENT', 'LOGGED_IN', 'IMPORTED', 'ACTIVE', 'OPTED_OUT'].map((stage) => ({
+      funnel: ['NEW', 'NO_ANSWER', 'CALLED', 'AGREED', 'LINK_SENT', 'LOGGED_IN', 'IMPORTED', 'ACTIVE', 'OPTED_OUT'].map((stage) => ({
         stage,
         label: STAGE_LABEL[stage] ?? stage,
         count: stageCount[stage] ?? 0,

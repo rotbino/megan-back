@@ -4,7 +4,6 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
-  IsISO8601,
   IsOptional,
   IsString,
   Length,
@@ -41,18 +40,22 @@ export class CrmNoteDto {
   @IsString() @MinLength(1) @Length(1, 2000) text!: string;
 }
 
-export class CrmCallDto {
-  @IsIn(['AGREED', 'REFUSED', 'NO_ANSWER', 'CALL_LATER', 'OPT_OUT']) outcome!: string;
-  @IsOptional() @IsString() @Length(0, 1000) text?: string;
-  /** چند روز بعد تماس پیگیری — خالی = پیش‌فرض بر اساس نتیجه */
-  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(60) followUpDays?: number;
-  @IsOptional() @IsString() taskId?: string;
+/** فیلترهای «کاربران منتظر دعوت» — استان/شهر برای شروع شهری (در کوکی مرورگر می‌ماند) */
+export class CrmWaitingQueryDto {
+  @IsOptional() @Type(() => Number) @IsInt() provinceId?: number;
+  @IsOptional() @Type(() => Number) @IsInt() cityId?: number;
 }
 
-export class CrmScheduleDto {
-  @IsOptional() @IsIn(['FIRST_CALL', 'FOLLOWUP', 'TRAINING', 'PRICE', 'OTHER']) type?: string;
-  @IsOptional() @IsString() @Length(0, 120) title?: string;
-  @IsISO8601() dueAt!: string;
+/** ثبت نتیجهٔ تماس — جریان ساده‌شدهٔ ۳۰-۱۱:
+ * جواب نداد (در منتظرها می‌ماند) | جواب داد (زمان تماس بعدی) | موافقت کرد (لینک دعوت).
+ *leadId برای پیگیری سرنخ موجود؛ userId برای شروع از لیست منتظرها. */
+export class CrmRecordCallDto {
+  @IsIn(['NO_ANSWER', 'ANSWERED', 'AGREED', 'REFUSED', 'CALL_LATER', 'OPT_OUT']) outcome!: string;
+  @IsOptional() @IsString() @Length(0, 1000) text?: string;
+  /** زمان تماس بعدی (روز) — ۰=امروز؛ برای ANSWERED/AGREED لازم است */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(60) days?: number;
+  @IsOptional() @IsString() @Length(0, 32) leadId?: string;
+  @IsOptional() @IsString() @Length(0, 32) userId?: string;
 }
 
 export class CrmAccountDto {

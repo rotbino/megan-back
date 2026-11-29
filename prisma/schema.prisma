@@ -1915,8 +1915,9 @@ model CrmLead {
   /// پشتیبانِ مالک فرایند (null = رهاشده/برگشتی به استخر)
   supporterId String?  @map("supporter_id") @db.ObjectId
 
-  /// قیف دعوت — فقط به جلو می‌رود مگر OPTED_OUT:
-  /// NEW → CALLED → AGREED → LINK_SENT → LOGGED_IN → IMPORTED → ACTIVE
+  /// قیف دعوت — فقط به جلو می‌رود مگر NO_ANSWER/OPTED_OUT:
+  /// NEW → NO_ANSWER (جواب نداد — در «کاربران منتظر دعوت» می‌ماند تا دوباره تماس)
+  /// → CALLED → AGREED → LINK_SENT → LOGGED_IN → IMPORTED → ACTIVE
   /// OPTED_OUT جدا است (درخواست خود کاربر: اکانت غیرفعال شد)
   stage       String   @default("NEW")
   stageChangedAt DateTime? @map("stage_changed_at")

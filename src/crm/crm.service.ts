@@ -1,14 +1,16 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.module';
 import { CrmTaxonomyService } from './crm-taxonomy.service';
 import {
   CALL_OUTCOME_LABEL,
   DAY_MS,
+  SCORE_CACHE_MS,
   STAGE_LABEL,
   STAGE_RANK,
   SYNC_THROTTLE_MS,
   TASK_TYPE_LABEL,
+  WAITING_PAGE_SIZE,
 } from './crm-tokens';
 
 /**
@@ -102,6 +104,25 @@ export interface TaskRow {
   leadName: string;
   leadStage: string;
   leadStageLabel: string;
+  leadProvinceName: string | null;
+  leadCityName: string | null;
+}
+
+/** ردیف «کاربران منتظر دعوت» — کاربر دعوت‌نشده یا سرنخِ جواب‌نداده */
+export interface WaitingRow {
+  /** شناسهٔ کاربر (برای تماس/کاتالوگ) */
+  id: string;
+  /** سرنخ موجود — برای سرنخ‌های جواب‌نداده (نمای کلیک به پرونده) */
+  leadId: string | null;
+  phone: string;
+  name: string;
+  provinceName: string | null;
+  cityName: string | null;
+  adsCount: number;
+  score: number;
+  isPremium: boolean;
+  /** WAITING = منتظر دعوت | NO_ANSWER = جواب نداد — نیاز به تماس دوباره */
+  stage: 'WAITING' | 'NO_ANSWER';
 }
 
 export interface NotificationRow {
@@ -118,7 +139,7 @@ export interface NotificationRow {
 const OID_RE = /^[0-9a-f]{24}$/i;
 const iso = (d: Date | string | null | undefined): string | null => {
   if (d == null || d === '') return null;
-  const t = new Date(d as string | Date).getTime();
+  const t = new Date((typeof d === 'object' ? (d as unknown as { $date?: string | number }).$date : d) as string | number).getTime();
   return Number.isNaN(t) ? null : new Date(t).toISOString();
 };
 
@@ -142,6 +163,18 @@ function startOfToday(): Date {
   const d = new Date();
   d.setHours(0, 0, 0, 0);
   return d;
+}
+
+/** تاریخ از خروجی EJSON خام — {$date} یا رشته/عدد */
+function toDate(v: unknown): Date | null {
+  if (v == null) return null;
+  if (typeof v === 'object') {
+    const d = (v as { $date?: unknown }).$date;
+    if (d == null) return null;
+    v = d;
+  }
+  const t = new Date(v as string | number).getTime();
+  return Number.isNaN(t) ? null : new Date(t);
 }
 
 /** امتیاز اهمیت ۰..۱۰۰ — همان فرمول پایپ‌لاین پول (تازگی + تعداد + پرمیوم/احراز) */
@@ -216,7 +249,8 @@ export class CrmService {
 
   /* ═══════════════════════ استخر سرنخ‌ها (پول) ═══════════════════════ */
 
-  /** کش نتیجهٔ پول — هر ترکیب فیلتر ۶۰ ثانیه (اولین اجرای سرد روی Atlas M0 طولانی است) */
+  /** کش نتیجهٔ پول — هر ترکیب فیلتر ۱ ساعت (خواستهٔ مالک ۳۰-۱۱: محاسبهٔ امتیازها هر بار انجام نشود).
+   * startedVersion (شمار سرنخ‌ها) در کلید است تا با شروع دعوت‌های تازه، کاربران شروع‌شده بی‌درنگ از استخر خارج بمانند. */
   private readonly poolCache = new Map<string, { at: number; data: { rows: PoolRow[]; total: number; page: number; pageSize: number; scoped: boolean } }>();
 
   async pool(
@@ -229,13 +263,13 @@ export class CrmService {
     const startedVersion = await this.prisma.crmLead.count();
     const cacheKey = JSON.stringify([actor.supporterId ?? 'm', actor.categoryIds, startedVersion, q, page, pageSize]);
     const hit = this.poolCache.get(cacheKey);
-    if (hit && Date.now() - hit.at < 60_000) return hit.data;
+    if (hit && Date.now() - hit.at < SCORE_CACHE_MS) return hit.data;
 
     const filter: Record<string, unknown> = { is_active: true, failed_import: { $ne: true } };
 
     // دامنهٔ دید پشتیبان: کاربران مرتبط با زیردرخت دسته‌هایش
     let scoped = false;
-    if (!actor.manager && actor.categoryIds.length > 0) {
+    if ((actor.supporterId || !actor.manager) && actor.categoryIds.length > 0) {
       scoped = true;
       const { userIds, subtree } = await this.taxonomy.userIdsForScope(actor.categoryIds);
       filter.$or = [{ _id: { $in: [...userIds].map((u) => ({ $oid: u })) } }, { 'b.categoryId': { $in: [...subtree] } }];
@@ -370,7 +404,233 @@ export class CrmService {
     return out;
   }
 
+  /* ═══════════════════════ کاربران منتظر دعوت ═══════════════════════ */
+
+  /**
+   * سرِ استخر برای «کاربران منتظر دعوت» — ۱۰۰ کاربرِ برترِ دامنه (امتیاز)
+   * با کش ۱ ساعتهٔ مستقل از شمار سرنخ‌ها: خروجِ کاربران شروع‌شده در لحظهٔ
+   * خواندن اعمال می‌شود (نه در محاسبه) تا با هر تماس، محاسبهٔ سنگین تکرار
+   * نشود و نفر بعدی فوراً جای خالی را بگیرد (خواستهٔ مالک ۳۰-۱۱).
+   */
+  private readonly waitingTopCache = new Map<string, { at: number; data: { rows: PoolRow[]; total: number } }>();
+
+  private async waitingTop(actor: ActorCtx, q: { provinceId?: number; cityId?: number }): Promise<{ rows: PoolRow[]; total: number }> {
+    const cacheKey = JSON.stringify([actor.supporterId ?? 'm', actor.categoryIds, q.provinceId ?? null, q.cityId ?? null]);
+    const hit = this.waitingTopCache.get(cacheKey);
+    if (hit && Date.now() - hit.at < SCORE_CACHE_MS) return hit.data;
+
+    const filter: Record<string, unknown> = { is_active: true, failed_import: { $ne: true } };
+    // پشتیبان بدون دسته = دامنهٔ خالی (حریم داده‌ها)؛ بازیِ مدیر هم مثل خود پشتیبان محدود می‌شود
+    if (actor.supporterId || !actor.manager) {
+      if (!actor.categoryIds.length) return { rows: [], total: 0 };
+      const { userIds, subtree } = await this.taxonomy.userIdsForScope(actor.categoryIds);
+      filter.$or = [{ _id: { $in: [...userIds].map((u) => ({ $oid: u })) } }, { 'b.categoryId': { $in: [...subtree] } }];
+    }
+    if (q.provinceId != null) filter.province_id = q.provinceId;
+    if (q.cityId != null) filter.city_id = q.cityId;
+
+    const nowMs = Date.now();
+    const pipeline: Record<string, unknown>[] = [
+      { $match: filter },
+      {
+        $lookup: {
+          from: 'Product',
+          let: { uid: '$_id' },
+          pipeline: [
+            { $match: { $expr: { $eq: ['$user_id', '$$uid'] } } },
+            { $group: { _id: null, n: { $sum: 1 }, lastMs: { $max: { $ifNull: [{ $toLong: '$price_updated_at' }, 0] } } } },
+          ],
+          as: '_pc',
+        },
+      },
+      {
+        $addFields: {
+          productsCount: { $ifNull: [{ $arrayElemAt: ['$_pc.n', 0] }, 0] },
+          lastMs: { $ifNull: [{ $arrayElemAt: ['$_pc.lastMs', 0] }, 0] },
+        },
+      },
+      {
+        $addFields: {
+          score: {
+            $sum: [
+              {
+                $switch: {
+                  branches: [
+                    { case: { $eq: ['$lastMs', 0] }, then: 0 },
+                    { case: { $lte: [{ $divide: [{ $subtract: [nowMs, '$lastMs'] }, DAY_MS] }, 7] }, then: 50 },
+                    { case: { $lte: [{ $divide: [{ $subtract: [nowMs, '$lastMs'] }, DAY_MS] }, 30] }, then: 42 },
+                    { case: { $lte: [{ $divide: [{ $subtract: [nowMs, '$lastMs'] }, DAY_MS] }, 90] }, then: 30 },
+                    { case: { $lte: [{ $divide: [{ $subtract: [nowMs, '$lastMs'] }, DAY_MS] }, 180] }, then: 20 },
+                    { case: { $lte: [{ $divide: [{ $subtract: [nowMs, '$lastMs'] }, DAY_MS] }, 365] }, then: 12 },
+                  ],
+                  default: 5,
+                },
+              },
+              { $min: [30, { $multiply: ['$productsCount', 3] }] },
+              { $cond: [{ $eq: [{ $ifNull: ['$b.premium.isPremium', false] }, true] }, 10, 0] },
+              { $cond: [{ $eq: [{ $ifNull: ['$b.isVerified', false] }, true] }, 5, 0] },
+            ],
+          },
+        },
+      },
+      {
+        $facet: {
+          rows: [
+            { $sort: { score: -1, productsCount: -1, _id: 1 } },
+            { $limit: 100 },
+            { $project: { phone: 1, first_name: 1, last_name: 1, user_name: 1, b_user_name: 1, avatar_url: 1, province_id: 1, city_id: 1, last_login_at: 1, 'b.premium.isPremium': 1, 'b.categoryId': 1, productsCount: 1, lastMs: 1, score: 1 } },
+          ],
+          total: [{ $count: 'n' }],
+        },
+      },
+    ];
+
+    const agg = await this.run<Record<string, unknown>>('User', pipeline);
+    const facet = (agg[0] ?? {}) as { rows?: Record<string, unknown>[]; total?: { n?: number }[] };
+    const raw = facet.rows ?? [];
+    const total = Number(facet.total?.[0]?.n ?? 0);
+    const locs = await this.locationNames(raw as unknown as { provinceId?: number | null; cityId?: number | null }[]);
+    const rows: PoolRow[] = raw.map((r) => {
+      const b = (r.b ?? {}) as { premium?: { isPremium?: boolean }; categoryId?: number | null };
+      return {
+        id: toId(r._id) ?? '',
+        phone: String(r.phone ?? ''),
+        name: `${r.first_name ?? ''} ${r.last_name ?? ''}`.trim(),
+        userName: String(r.user_name ?? ''),
+        bUserName: (r.b_user_name as string) ?? null,
+        avatarUrl: (r.avatar_url as string) ?? null,
+        provinceId: (r.province_id as number) ?? null,
+        cityId: (r.city_id as number) ?? null,
+        provinceName: locs.provinces.get((r.province_id as number) ?? -1) ?? null,
+        cityName: locs.cities.get((r.city_id as number) ?? -1) ?? null,
+        adsCount: Number(r.productsCount ?? 0),
+        lastPriceUpdateAt: r.lastMs ? new Date(Number(r.lastMs)).toISOString() : null,
+        lastLoginAt: iso(r.last_login_at as Date | null),
+        isPremium: b.premium?.isPremium === true,
+        categoryId: b.categoryId ?? null,
+        score: Math.min(100, Number(r.score ?? 0)),
+      };
+    });
+
+    const out = { rows, total };
+    if (this.waitingTopCache.size > 60) this.waitingTopCache.clear();
+    this.waitingTopCache.set(cacheKey, { at: Date.now(), data: out });
+    return out;
+  }
+
+  /**
+   * «کاربران منتظر دعوت» — حداکثر ۱۰ نفر:
+   *   · منتظرها: سرِ استخر (امتیاز) منهای کاربران شروع‌شده — خوانده در لحظه
+   *   · جواب‌نداده‌ها: سرنخ‌های NO_ANSWER (نیاز به تماس دوباره؛ سرجایشان می‌مانند)
+   * ترتیب با امتیاز اهمیت (در شهر فیلترشده یا کل دامنه).
+   */
+  async waiting(
+    actor: ActorCtx,
+    q: { provinceId?: number; cityId?: number },
+  ): Promise<{ rows: WaitingRow[]; total: number; scoped: boolean; filtered: { provinceId: number | null; cityId: number | null } }> {
+    const scoped = !!actor.supporterId;
+
+    const top = await this.waitingTop(actor, q);
+    const started = new Set((await this.prisma.crmLead.findMany({ select: { userId: true } })).map((l) => l.userId));
+    const waitingUsers: WaitingRow[] = top.rows
+      .filter((r) => r.id && !started.has(r.id))
+      .map((r) => ({
+        id: r.id,
+        leadId: null,
+        phone: r.phone,
+        name: r.name || r.phone,
+        provinceName: r.provinceName,
+        cityName: r.cityName,
+        adsCount: r.adsCount,
+        score: r.score,
+        isPremium: r.isPremium,
+        stage: 'WAITING' as const,
+      }));
+
+    // جواب‌نداده‌ها — سرنخ‌های این بازیگر (مدیر: همه)
+    const naWhere: Prisma.CrmLeadWhereInput = { stage: 'NO_ANSWER' };
+    if (!actor.manager || actor.supporterId) naWhere.supporterId = actor.supporterId ?? '__none__';
+    if (q.provinceId != null) naWhere.provinceId = q.provinceId;
+    if (q.cityId != null) naWhere.cityId = q.cityId;
+    const naLeads = await this.prisma.crmLead.findMany({ where: naWhere, orderBy: { score: 'desc' }, take: 60 });
+
+    const noAnswer: WaitingRow[] = [];
+    if (naLeads.length) {
+      const users = await this.prisma.user.findMany({
+        where: { id: { in: naLeads.map((l) => l.userId) } },
+        select: { id: true, firstName: true, lastName: true, b: true },
+      });
+      const nameById = new Map(users.map((u) => [u.id, u]));
+      const locs = await this.locationNames(naLeads);
+      for (const l of naLeads) {
+        const u = nameById.get(l.userId);
+        const b = (u?.b ?? {}) as { premium?: { isPremium?: boolean } };
+        noAnswer.push({
+          id: l.userId,
+          leadId: l.id,
+          phone: l.phone,
+          name: u ? `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim() || l.phone : l.phone,
+          provinceName: locs.provinces.get(l.provinceId ?? -1) ?? null,
+          cityName: locs.cities.get(l.cityId ?? -1) ?? null,
+          adsCount: l.adsCount,
+          score: l.score,
+          isPremium: b.premium?.isPremium === true,
+          stage: 'NO_ANSWER' as const,
+        });
+      }
+    }
+
+    const rows = [...noAnswer, ...waitingUsers].sort((a, b) => b.score - a.score).slice(0, WAITING_PAGE_SIZE);
+    return {
+      rows,
+      total: top.total, // کاربران دامنهٔ همین فیلتر (پیش از حذفِ شروع‌شده‌ها — تقریبی)
+      scoped,
+      filtered: { provinceId: q.provinceId ?? null, cityId: q.cityId ?? null },
+    };
+  }
+
   /* ═══════════════════════ شروع دعوت (ساخت سرنخ) ═══════════════════════ */
+
+  /** ساخت سرنخ برای یک کاربر — snapshot آماری + یاداشت START (بدون تسک) */
+  private async createLeadForUser(
+    actor: ActorCtx,
+    u: { id: string; phone: string; firstName: string; lastName: string; provinceId: number | null; cityId: number | null; b: Prisma.JsonValue | null },
+    statByUser: Map<string, { n: number; lastMs: number }>,
+    catByUser: Map<string, number>,
+  ): Promise<LeadRecord & { id: string }> {
+    const now = new Date();
+    const b = (u.b ?? {}) as { premium?: { isPremium?: boolean }; isVerified?: boolean; categoryId?: number | null };
+    const st = statByUser.get(u.id) ?? { n: 0, lastMs: 0 };
+    const score = computeScore(st.lastMs ? Date.now() - st.lastMs : 0, st.n, b.premium?.isPremium === true, b.isVerified === true);
+    const lead = await this.prisma.crmLead.create({
+      data: {
+        userId: u.id,
+        phone: u.phone,
+        supporterId: actor.supporterId,
+        stage: 'NEW',
+        stageChangedAt: now,
+        adsCount: st.n,
+        lastPriceUpdateAt: st.lastMs ? new Date(st.lastMs) : null,
+        provinceId: u.provinceId,
+        cityId: u.cityId,
+        categoryId: catByUser.get(u.id) ?? b.categoryId ?? null,
+        score,
+        lastEventAt: now,
+      },
+    });
+    await this.prisma.crmLeadNote.create({
+      data: {
+        leadId: lead.id,
+        authorType: 'SYSTEM',
+        authorId: null,
+        authorName: 'سیستم',
+        kind: 'START',
+        text: `فرایند دعوت توسط ${actor.supporterName} آغاز شد — امتیاز اهمیت ${score}`,
+        meta: { score, adsCount: st.n },
+      },
+    });
+    return lead;
+  }
 
   async start(actor: ActorCtx, userIds: string[]): Promise<{ started: number; skipped: number }> {
     if (!userIds.length) throw new BadRequestException('فهرست کاربران خالی است');
@@ -430,39 +690,10 @@ export class CrmService {
         skipped++;
         continue;
       }
-      const b = (u.b ?? {}) as { premium?: { isPremium?: boolean }; isVerified?: boolean; categoryId?: number | null };
-      const st = statByUser.get(u.id) ?? { n: 0, lastMs: 0 };
-      const score = computeScore(st.lastMs ? Date.now() - st.lastMs : 0, st.n, b.premium?.isPremium === true, b.isVerified === true);
-      const lead = await this.prisma.crmLead.create({
-        data: {
-          userId: u.id,
-          phone: u.phone,
-          supporterId: actor.supporterId,
-          stage: 'NEW',
-          stageChangedAt: now,
-          adsCount: st.n,
-          lastPriceUpdateAt: st.lastMs ? new Date(st.lastMs) : null,
-          provinceId: u.provinceId,
-          cityId: u.cityId,
-          categoryId: catByUser.get(u.id) ?? b.categoryId ?? null,
-          score,
-          lastEventAt: now,
-        },
-      });
-      await this.prisma.crmLeadNote.create({
-        data: {
-          leadId: lead.id,
-          authorType: 'SYSTEM',
-          authorId: null,
-          authorName: 'سیستم',
-          kind: 'START',
-          text: `فرایند دعوت توسط ${actor.supporterName} آغاز شد — امتیاز اهمیت ${score}`,
-          meta: { score, adsCount: st.n },
-        },
-      });
+      const { id: leadId } = await this.createLeadForUser(actor, u, statByUser, catByUser);
       await this.prisma.crmTask.create({
         data: {
-          leadId: lead.id,
+          leadId,
           supporterId: actor.supporterId!,
           type: 'FIRST_CALL',
           title: `تماس اول با ${u.firstName || u.lastName || u.phone}`,
@@ -484,7 +715,7 @@ export class CrmService {
     const pageSize = Math.min(50, Math.max(5, Math.floor(q.pageSize ?? 20)));
 
     const where: Prisma.CrmLeadWhereInput = {};
-    if (!actor.manager) where.supporterId = actor.supporterId ?? '__none__';
+    if (!actor.manager || actor.supporterId) where.supporterId = actor.supporterId ?? '__none__';
     else if (q.supporter === 'all') where.supporterId = { not: null };
     else if (q.supporter && OID_RE.test(q.supporter)) where.supporterId = q.supporter;
     if (q.stage === 'OPEN') where.stage = { in: ['NEW', 'CALLED', 'AGREED', 'LINK_SENT'] };
@@ -671,6 +902,8 @@ export class CrmService {
         leadName: leadRow.name,
         leadStage: lead.stage,
         leadStageLabel: STAGE_LABEL[lead.stage] ?? lead.stage,
+        leadProvinceName: leadRow.provinceName,
+        leadCityName: leadRow.cityName,
       })),
       ownActions: ownActions.map((h) => ({ action: h.action, at: h.createdAt.toISOString(), after: lead.createdAt.toISOString() })),
       imports: imports.map((s) => ({ status: s.status, mode: s.mode, finishedAt: iso(s.finishedAt), createdAt: s.createdAt.toISOString() })),
@@ -687,7 +920,7 @@ export class CrmService {
   }
 
   private assertAccess(actor: ActorCtx, lead: { supporterId: string | null }): void {
-    if (actor.manager) return;
+    if (actor.manager && !actor.supporterId) return;
     if (lead.supporterId !== actor.supporterId) throw new NotFoundException('این سرنخ متعلق به شما نیست');
   }
 
@@ -735,61 +968,193 @@ export class CrmService {
     return { ok: true };
   }
 
-  /** ثبت تماس — نتیجه + یاداشت + تسک بعدی اختیاری */
-  async call(
+  /**
+   * ثبت نتیجهٔ تماس — جریان ساده‌شدهٔ مالک (۳۰-۱۱):
+   *   · جواب نداد  → مرحله NO_ANSWER؛ تسکی نمی‌سازد؛ سرنخ در «کاربران منتظر دعوت» می‌ماند تا دوباره زنگ بزنیم
+   *   · جواب داد   → مرحله CALLED + تسک پیگیری در «زمان تماس بعدی» (امروز/فردا/پس‌فردا/N روز)
+   *   · موافقت کرد → مرحله AGREED + لینک دعوت ثبت/ارسال (LINK_SENT) + تسک پیگیری ورود و آموزش
+   * ورودی می‌تواند leadId (پیگیری سرنخ موجود) یا userId (شروع از لیست منتظرها) باشد —
+   * سرنخ نبود، همان لحظه ساخته می‌شود: تماس گرفتن یعنی شروع دعوت.
+   */
+  async recordCall(
     actor: ActorCtx,
-    id: string,
-    dto: { outcome: string; text?: string; followUpDays?: number; taskId?: string },
-  ): Promise<{ ok: true; followUpDue: string | null }> {
-    const lead = await this.getLeadOrThrow(id);
-    this.assertAccess(actor, lead);
-    const outcome = dto.outcome;
-
-    const label = CALL_OUTCOME_LABEL[outcome];
+    p: { leadId?: string; userId?: string; outcome: string; text?: string; days?: number },
+    referral: { code: string | null; link: string },
+  ): Promise<{ ok: true; leadId: string; followUpDue: string | null; stage: string; referralLink?: string; smsText?: string }> {
+    const label = CALL_OUTCOME_LABEL[p.outcome];
     if (!label) throw new BadRequestException('نتیجهٔ تماس نامعتبر است');
 
-    await this.addNote(lead, actor, 'CALL', dto.text?.trim() || `تماس — ${label}`, { outcome, ...(dto.followUpDays ? { followUpDays: dto.followUpDays } : {}) });
+    /* ─── حل سرنخ ─── */
+    let lead: (LeadRecord & { id: string }) | null = null;
+    if (p.leadId) {
+      lead = await this.getLeadOrThrow(p.leadId);
+      this.assertAccess(actor, lead);
+    } else if (p.userId) {
+      if (!OID_RE.test(p.userId)) throw new BadRequestException('شناسهٔ کاربر نامعتبر است');
+      const user = await this.prisma.user.findUnique({
+        where: { id: p.userId },
+        select: { id: true, phone: true, firstName: true, lastName: true, provinceId: true, cityId: true, b: true, isActive: true },
+      });
+      if (!user) throw new NotFoundException('کاربر پیدا نشد');
+      if (!user.isActive) throw new BadRequestException('اکانت این کاربر غیرفعال است — قابل تماس نیست');
+      lead = await this.prisma.crmLead.findFirst({ where: { phone: user.phone } });
+      if (lead) {
+        this.assertAccess(actor, lead);
+      } else {
+        /* پشتیبان فقط کاربرِ دامنهٔ خودش را شروع می‌کند (حریم داده‌ها) */
+        if (actor.supporterId || !actor.manager) {
+          const { userIds, subtree } = await this.taxonomy.userIdsForScope(actor.categoryIds);
+          const bCat = (user.b as { categoryId?: number | null } | null)?.categoryId ?? null;
+          if (!userIds.has(user.id) && (bCat == null || !subtree.has(bCat))) {
+            throw new ForbiddenException('این کاربر در دامنهٔ دسته‌های شما نیست');
+          }
+        }
+        const stats = await this.run<{ _id?: unknown; n?: number; lastMs?: number }>('Product', [
+          { $match: { user_id: { $oid: p.userId } } },
+          { $group: { _id: '$user_id', n: { $sum: 1 }, lastMs: { $max: { $ifNull: [{ $toLong: '$price_updated_at' }, 0] } } } },
+        ]);
+        const statByUser = new Map<string, { n: number; lastMs: number }>();
+        const hex = toId(stats[0]?._id);
+        if (hex) statByUser.set(hex, { n: Number(stats[0]?.n ?? 0), lastMs: Number(stats[0]?.lastMs ?? 0) });
+        const catStats = await this.run<{ _id?: { u?: unknown; c?: number }; n?: number }>('Product', [
+          { $match: { user_id: { $oid: p.userId }, sub_category_id: { $ne: null } } },
+          { $group: { _id: { u: '$user_id', c: '$sub_category_id' }, n: { $sum: 1 } } },
+          { $sort: { n: -1 } },
+        ]);
+        const catByUser = new Map<string, number>();
+        const chex = toId(catStats[0]?._id?.u);
+        if (chex) catByUser.set(chex, Number(catStats[0]?._id?.c ?? 0));
+        lead = await this.createLeadForUser(actor, user, statByUser, catByUser);
+      }
+    } else {
+      throw new BadRequestException('leadId یا userId لازم است');
+    }
+
+    const outcome = p.outcome;
+
+    /* ─── ثبت یاداشت تماس + مهر contacted ─── */
+    await this.addNote(lead, actor, 'CALL', p.text?.trim() || `تماس — ${label}`, { outcome, ...(p.days != null ? { days: p.days } : {}) });
     await this.touchUserContacted(lead.userId);
 
-    // بستن تسک‌های بازِ همین سرنخ (تا انجام نشود در کارتابل می‌ماند — اینجا انجامش می‌کنیم)
-    if (dto.taskId && OID_RE.test(dto.taskId)) {
-      await this.prisma.crmTask.updateMany({ where: { id: dto.taskId, status: 'OPEN' }, data: { status: 'DONE', doneAt: new Date(), result: label } });
-    } else {
-      await this.prisma.crmTask.updateMany({
-        where: { leadId: lead.id, status: 'OPEN', type: { in: ['FIRST_CALL', 'FOLLOWUP'] } },
-        data: { status: 'DONE', doneAt: new Date(), result: label },
-      });
+    /* ─── بستن تسک‌های بازِ همین سرنخ — «تا انجام نشود می‌ماند» را اینجا انجام می‌کنیم ─── */
+    await this.prisma.crmTask.updateMany({
+      where: { leadId: lead.id, status: 'OPEN', type: { in: ['FIRST_CALL', 'FOLLOWUP', 'TRAINING'] } },
+      data: { status: 'DONE', doneAt: new Date(), result: label },
+    });
+
+    /* ─── نتیجه ─── */
+    if (outcome === 'NO_ANSWER') {
+      // جواب نداد — نیاز به تماس دوباره؛ سرجایشان در لیست منتظرها می‌مانند
+      await this.prisma.crmLead.update({ where: { id: lead.id }, data: { stage: 'NO_ANSWER', stageChangedAt: new Date() } });
+      await this.addNote(lead, actor, 'STAGE', 'مرحله ← «جواب نداد» — نیاز به تماس دوباره؛ در لیست کاربران منتظر دعوت می‌ماند');
+      return { ok: true, leadId: lead.id, followUpDue: null, stage: 'NO_ANSWER' };
     }
 
-    // گذر مرحله
-    if (outcome === 'AGREED') await this.advanceStage(lead, 'AGREED', actor, 'موافقت در تماس');
-    else if (outcome === 'OPT_OUT') {
-      await this.prisma.user.update({ where: { id: lead.userId }, data: { isActive: false } });
-      await this.addNote(lead, actor, 'ACCOUNT', 'اکانت به درخواست خود کاربر غیرفعال شد — آگهی‌ها از نمایش عمومی خارج شدند؛ هر زمان با بازگشتش فعال می‌شود');
-      await this.prisma.crmLead.update({ where: { id: lead.id }, data: { stage: 'OPTED_OUT', stageChangedAt: new Date() } });
-      return { ok: true, followUpDue: null };
-    } else {
-      await this.advanceStage(lead, 'CALLED', actor, 'تماس اول انجام شد');
-    }
-
-    // تسک پیگیری بعدی
-    let followUpDue: string | null = null;
-    const days =
-      dto.followUpDays ?? (outcome === 'NO_ANSWER' ? 2 : outcome === 'CALL_LATER' ? 3 : outcome === 'AGREED' ? 2 : null);
-    if (days != null && days >= 0 && days <= 60) {
+    if (outcome === 'ANSWERED') {
+      // جواب داد — زمان تماس بعدی: ۰=امروز، ۱=فردا، ۲=پس‌فردا، N=چند روز دیگر
+      const days = Math.min(60, Math.max(0, p.days ?? 1));
       const due = new Date(Date.now() + days * DAY_MS);
-      followUpDue = due.toISOString();
+      await this.advanceStage(lead, 'CALLED', actor, 'تماس پاسخ داده شد');
       await this.prisma.crmTask.create({
         data: {
           leadId: lead.id,
           supporterId: actor.supporterId ?? lead.supporterId ?? undefined,
-          type: outcome === 'AGREED' ? 'TRAINING' : 'FOLLOWUP',
-          title: outcome === 'AGREED' ? 'پیگیری ورود و آموزش ایمپورت' : `پیگیری تماس — ${label}`,
+          type: 'FOLLOWUP',
+          title: `تماس دوباره — ${label}`,
           dueAt: due,
         },
       });
+      return { ok: true, leadId: lead.id, followUpDue: due.toISOString(), stage: 'CALLED' };
     }
-    return { ok: true, followUpDue };
+
+    if (outcome === 'AGREED') {
+      // موافقت — لینک دعوت ثبت می‌شود تا پشتیبان همان را پیامک/واتس‌اپ کند
+      const days = Math.min(60, Math.max(0, p.days ?? 1));
+      await this.advanceStage(lead, 'AGREED', actor, 'موافقت در تماس');
+      const smsText =
+        `${lead.phone} عزیز؛ ایمچ (imach.ir) بازار خرید و فروش عمده است. پنل شما و کالاهایتان آماده است — رایگان:\n` +
+        `${referral.link}\n` +
+        `پشتیبان شما: ${actor.supporterName}${referral.code ? ` — کد ${referral.code}` : ''}`;
+      await this.addNote(lead, actor, 'SMS', smsText, { link: referral.link, code: referral.code });
+      await this.advanceStage(lead, 'LINK_SENT', actor, 'لینک دعوت آمادهٔ ارسال شد');
+      const due = new Date(Date.now() + days * DAY_MS);
+      await this.prisma.crmTask.create({
+        data: {
+          leadId: lead.id,
+          supporterId: actor.supporterId ?? lead.supporterId ?? undefined,
+          type: 'TRAINING',
+          title: 'پیگیری ورود و آموزش ایمپورت',
+          dueAt: due,
+        },
+      });
+      return { ok: true, leadId: lead.id, followUpDue: due.toISOString(), stage: 'LINK_SENT', referralLink: referral.link, smsText };
+    }
+
+    /* ─── نتایج کم‌کاربرد قدیمی — رفتار سازگار نگه می‌داریم ─── */
+    if (outcome === 'OPT_OUT') {
+      await this.prisma.user.update({ where: { id: lead.userId }, data: { isActive: false } });
+      await this.addNote(lead, actor, 'ACCOUNT', 'اکانت به درخواست خود کاربر غیرفعال شد — آگهی‌ها از نمایش عمومی خارج شدند؛ هر زمان با بازگشتش فعال می‌شود');
+      await this.prisma.crmLead.update({ where: { id: lead.id }, data: { stage: 'OPTED_OUT', stageChangedAt: new Date() } });
+      return { ok: true, leadId: lead.id, followUpDue: null, stage: 'OPTED_OUT' };
+    }
+    // REFUSED / CALL_LATER — فقط یاداشت (پیگیری دستی از پرونده)
+    return { ok: true, leadId: lead.id, followUpDue: null, stage: lead.stage };
+  }
+
+  /** کاتالوگ فروشنده — آگاهی کامل پشتیبان از کالاهایش پیش از تماس (خواستهٔ مالک ۳۰-۱۱) */
+  async catalog(userId: string): Promise<{
+    user: { name: string; provinceName: string | null; cityName: string | null; adsCount: number; isPremium: boolean; bUserName: string | null };
+    products: { id: number; name: string; price: number; unit: string; stock: number; minSale: number; categoryName: string | null; priceUpdatedAt: string | null; status: string }[];
+    total: number;
+  }> {
+    if (!OID_RE.test(userId)) throw new BadRequestException('شناسهٔ کاربر نامعتبر است');
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException('کاربر پیدا نشد');
+
+    const agg = await this.run<Record<string, unknown>>('Product', [
+      { $match: { user_id: { $oid: userId } } },
+      { $sort: { price_updated_at: -1, _id: -1 } },
+      { $limit: 40 },
+      {
+        $project: {
+          product_name: 1,
+          min_sale_price: 1,
+          unit: 1,
+          stock: 1,
+          min_sale_amount: 1,
+          sub_category_id: 1,
+          price_updated_at: 1,
+          status: 1,
+        },
+      },
+    ]);
+    const total = Number((await this.run<{ n?: number }>('Product', [{ $match: { user_id: { $oid: userId } } }, { $count: 'n' }]))[0]?.n ?? 0);
+    const tree = await this.taxonomy.tree();
+    const b = (user.b ?? {}) as { premium?: { isPremium?: boolean } };
+    const locs = await this.locationNames([{ provinceId: user.provinceId, cityId: user.cityId }]);
+    const products = agg.map((r) => ({
+      id: Number(r._id ?? 0),
+      name: String(r.product_name ?? '؟'),
+      price: Number(r.min_sale_price ?? 0),
+      unit: String(r.unit ?? ''),
+      stock: Number(r.stock ?? 0),
+      minSale: Number(r.min_sale_amount ?? 0),
+      categoryName: tree.byId.get(Number(r.sub_category_id ?? 0))?.name ?? null,
+      priceUpdatedAt: toDate(r.price_updated_at)?.toISOString() ?? null,
+      status: String(r.status ?? 'pending'),
+    }));
+    return {
+      user: {
+        name: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim() || user.phone,
+        provinceName: locs.provinces.get(user.provinceId ?? -1) ?? null,
+        cityName: locs.cities.get(user.cityId ?? -1) ?? null,
+        adsCount: total,
+        isPremium: b.premium?.isPremium === true,
+        bUserName: user.bUserName ?? null,
+      },
+      products,
+      total,
+    };
   }
 
   /** ارسال لینک دعوت (پیامک) — متن ثبت می‌شود تا سرویس پیامکی واقعی وصل شود */
@@ -805,26 +1170,6 @@ export class CrmService {
     await this.touchUserContacted(lead.userId);
     await this.advanceStage(lead, 'LINK_SENT', actor, 'لینک دعوت پیامک شد');
     return { ok: true, text };
-  }
-
-  /** زمان‌بندی تسک بعدی روی سرنخ */
-  async schedule(actor: ActorCtx, id: string, dto: { type?: string; title?: string; dueAt: string }): Promise<{ ok: true }> {
-    const lead = await this.getLeadOrThrow(id);
-    this.assertAccess(actor, lead);
-    const due = new Date(dto.dueAt);
-    if (Number.isNaN(due.getTime())) throw new BadRequestException('زمان موعد نامعتبر است');
-    const type = ['FIRST_CALL', 'FOLLOWUP', 'TRAINING', 'PRICE', 'OTHER'].includes(dto.type ?? '') ? dto.type! : 'FOLLOWUP';
-    await this.prisma.crmTask.create({
-      data: {
-        leadId: lead.id,
-        supporterId: actor.supporterId ?? lead.supporterId ?? undefined,
-        type,
-        title: dto.title?.trim() || 'پیگیری',
-        dueAt: due,
-      },
-    });
-    await this.addNote(lead, actor, 'NOTE', `زمان‌بندی شد: «${dto.title?.trim() || 'پیگیری'}» — موعد ${due.toISOString()}`);
-    return { ok: true };
   }
 
   /** فعال/غیرفعال کردن اکانت کاربر (پنهان‌سازی آگهی‌ها) */
@@ -857,11 +1202,11 @@ export class CrmService {
     overdue: TaskRow[];
     today: TaskRow[];
     upcoming: TaskRow[];
-    quota: { done: number; target: number };
-    suggestions: PoolRow[];
+    callsToday: number;
+    suggestions: WaitingRow[];
   }> {
     const where: Prisma.CrmTaskWhereInput = { status: 'OPEN' };
-    if (!actor.manager) where.supporterId = actor.supporterId ?? '__none__';
+    if (!actor.manager || actor.supporterId) where.supporterId = actor.supporterId ?? '__none__';
 
     const openTasks = await this.prisma.crmTask.findMany({ where, orderBy: { dueAt: 'asc' }, take: 400 });
     const todayStart = startOfToday();
@@ -879,6 +1224,7 @@ export class CrmService {
       ? await this.prisma.user.findMany({ where: { id: { in: leads.map((l) => l.userId) } }, select: { id: true, firstName: true, lastName: true } })
       : [];
     const userNameById = new Map(users.map((u) => [u.id, `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim()]));
+    const locs = await this.locationNames(leads);
 
     const toRow = (t: { id: string; leadId: string; type: string; title: string; dueAt: Date; status: string; doneAt: Date | null; result: string | null }): TaskRow => {
       const lead = leadById.get(t.leadId);
@@ -887,7 +1233,7 @@ export class CrmService {
         id: t.id,
         leadId: t.leadId,
         type: t.type,
-        typeLabel: t.type,
+        typeLabel: TASK_TYPE_LABEL[t.type] ?? t.type,
         title: t.title,
         dueAt: t.dueAt.toISOString(),
         status: t.status,
@@ -897,38 +1243,56 @@ export class CrmService {
         leadName: name,
         leadStage: lead?.stage ?? '',
         leadStageLabel: lead ? STAGE_LABEL[lead.stage] ?? lead.stage : '',
+        leadProvinceName: lead ? locs.provinces.get(lead.provinceId ?? -1) ?? null : null,
+        leadCityName: lead ? locs.cities.get(lead.cityId ?? -1) ?? null : null,
       };
     };
 
-    // سهمیهٔ امروز — تماس‌های ثبت‌شدهٔ امروز
+    // تماس‌های ثبت‌شدهٔ امروز — بدون سهمیه/سقف؛ شمارش آزاد است (خواستهٔ مالک ۳۰-۱۱)
     const callsToday = await this.prisma.crmLeadNote.count({
       where: {
         kind: 'CALL',
         createdAt: { gte: todayStart },
-        ...(actor.manager ? {} : { authorId: actor.supporterId ?? '__none__' }),
+        ...(actor.manager && !actor.supporterId ? {} : { authorId: actor.supporterId ?? '__none__' }),
       },
     });
 
-    let suggestions: PoolRow[] = [];
+    // پیشنهاد شروع دعوت — همان سرِ «کاربران منتظر دعوت» (کش ۱ ساعته)
+    let suggestions: WaitingRow[] = [];
     if (q.includeSuggestions) {
-      const pool = await this.pool(actor, { page: 1, pageSize: 5, sort: 'score' });
-      suggestions = pool.rows;
+      const w = await this.waiting(actor, {});
+      suggestions = w.rows;
     }
 
     return {
       overdue: overdue.slice(0, 60).map(toRow),
       today: today.slice(0, 60).map(toRow),
       upcoming: upcoming.slice(0, 60).map(toRow),
-      quota: { done: callsToday, target: actor.dailyTarget },
+      callsToday,
       suggestions,
     };
+  }
+
+  /** شمارش کارتابل — نشان قرمز منو (سبک برای نوبهٔ زنگوله‌ای) */
+  async taskCounts(actor: ActorCtx): Promise<{ open: number; overdue: number; today: number; upcoming: number }> {
+    const where: Prisma.CrmTaskWhereInput = { status: 'OPEN' };
+    if (!actor.manager || actor.supporterId) where.supporterId = actor.supporterId ?? '__none__';
+    const todayStart = startOfToday();
+    const tomorrowStart = new Date(todayStart.getTime() + DAY_MS);
+    const [open, overdue, today, upcoming] = await Promise.all([
+      this.prisma.crmTask.count({ where }),
+      this.prisma.crmTask.count({ where: { ...where, dueAt: { lt: todayStart } } }),
+      this.prisma.crmTask.count({ where: { ...where, dueAt: { gte: todayStart, lt: tomorrowStart } } }),
+      this.prisma.crmTask.count({ where: { ...where, dueAt: { gte: tomorrowStart } } }),
+    ]);
+    return { open, overdue, today, upcoming };
   }
 
   async taskDone(actor: ActorCtx, taskId: string, result?: string): Promise<{ ok: true }> {
     if (!OID_RE.test(taskId)) throw new BadRequestException('شناسهٔ تسک نامعتبر است');
     const task = await this.prisma.crmTask.findUnique({ where: { id: taskId } });
     if (!task) throw new NotFoundException('تسک پیدا نشد');
-    if (!actor.manager && task.supporterId !== actor.supporterId) throw new NotFoundException('این تسک متعلق به شما نیست');
+    if (!(actor.manager && !actor.supporterId) && task.supporterId !== actor.supporterId) throw new NotFoundException('این تسک متعلق به شما نیست');
     await this.prisma.crmTask.update({ where: { id: taskId }, data: { status: 'DONE', doneAt: new Date(), result: result ?? task.result ?? 'انجام شد' } });
     return { ok: true };
   }
@@ -937,7 +1301,7 @@ export class CrmService {
     if (!OID_RE.test(taskId)) throw new BadRequestException('شناسهٔ تسک نامعتبر است');
     const task = await this.prisma.crmTask.findUnique({ where: { id: taskId } });
     if (!task) throw new NotFoundException('تسک پیدا نشد');
-    if (!actor.manager && task.supporterId !== actor.supporterId) throw new NotFoundException('این تسک متعلق به شما نیست');
+    if (!(actor.manager && !actor.supporterId) && task.supporterId !== actor.supporterId) throw new NotFoundException('این تسک متعلق به شما نیست');
     await this.prisma.crmTask.update({ where: { id: taskId }, data: { status: 'CANCELED' } });
     return { ok: true };
   }
@@ -946,7 +1310,7 @@ export class CrmService {
 
   async notifications(actor: ActorCtx): Promise<{ rows: NotificationRow[]; unread: number }> {
     const where: Prisma.CrmNotificationWhereInput = {};
-    if (!actor.manager) where.supporterId = actor.supporterId ?? '__none__';
+    if (!actor.manager || actor.supporterId) where.supporterId = actor.supporterId ?? '__none__';
     const [rows, unread] = await Promise.all([
       this.prisma.crmNotification.findMany({ where, orderBy: { createdAt: 'desc' }, take: 30 }),
       this.prisma.crmNotification.count({ where: { ...where, readAt: null } }),
@@ -959,7 +1323,7 @@ export class CrmService {
 
   async notificationsRead(actor: ActorCtx, ids?: string[], all = false): Promise<{ ok: true }> {
     const where: Prisma.CrmNotificationWhereInput = { readAt: null };
-    if (!actor.manager) where.supporterId = actor.supporterId ?? '__none__';
+    if (!actor.manager || actor.supporterId) where.supporterId = actor.supporterId ?? '__none__';
     if (!all) {
       if (!ids?.length) return { ok: true };
       where.id = { in: ids.filter((i) => OID_RE.test(i)) };
@@ -978,13 +1342,13 @@ export class CrmService {
    *  · قیمت/آگهی   ← ProductEditHistory(edit|create) — فعل خود کاربر، نه اسکن ایمپورتر
    */
   async sync(actor: ActorCtx, force = false): Promise<{ checked: number; advanced: number; notified: number }> {
-    const key = actor.manager ? 'manager' : actor.supporterId ?? 'none';
+    const key = actor.supporterId ?? (actor.manager ? 'manager' : 'none');
     const last = this.syncAt.get(key) ?? 0;
     if (!force && Date.now() - last < SYNC_THROTTLE_MS) return { checked: 0, advanced: 0, notified: 0 };
     this.syncAt.set(key, Date.now());
 
     const where: Prisma.CrmLeadWhereInput = {};
-    if (!actor.manager) where.supporterId = actor.supporterId ?? '__none__';
+    if (!actor.manager || actor.supporterId) where.supporterId = actor.supporterId ?? '__none__';
     const leads = await this.prisma.crmLead.findMany({ where, orderBy: { updatedAt: 'desc' }, take: 400 });
     if (!leads.length) return { checked: 0, advanced: 0, notified: 0 };
 
@@ -1103,7 +1467,7 @@ export class CrmService {
   async overview(actor: ActorCtx): Promise<{
     funnel: Record<string, number>;
     tasks: { overdue: number; today: number; upcoming: number };
-    quota: { done: number; target: number };
+    callsToday: number;
     notifications: { unread: number };
     recentActivity: { at: string; text: string; leadPhone: string; leadStage: string }[];
     team?: { id: string; name: string; phone: string; leads: number; active: number; callsToday: number; openTasks: number }[];
@@ -1112,30 +1476,31 @@ export class CrmService {
     await this.sync(actor);
 
     const leadWhere: Prisma.CrmLeadWhereInput = {};
-    if (!actor.manager) leadWhere.supporterId = actor.supporterId ?? '__none__';
+    if (!actor.manager || actor.supporterId) leadWhere.supporterId = actor.supporterId ?? '__none__';
 
     const stageCounts = await this.prisma.crmLead.groupBy({ by: ['stage'], where: leadWhere, _count: { _all: true } });
     const funnel: Record<string, number> = {};
     for (const s of stageCounts) funnel[s.stage] = s._count._all;
 
     const taskWhere: Prisma.CrmTaskWhereInput = { status: 'OPEN' };
-    if (!actor.manager) taskWhere.supporterId = actor.supporterId ?? '__none__';
+    if (!actor.manager || actor.supporterId) taskWhere.supporterId = actor.supporterId ?? '__none__';
     const openTasks = await this.prisma.crmTask.findMany({ where: taskWhere, orderBy: { dueAt: 'asc' }, select: { dueAt: true } });
     const todayStart = startOfToday();
     const tomorrowStart = new Date(todayStart.getTime() + DAY_MS);
 
     const todayStart2 = todayStart;
     const callsToday = await this.prisma.crmLeadNote.count({
-      where: { kind: 'CALL', createdAt: { gte: todayStart2 }, ...(actor.manager ? {} : { authorId: actor.supporterId ?? '__none__' }) },
+      where: { kind: 'CALL', createdAt: { gte: todayStart2 }, ...(actor.manager && !actor.supporterId ? {} : { authorId: actor.supporterId ?? '__none__' }) },
     });
+    // بدون سهمیه/سقف روزانه — شمارش آزاد (خواستهٔ مالک ۳۰-۱۱: «از صفر تا هر چند نفر که برسد»)
 
     const notifWhere: Prisma.CrmNotificationWhereInput = {};
-    if (!actor.manager) notifWhere.supporterId = actor.supporterId ?? '__none__';
+    if (!actor.manager || actor.supporterId) notifWhere.supporterId = actor.supporterId ?? '__none__';
     const unread = await this.prisma.crmNotification.count({ where: { ...notifWhere, readAt: null } });
 
     // آخرین رویدادهای سیستمی — «چه کسی چه کرد» (دامنهٔ بازیگر)
     const sysNoteWhere: Prisma.CrmLeadNoteWhereInput = { kind: 'EVENT' };
-    if (!actor.manager) {
+    if (!actor.manager || actor.supporterId) {
       const myLeadIds = await this.prisma.crmLead.findMany({ where: { supporterId: actor.supporterId ?? '__none__' }, select: { id: true } });
       sysNoteWhere.leadId = { in: myLeadIds.map((l) => l.id) };
     }
@@ -1166,7 +1531,7 @@ export class CrmService {
         today: openTasks.filter((t) => t.dueAt >= todayStart && t.dueAt < tomorrowStart).length,
         upcoming: openTasks.filter((t) => t.dueAt >= tomorrowStart).length,
       },
-      quota: { done: callsToday, target: actor.dailyTarget },
+      callsToday,
       notifications: { unread },
       recentActivity,
       team,

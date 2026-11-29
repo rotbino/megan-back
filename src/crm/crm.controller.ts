@@ -11,17 +11,17 @@ import { CrmReportsService } from './crm-reports.service';
 import { CrmTaxonomyService } from './crm-taxonomy.service';
 import {
   CrmAccountDto,
-  CrmCallDto,
   CrmNoteDto,
   CrmNotificationsReadDto,
   CrmPoolQueryDto,
-  CrmScheduleDto,
+  CrmRecordCallDto,
   CrmScopeSizeDto,
   CrmStartDto,
   CrmSupporterCreateDto,
   CrmSupporterUpdateDto,
   CrmTaskDoneDto,
   CrmTasksQueryDto,
+  CrmWaitingQueryDto,
 } from './dto';
 
 /** هویت ادمین + سرنخِ بازیِ مدیر — پشت AdminJwtAuthGuard روی request قرار دارد */
@@ -147,17 +147,55 @@ export class CrmController {
   }
 
   @Get('overview')
-  @ApiOperation({ summary: 'داشبورد: قیف، کارتابل، سهمیهٔ امروز، اطلاع‌رسانی‌ها، آمار تیم (مدیر)' })
+  @ApiOperation({ summary: 'داشبورد: قیف، کارتابل، تماس‌های امروز، اطلاع‌رسانی‌ها، آمار تیم (مدیر)' })
   async overview(@AdminActor() a: AdminActorInfo) {
     const actor = await this.actor(a);
     return ok(await this.crm.overview(actor));
   }
 
+  /** استخر کامل فقط برای مدیر (دید بدون پشتیبان) — پشتیبان‌ها فقط سرِ لیست «منتظر دعوت» را می‌بینند (حریم داده‌ها) */
   @Get('pool')
-  @ApiOperation({ summary: 'استخر سرنخ‌ها — کاربران داغِ هنوز شروع‌نشده، مرتب با امتیاز اهمیت' })
+  @ApiOperation({ summary: 'استخر کامل سرنخ‌ها — فقط مدیر' })
   async pool(@AdminActor() a: AdminActorInfo, @Query() dto: CrmPoolQueryDto) {
     const actor = await this.actor(a);
+    if (!actor.manager || actor.supporterId) {
+      throw new ForbiddenException({ code: 'CRM_POOL_MANAGER_ONLY', message: 'استخر کامل دعوت فقط برای مدیر است — پشتیبان‌ها از «کاربران منتظر دعوت» کار می‌کنند.' });
+    }
     return ok(await this.crm.pool(actor, dto));
+  }
+
+  /** کاربران منتظر دعوت — حداکثر ۱۰ نفر با بالاترین امتیاز؛ فیلتر استان/شهر (کش ۱ ساعته) */
+  @Get('waiting')
+  @ApiOperation({ summary: 'کاربران منتظر دعوت — سرِ استخر + جواب‌نداده‌ها؛ حداکثر ۱۰ نفر' })
+  async waiting(@AdminActor() a: AdminActorInfo, @Query() dto: CrmWaitingQueryDto) {
+    const actor = await this.actor(a);
+    return ok(
+      await this.crm.waiting(actor, { provinceId: dto.provinceId, cityId: dto.cityId }),
+    );
+  }
+
+  /** ثبت نتیجهٔ تماس — جریان ساده: جواب نداد / جواب داد (زمان تماس بعدی) / موافقت (لینک دعوت) */
+  @Post('call')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'ثبت نتیجهٔ تماس — leadId یا userId؛ سرنخ نبود همان لحظه ساخته می‌شود' })
+  async recordCall(@AdminActor() a: AdminActorInfo, @Body() dto: CrmRecordCallDto) {
+    const actor = await this.actor(a);
+    const referral = await this.referralOf(actor);
+    return ok(
+      await this.crm.recordCall(
+        actor,
+        { leadId: dto.leadId, userId: dto.userId, outcome: dto.outcome, text: dto.text, days: dto.days },
+        referral,
+      ),
+    );
+  }
+
+  /** کاتالوگ فروشنده — کالاهایش پیش از تماس (آگاهی کامل پشتیبان) */
+  @Get('catalog/:userId')
+  @ApiOperation({ summary: 'کاتالوگ کاربر — ۴۰ کالای آخر با قیمت/موجودی/دسته' })
+  async catalog(@AdminActor() a: AdminActorInfo, @Param('userId') userId: string) {
+    await this.actor(a);
+    return ok(await this.crm.catalog(userId));
   }
 
   @Post('leads/start')
@@ -203,26 +241,12 @@ export class CrmController {
     return ok(await this.crm.note(actor, id, dto.text));
   }
 
-  @Post('leads/:id/call')
-  @ApiOperation({ summary: 'ثبت تماس: نتیجه + یاداشت + بستن تسک + زمان‌بندی پیگیری' })
-  async call(@AdminActor() a: AdminActorInfo, @Param('id') id: string, @Body() dto: CrmCallDto) {
-    const actor = await this.actor(a);
-    return ok(await this.crm.call(actor, id, dto));
-  }
-
   @Post('leads/:id/sms-link')
   @ApiOperation({ summary: 'ارسال لینک دعوت با کد رفرال پشتیبان — متن ثبت و مرحله جلو می‌رود' })
   async smsLink(@AdminActor() a: AdminActorInfo, @Param('id') id: string) {
     const actor = await this.actor(a);
     const referral = await this.referralOf(actor);
     return ok(await this.crm.smsLink(actor, id, referral));
-  }
-
-  @Post('leads/:id/schedule')
-  @ApiOperation({ summary: 'زمان‌بندی موعد تسک بعدی برای سرنخ' })
-  async schedule(@AdminActor() a: AdminActorInfo, @Param('id') id: string, @Body() dto: CrmScheduleDto) {
-    const actor = await this.actor(a);
-    return ok(await this.crm.schedule(actor, id, dto));
   }
 
   @Post('leads/:id/account')
@@ -232,8 +256,15 @@ export class CrmController {
     return ok(await this.crm.setAccountActive(actor, id, dto.active));
   }
 
+  @Get('tasks/count')
+  @ApiOperation({ summary: 'شمارش کارتابل — برای نشان قرمز منو' })
+  async taskCounts(@AdminActor() a: AdminActorInfo) {
+    const actor = await this.actor(a);
+    return ok(await this.crm.taskCounts(actor));
+  }
+
   @Get('tasks')
-  @ApiOperation({ summary: 'کارتابل: سررسی/امروز/آینده + سهمیهٔ امروز + پیشنهاد سرنخ داغ' })
+  @ApiOperation({ summary: 'کارتابل: سررسی/امروز/آینده + تماس‌های امروز + پیشنهاد منتظرها' })
   async tasks(@AdminActor() a: AdminActorInfo, @Query() dto: CrmTasksQueryDto) {
     const actor = await this.actor(a);
     return ok(await this.crm.tasks(actor, { includeSuggestions: dto.includeSuggestions }));
