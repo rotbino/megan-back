@@ -12,6 +12,8 @@ import { PriceUpdateController } from './price-update.controller';
 import { PriceUpdateService } from './price-update.service';
 import { DaymatController } from './daymat.controller';
 import { DaymatService } from './daymat.service';
+import { ReportsController } from './reports.controller';
+import { ReportsService } from './reports.service';
 
 /**
  * ایمپورتر پاسکال — ابزار داخلی ادمین (بازسازی ۱۳-۱۱).
@@ -26,8 +28,8 @@ import { DaymatService } from './daymat.service';
  */
 @Module({
   imports: [UploadsModule, AdminAuthModule],
-  controllers: [ImporterController, ImportedUsersController, ImportedProductsController, PriceUpdateController, DaymatController],
-  providers: [ImporterService, ImportedUsersService, ImportedProductsService, PascalWatermarkService, PriceUpdateService, DaymatService],
+  controllers: [ImporterController, ImportedUsersController, ImportedProductsController, PriceUpdateController, DaymatController, ReportsController],
+  providers: [ImporterService, ImportedUsersService, ImportedProductsService, PascalWatermarkService, PriceUpdateService, DaymatService, ReportsService],
   exports: [ImporterService, ImportedUsersService, ImportedProductsService, PascalWatermarkService],
 })
 export class ImporterModule {}
