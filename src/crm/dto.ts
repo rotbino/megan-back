@@ -91,3 +91,8 @@ export class CrmSupporterUpdateDto {
   @IsOptional() @Type(() => Boolean) @IsBoolean() isActive?: boolean;
   @IsOptional() @IsString() @Length(0, 300) note?: string | null;
 }
+
+/** مجموع کاربران دامنهٔ انتخابی — برای محاسبهٔ بار تماس پشتیبان هنگام ساخت */
+export class CrmScopeSizeDto {
+  @IsArray() @IsInt({ each: true }) categoryIds!: number[];
+}

@@ -16,6 +16,7 @@ import {
   CrmNotificationsReadDto,
   CrmPoolQueryDto,
   CrmScheduleDto,
+  CrmScopeSizeDto,
   CrmStartDto,
   CrmSupporterCreateDto,
   CrmSupporterUpdateDto,
@@ -290,6 +291,19 @@ export class CrmController {
     return ok(await this.taxonomy.pickerTree());
   }
 
+  @Get('taxonomy/counts')
+  @ApiOperation({ summary: 'شمار کاربر/آگهی زیردرخت هر گره — برنامه‌ریزی بار دعوت (کش ۲ دقیقه)' })
+  async taxonomyCounts() {
+    return ok(await this.taxonomy.counts());
+  }
+
+  @Post('taxonomy/scope-size')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'مجموع دقیق کاربران/آگهی‌های اجتماع زیردرخت‌های انتخابی — بار تماس پشتیبان' })
+  async scopeSize(@Body() dto: CrmScopeSizeDto) {
+    return ok(await this.taxonomy.scopeSize(dto.categoryIds));
+  }
+
   /* ───────────── مدیریت پشتیبان‌ها — فقط مدیر ارشد ───────────── */
 
   @Get('supporters')
@@ -298,6 +312,18 @@ export class CrmController {
   @ApiOperation({ summary: 'فهرست پشتیبان‌ها + آمار عملکرد + کد رفرال هر کدام' })
   async supportersList() {
     return ok(await this.supporters.list());
+  }
+
+  @Get('supporters/scope-sizes')
+  @UseGuards(AdminRolesGuard)
+  @SetMetadata('adminRoles', ['SUPER_ADMIN'])
+  @ApiOperation({ summary: 'شمار کاربران/آگهی دامنهٔ هر پشتیبان — برنامه‌ریزی بار دعوت (کش ۲ دقیقه)' })
+  async supportersScopeSizes() {
+    const rows = await this.prisma.crmSupporter.findMany({ select: { id: true, categoryIds: true } });
+    const map = await this.taxonomy.scopeSizes(rows.map((r) => ({ id: r.id, categoryIds: r.categoryIds })));
+    const out: Record<string, { users: number; ads: number }> = {};
+    for (const [k, v] of map) out[k] = v;
+    return ok(out);
   }
 
   @Post('supporters')

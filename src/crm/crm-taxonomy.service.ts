@@ -32,6 +32,12 @@ export interface CatRaw {
   /** (دسته، کاربر‌هگز) یکتا — کل رابطهٔ کاربر↔دسته از روی آگهی‌ها */
   pairs: { c: number; u: string }[];
   adsByCat: Map<number, number>;
+  /** کاربران فعالِ غیرخطاخورده (هم‌ارز فیلتر استخر سرنخ) — شمارش‌ها روی این */
+  active: Set<string>;
+  /** شمار کاربر یکتای زیردرخت هر گره (فعال) — کلیدی برای انتخاب‌گر دسته */
+  usersByNode: Map<number, number>;
+  /** شمار آگهی زیردرخت هر گره */
+  adsSubByNode: Map<number, number>;
 }
 
 /** ObjectId در EJSON به شکل {$oid} می‌آید — رشتهٔ یکتای قابل‌لینک */
@@ -90,7 +96,7 @@ export class CrmTaxonomyService {
 
   async raw(): Promise<CatRaw> {
     if (this.rawCache && Date.now() - this.rawCache.at < TTL_MS) return this.rawCache.raw;
-    const [adsAgg, pairsAgg] = await Promise.all([
+    const [adsAgg, pairsAgg, activeAgg] = await Promise.all([
       this.run<{ _id?: number | null; n?: number }>('Product', [
         { $group: { _id: '$sub_category_id', n: { $sum: 1 } } },
       ]),
@@ -98,6 +104,11 @@ export class CrmTaxonomyService {
         { $match: { sub_category_id: { $ne: null } } },
         { $group: { _id: { c: '$sub_category_id', u: '$user_id' } } },
         { $project: { c: '$_id.c', u: '$_id.u' } },
+      ]),
+      this.run<{ _id?: unknown }>('User', [
+        { $match: { is_active: true, failed_import: { $ne: true } } },
+        // فقط _id — پاسخ سبک می‌ماند (اولین باتچ سقف ۱۶مگابایت دارد؛ رها‌کردن فیلدها پهن‌وار آن را می‌شکند)
+        { $project: { _id: 1 } },
       ]),
     ]);
     const tree = await this.tree();
@@ -119,7 +130,48 @@ export class CrmTaxonomyService {
       seen.add(key);
       pairs.push({ c, u });
     }
-    this.rawCache = { at: Date.now(), raw: { pairs, adsByCat } };
+
+    /* کاربران فعال — شمارش‌ها باید هم‌ارز استخر سرنخ باشند (is_active + !failed_import) */
+    const active = new Set<string>();
+    for (const r of activeAgg) {
+      const h = toId(r._id);
+      if (h) active.add(h);
+    }
+
+    /* شمار کاربر یکتای زیردرخت هر گره:
+       هر کاربر با آگهی در دسته‌ای، همه‌ٔ اجدادِ همان دسته را یک‌بار می‌شمارد
+       (بدون دو-بار شمردن کاربرانی که در چند شاخهٔ انتخابی‌اند). */
+    const usersByNode = new Map<number, number>();
+    const userCats = new Map<string, number[]>();
+    for (const p of pairs) {
+      if (!active.has(p.u)) continue;
+      const arr = userCats.get(p.u);
+      if (arr) arr.push(p.c);
+      else userCats.set(p.u, [p.c]);
+    }
+    for (const cats of userCats.values()) {
+      const marked = new Set<number>();
+      for (const c of cats) {
+        let cur: number | null | undefined = c;
+        while (cur != null && !marked.has(cur)) {
+          marked.add(cur);
+          cur = tree.byId.get(cur)?.parentId ?? null;
+        }
+      }
+      for (const n of marked) usersByNode.set(n, (usersByNode.get(n) ?? 0) + 1);
+    }
+
+    /* شمار آگهی زیردرخت هر گره — از برگ به ریشه جمع */
+    const adsSubByNode = new Map<number, number>();
+    const accumulate = (id: number): number => {
+      let sum = adsByCat.get(id) ?? 0;
+      for (const k of tree.childrenOf.get(id) ?? []) sum += accumulate(k);
+      adsSubByNode.set(id, sum);
+      return sum;
+    };
+    for (const r of tree.rootIds) accumulate(r);
+
+    this.rawCache = { at: Date.now(), raw: { pairs, adsByCat, active, usersByNode, adsSubByNode } };
     return this.rawCache.raw;
   }
 
@@ -151,6 +203,7 @@ export class CrmTaxonomyService {
    * درخت انتخاب‌گر دسته — فقط از Category (سریع؛ بی‌نیاز از تجمیع سنگین آگهی‌ها).
    * دو سطح اول + راهی برای دریل عمیق‌تر: children همهٔ گره‌ها در tree موجود است؛
    * اینجا برای payload سبک، سطح دو کافی است (انتخاب «زیرگروه» مالک).
+   * شمارش کاربران جدا در counts() می‌آید تا لود درخت سبک بماند.
    */
   async pickerTree(): Promise<{ id: number; name: string; children: { id: number; name: string; children?: { id: number; name: string }[] }[] }[]> {
     const tree = await this.tree();
@@ -167,6 +220,61 @@ export class CrmTaxonomyService {
       };
     };
     return tree.rootIds.map(build);
+  }
+
+  /** شمارش‌های انتخاب‌گر: کاربر و آگهی هر گره (زیردرخت) — سنگین، کش ۲ دقیقه */
+  async counts(): Promise<{ nodes: { id: number; users: number; ads: number }[]; total: { users: number; ads: number } }> {
+    const tree = await this.tree();
+    const { usersByNode, adsSubByNode, pairs, active } = await this.raw();
+    const nodes: { id: number; users: number; ads: number }[] = [];
+    for (const id of tree.byId.keys()) {
+      nodes.push({ id, users: usersByNode.get(id) ?? 0, ads: adsSubByNode.get(id) ?? 0 });
+    }
+    // مجموع کل = اجتماع کاربران فعالِ دارای آگهی (هم‌ارز استخر سرنخ مدیر)
+    const pairUsers = new Set<string>();
+    for (const p of pairs) pairUsers.add(p.u);
+    let totalUsers = 0;
+    for (const u of pairUsers) if (active.has(u)) totalUsers++;
+    let totalAds = 0;
+    for (const r of tree.rootIds) totalAds += adsSubByNode.get(r) ?? 0;
+    return { nodes, total: { users: totalUsers, ads: totalAds } };
+  }
+
+  /** مجموع دقیق کاربران/آگهی‌های دامنهٔ انتخابی (اجتماع زیردرخت‌ها — بدون دو-شمارش) */
+  async scopeSize(categoryIds: number[]): Promise<{ users: number; ads: number; nodes: number }> {
+    const subtree = new Set<number>();
+    for (const c of categoryIds) for (const id of await this.subtreeIds(c)) subtree.add(id);
+    const { pairs, adsByCat, active } = await this.raw();
+    const users = new Set<string>();
+    for (const p of pairs) if (subtree.has(p.c) && active.has(p.u)) users.add(p.u);
+    let ads = 0;
+    for (const c of subtree) ads += adsByCat.get(c) ?? 0;
+    return { users: users.size, ads, nodes: subtree.size };
+  }
+
+  /** شمار دامنهٔ هر پشتیبان (اجتماع زیردرخت دسته‌هایش) — برای کارت‌های مدیریت */
+  async scopeSizes(list: { id: string; categoryIds: number[] }[]): Promise<Map<string, { users: number; ads: number }>> {
+    const out = new Map<string, { users: number; ads: number }>();
+    if (!list.length) return out;
+    const subtrees = new Map<string, Set<number>>();
+    for (const s of list) {
+      const st = new Set<number>();
+      for (const c of s.categoryIds) for (const id of await this.subtreeIds(c)) st.add(id);
+      subtrees.set(s.id, st);
+    }
+    const { pairs, adsByCat, active } = await this.raw();
+    const usersBy = new Map<string, Set<string>>();
+    for (const sid of subtrees.keys()) usersBy.set(sid, new Set<string>());
+    for (const p of pairs) {
+      if (!active.has(p.u)) continue;
+      for (const [sid, st] of subtrees) if (st.has(p.c)) usersBy.get(sid)!.add(p.u);
+    }
+    for (const [sid, st] of subtrees) {
+      let ads = 0;
+      for (const c of st) ads += adsByCat.get(c) ?? 0;
+      out.set(sid, { users: usersBy.get(sid)!.size, ads });
+    }
+    return out;
   }
 
   /** نام مسیر دسته برای نمایش (ریشه → … → گره) */
