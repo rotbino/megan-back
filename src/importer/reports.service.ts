@@ -101,6 +101,65 @@ export interface ReportUserRow {
   createdAt: string | null;
   lastLoginAt: string | null;
   contactedAt: string | null;
+  /** فقط سگمنت price-update-* — آخرین مهر قیمتِ آگهی‌های به‌روزشده در پنجره */
+  lastPriceUpdateAt?: string | null;
+  /** فقط سگمنت price-update-* — تعداد آگهی‌های به‌روزشده در پنجره */
+  priceUpdatedCount?: number;
+}
+
+/* ─── گزارش‌های پراکندگی و آپدیت قیمت (۳۰-۱۱) ─── */
+
+/** ردیف پراکندگی جغرافیایی — استان (سطح کشور) یا شهر (سطح استان) */
+export interface GeoNodeRow {
+  id: number;
+  name: string;
+  users: number;
+  /** درصد نسبت به دامنهٔ سطح (کشور یا همان استان) */
+  userPercent: number;
+  ads: number;
+  adPercent: number;
+}
+
+export interface GeoReport {
+  level: 'province' | 'city';
+  /** سطح city: استانِ دریل‌شده */
+  province: { id: number; name: string } | null;
+  rows: GeoNodeRow[];
+  /** کاربر/آگهی بدون استان (سطح کشور) یا بدون شهر معتبر (سطح استان) */
+  unknown: { users: number; ads: number };
+  totals: { users: number; ads: number; scopeLabel: string };
+}
+
+/** ردیف پراکندگی دسته‌ای — گروه اصلی یا زیرگروه */
+export interface CategoryNodeRow {
+  id: number;
+  name: string;
+  ads: number;
+  /** درصد نسبت به دامنهٔ والد (همهٔ گروه‌ها یا زیردرشت گرهٔ دریل‌شده) */
+  adPercent: number;
+  /** فروشندهٔ یکتا با حداقل ۱ آگهی در زیردرخت */
+  users: number;
+  userPercent: number;
+  /** فرزند مستقیم — دریل عمیق‌تر ممکن است */
+  childrenCount: number;
+}
+
+export interface CategoryReport {
+  level: 'root' | 'node';
+  node: { id: number; name: string } | null;
+  /** مسیر از ریشه تا گرهٔ دریل‌شده (بردار نان) */
+  path: { id: number; name: string }[];
+  rows: CategoryNodeRow[];
+  /** آگهی بدون دسته/خارج از درخت */
+  unknown: number;
+  totals: { ads: number; users: number };
+}
+
+export interface PriceUpdatesReport {
+  generatedAt: string;
+  totalProducts: number;
+  /** پنجره‌های تجمعی ۱..۱۲ ماه اخیر */
+  buckets: { months: number; count: number; percent: number }[];
 }
 
 export interface ReportAdRow {
@@ -131,6 +190,15 @@ export interface ReportsPage<T> {
   pageSize: number;
   pageCount: number;
   segment: string;
+}
+
+/** عضو یک تکهٔ نمودار (دسته/پنجرهٔ قیمت) — id هگز ObjectId کاربر */
+interface MemberRow {
+  id: string;
+  /** فقط price-update — جدیدترین مهر قیمت کاربر در پنجره */
+  last: string | null;
+  /** تعداد آگهی زیردرشت/به‌روزشدهٔ کاربر */
+  n: number;
 }
 
 /* ─── برچسب‌های ثابت ─── */
@@ -504,7 +572,28 @@ export class ReportsService {
 
     const filter: Record<string, unknown> = {};
     let adsRange: { gte: number | null; lte: number | null } | null = null;
+    /** حالت عضو (cat-user / price-update) — فهرست ازپیش‌محاسبه‌شده، صفحه‌بندی JS و $in */
+    let members: MemberRow[] | null = null;
 
+    if (segment.startsWith('geo-p-')) {
+      const pid = Number(segment.slice(6));
+      if (!Number.isFinite(pid)) throw new NotFoundException('شناسهٔ استان نامعتبر');
+      filter.province_id = pid;
+    } else if (segment.startsWith('geo-c-')) {
+      const cid = Number(segment.slice(6));
+      if (!Number.isFinite(cid)) throw new NotFoundException('شناسهٔ شهر نامعتبر');
+      filter.city_id = cid;
+    } else if (segment.startsWith('cat-user-')) {
+      const catId = Number(segment.slice(9));
+      if (!Number.isFinite(catId)) throw new NotFoundException('شناسهٔ دسته نامعتبر');
+      // مرتب با «بیشترین آگهیِ زیردرشت» — بدون lookup سنگین per-user
+      members = await this.catUserMembers(catId);
+    } else if (segment.startsWith('price-update-')) {
+      const m = Number(segment.slice(13));
+      if (!Number.isInteger(m) || m < 1 || m > 12) throw new NotFoundException('پنجرهٔ ماهانهٔ نامعتبر (۱..۱۲)');
+      // مرتب از جدیدترین مهر قیمت به قدیمی‌ترین (خواستهٔ مالک)
+      members = await this.priceUpdateMembers(m);
+    } else
     switch (segment) {
       case 'premium-active':
         filter['b.premium.isPremium'] = true;
@@ -569,6 +658,16 @@ export class ReportsService {
           throw new NotFoundException(`سگمنت ناشناخته: ${segment}`);
         }
       }
+    }
+
+    /* حالت عضو: صفحه‌بندی روی فهرست مرتب‌شده در JS و $in مستقیم روی _id —
+       به‌جای lookup per-user که روی ۵۵ هزار کاربر ~۲۰ ثانیه طول می‌کشید */
+    let memberTotal = 0;
+    let memberPage: MemberRow[] = [];
+    if (members) {
+      memberTotal = members.length;
+      memberPage = members.slice((page - 1) * pageSize, (page - 1) * pageSize + pageSize);
+      filter._id = { $in: memberPage.map((x) => ({ $oid: x.id })) };
     }
 
     const pipeline: Record<string, unknown>[] = [
@@ -673,7 +772,73 @@ export class ReportsService {
       };
     });
 
+    /* حالت عضو — ترتیب مطابق فهرست مرتب‌شده + اطلاعات مهر قیمت/تعداد زیردرشت */
+    if (members) {
+      const idx = new Map(memberPage.map((m, i) => [m.id, i]));
+      rows.sort((a, b) => (idx.get(a.id) ?? 0) - (idx.get(b.id) ?? 0));
+      const info = new Map(memberPage.map((m) => [m.id, m]));
+      for (const row of rows) {
+        const m = info.get(row.id);
+        row.lastPriceUpdateAt = m?.last ?? null;
+        row.priceUpdatedCount = m?.n ?? 0;
+      }
+      return { rows, total: memberTotal, page, pageSize, pageCount: Math.max(1, Math.ceil(memberTotal / pageSize)), segment };
+    }
+
     return { rows, total, page, pageSize, pageCount: Math.max(1, Math.ceil(total / pageSize)), segment };
+  }
+
+  /** زیردرخت دسته برای سگمنت‌های users/ads — با اعتبارسنجی وجود گره */
+  private async subtreeForSegment(catId: number): Promise<number[]> {
+    const tree = await this.loadCatTree();
+    if (!tree.byId.has(catId)) throw new NotFoundException('دسته یافت نشد');
+    return this.subtreeIds(tree, catId);
+  }
+
+  /** فهرست کاربرانِ یک زیردرخت دسته + تعداد آگهی‌ایشان در همان زیردرشت — از pairs کش‌شده، بدون کوئری اضافه */
+  private async catUserMembers(catId: number): Promise<MemberRow[]> {
+    const sub = await this.subtreeForSegment(catId);
+    const subSet = new Set(sub);
+    const raw = await this.loadCatRaw();
+    const counts = new Map<string, number>();
+    for (const p of raw.pairs) {
+      if (!subSet.has(p.c)) continue;
+      const id = toId(p.u);
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([id, n]) => ({ id, n, last: null }))
+      .sort((a, b) => b.n - a.n);
+  }
+
+  /** کاربرانِ به‌روزشدهٔ قیمت در پنجرهٔ m ماه — مرتب از جدیدترین مهر قیمت به قدیمی‌ترین (کش ۲ دقیقه) */
+  private readonly priceMembersCache = new Map<number, { at: number; members: MemberRow[] }>();
+
+  private async priceUpdateMembers(m: number): Promise<MemberRow[]> {
+    const hit = this.priceMembersCache.get(m);
+    if (hit && Date.now() - hit.at < OVERVIEW_TTL_MS) return hit.members;
+    const agg = await this.run<{ _id?: unknown; last?: unknown; n?: number }>('Product', [
+      { $match: { price_updated_at: { $gte: { $date: monthCutoff(new Date(), m).toISOString() } } } },
+      { $group: { _id: '$user_id', last: { $max: '$price_updated_at' }, n: { $sum: 1 } } },
+    ]);
+    /* ادغام بر اساس هگز — user_id ممکن است رشته و ObjectId ذخیره شده باشد */
+    const byUser = new Map<string, MemberRow>();
+    for (const r of agg) {
+      if (r._id == null) continue;
+      const id = toId(r._id);
+      if (!id || id === 'null' || id === 'undefined') continue;
+      const last = toIso(r.last);
+      const n = Number(r.n ?? 0);
+      const cur = byUser.get(id);
+      if (!cur) byUser.set(id, { id, last, n });
+      else {
+        cur.n += n;
+        if ((last ?? '') > (cur.last ?? '')) cur.last = last;
+      }
+    }
+    const members = [...byUser.values()].sort((a, b) => (b.last ?? '').localeCompare(a.last ?? ''));
+    this.priceMembersCache.set(m, { at: Date.now(), members });
+    return members;
   }
 
   /* ═════════════════ دریل‌داون: آگهی‌های هر تکه ═════════════════ */
@@ -689,7 +854,19 @@ export class ReportsService {
     let needPhotos = false;
     let catId: number | null = null;
 
-    if (segment.startsWith('cat-')) {
+    if (segment.startsWith('cat-tree-')) {
+      const treeId = Number(segment.slice(9));
+      if (!Number.isFinite(treeId)) throw new NotFoundException('شناسهٔ دسته نامعتبر');
+      filter.sub_category_id = { $in: await this.subtreeForSegment(treeId) };
+    } else if (segment.startsWith('geo-p-')) {
+      const pid = Number(segment.slice(6));
+      if (!Number.isFinite(pid)) throw new NotFoundException('شناسهٔ استان نامعتبر');
+      filter.province_id = pid;
+    } else if (segment.startsWith('geo-c-')) {
+      const cid = Number(segment.slice(6));
+      if (!Number.isFinite(cid)) throw new NotFoundException('شناسهٔ شهر نامعتبر');
+      filter.city_id = cid;
+    } else if (segment.startsWith('cat-')) {
       catId = Number(segment.slice(4));
       if (!Number.isFinite(catId)) throw new NotFoundException('شناسهٔ دسته نامعتبر');
       filter.sub_category_id = catId;
@@ -892,6 +1069,332 @@ export class ReportsService {
     return { rows, total, page, pageSize, pageCount: Math.max(1, Math.ceil(total / pageSize)), segment };
   }
 
+  /* ═════════════════ پراکندگی جغرافیایی (۳۰-۱۱) ═════════════════ */
+
+  private geoProvinceCache: { at: number; data: GeoReport } | null = null;
+  private readonly geoCityCache = new Map<number, { at: number; data: GeoReport }>();
+
+  /** پراکندگی کاربران و آگهی‌ها — سطح استان (بدون آرگومان) یا شهرهای یک استان */
+  async geo(provinceId?: number, force = false): Promise<GeoReport> {
+    if (provinceId == null) {
+      if (!force && this.geoProvinceCache && Date.now() - this.geoProvinceCache.at < OVERVIEW_TTL_MS) {
+        return this.geoProvinceCache.data;
+      }
+      const data = await this.computeGeo();
+      this.geoProvinceCache = { at: Date.now(), data };
+      return data;
+    }
+    const hit = this.geoCityCache.get(provinceId);
+    if (!force && hit && Date.now() - hit.at < OVERVIEW_TTL_MS) return hit.data;
+    const data = await this.computeGeo(provinceId);
+    this.geoCityCache.set(provinceId, { at: Date.now(), data });
+    return data;
+  }
+
+  private async computeGeo(provinceId?: number): Promise<GeoReport> {
+    /* نام‌ها از کالکشن Location — id عددی پاسکال → نام فارسی */
+    const provRows = await this.run<{ buskool_id?: number; name?: string }>('Location', [
+      { $match: { type: 'province' } },
+      { $project: { buskool_id: 1, name: 1 } },
+    ]);
+    const provNames = new Map<number, string>();
+    for (const r of provRows) provNames.set(Number(r.buskool_id), String(r.name ?? '؟'));
+
+    if (provinceId == null) {
+      /* ── سطح کشور: گروه‌بندی مستقیم روی User/Product ── */
+      const [usersByProv, adsByProv] = await Promise.all([
+        this.run<{ _id?: number | null; n?: number }>('User', [{ $group: { _id: '$province_id', n: { $sum: 1 } } }]),
+        this.run<{ _id?: number | null; n?: number }>('Product', [{ $group: { _id: '$province_id', n: { $sum: 1 } } }]),
+      ]);
+      const usersMap = new Map<number, number>();
+      const adsMap = new Map<number, number>();
+      let unknownUsers = 0;
+      let unknownAds = 0;
+      let totalUsers = 0;
+      let totalAds = 0;
+      for (const r of usersByProv) {
+        const n = Number(r.n ?? 0);
+        totalUsers += n;
+        if (r._id == null) unknownUsers += n;
+        else usersMap.set(Number(r._id), n);
+      }
+      for (const r of adsByProv) {
+        const n = Number(r.n ?? 0);
+        totalAds += n;
+        if (r._id == null) unknownAds += n;
+        else adsMap.set(Number(r._id), n);
+      }
+      const rows: GeoNodeRow[] = [];
+      for (const id of new Set([...usersMap.keys(), ...adsMap.keys()])) {
+        const name = provNames.get(id);
+        const users = usersMap.get(id) ?? 0;
+        const ads = adsMap.get(id) ?? 0;
+        if (!name) {
+          unknownUsers += users;
+          unknownAds += ads;
+          continue;
+        }
+        rows.push({
+          id,
+          name,
+          users,
+          userPercent: totalUsers ? round2((users / totalUsers) * 100) : 0,
+          ads,
+          adPercent: totalAds ? round2((ads / totalAds) * 100) : 0,
+        });
+      }
+      rows.sort((a, b) => b.users - a.users);
+      return {
+        level: 'province',
+        province: null,
+        rows,
+        unknown: { users: unknownUsers, ads: unknownAds },
+        totals: { users: totalUsers, ads: totalAds, scopeLabel: 'کل کشور' },
+      };
+    }
+
+    /* ── سطح استان: شهرهای همان استان ── */
+    const provName = provNames.get(provinceId);
+    if (!provName) throw new NotFoundException('استان یافت نشد');
+
+    const cityRows = await this.run<{ buskool_id?: number; name?: string }>('Location', [
+      { $match: { type: 'city', parent_id: `province:${provinceId}` } },
+      { $project: { buskool_id: 1, name: 1 } },
+    ]);
+    const cityNames = new Map<number, string>();
+    for (const r of cityRows) cityNames.set(Number(r.buskool_id), String(r.name ?? '؟'));
+
+    const [usersByCity, adsByCity] = await Promise.all([
+      this.run<{ _id?: number | null; n?: number }>('User', [
+        { $match: { province_id: provinceId } },
+        { $group: { _id: '$city_id', n: { $sum: 1 } } },
+      ]),
+      this.run<{ _id?: number | null; n?: number }>('Product', [
+        { $match: { province_id: provinceId } },
+        { $group: { _id: '$city_id', n: { $sum: 1 } } },
+      ]),
+    ]);
+    const usersMap = new Map<number, number>();
+    const adsMap = new Map<number, number>();
+    let unknownUsers = 0;
+    let unknownAds = 0;
+    let totalUsers = 0;
+    let totalAds = 0;
+    for (const r of usersByCity) {
+      const n = Number(r.n ?? 0);
+      totalUsers += n;
+      if (r._id == null) unknownUsers += n;
+      else usersMap.set(Number(r._id), n);
+    }
+    for (const r of adsByCity) {
+      const n = Number(r.n ?? 0);
+      totalAds += n;
+      if (r._id == null) unknownAds += n;
+      else adsMap.set(Number(r._id), n);
+    }
+    const rows: GeoNodeRow[] = [];
+    for (const id of new Set([...usersMap.keys(), ...adsMap.keys()])) {
+      const name = cityNames.get(id);
+      const users = usersMap.get(id) ?? 0;
+      const ads = adsMap.get(id) ?? 0;
+      if (!name) {
+        unknownUsers += users;
+        unknownAds += ads;
+        continue;
+      }
+      rows.push({
+        id,
+        name,
+        users,
+        userPercent: totalUsers ? round2((users / totalUsers) * 100) : 0,
+        ads,
+        adPercent: totalAds ? round2((ads / totalAds) * 100) : 0,
+      });
+    }
+    rows.sort((a, b) => b.users - a.users);
+    return {
+      level: 'city',
+      province: { id: provinceId, name: provName },
+      rows,
+      unknown: { users: unknownUsers, ads: unknownAds },
+      totals: { users: totalUsers, ads: totalAds, scopeLabel: `استان ${provName}` },
+    };
+  }
+
+  /* ═════════════════ پراکندگی دسته‌ای (۳۰-۱۱) ═════════════════ */
+
+  private catTreeCache: {
+    at: number;
+    byId: Map<number, CatNode>;
+    childrenOf: Map<number, number[]>;
+    rootIds: number[];
+  } | null = null;
+
+  /** خلاصهٔ خام برای همهٔ دامنه‌های دسته‌ای — آگهی به‌ازای دستهٔ برگ + زوج یکتای (دستهٔ، کاربر) */
+  private catRawCache: {
+    at: number;
+    adsByCat: Map<number, number>;
+    pairs: { c: number; u: unknown }[];
+    unknownAds: number;
+  } | null = null;
+
+  private readonly catReportCache = new Map<string, { at: number; data: CategoryReport }>();
+
+  /** درخت دسته — کم‌تغییر، ۱۰ دقیقه کش */
+  private async loadCatTree() {
+    if (this.catTreeCache && Date.now() - this.catTreeCache.at < 10 * 60_000) return this.catTreeCache;
+    const rows = await this.run<{ _id?: number; parent_id?: number | null; category_name?: string }>('Category', [
+      { $project: { parent_id: 1, category_name: 1 } },
+    ]);
+    const byId = new Map<number, CatNode>();
+    for (const r of rows) byId.set(Number(r._id), { id: Number(r._id), parentId: r.parent_id ?? null, name: String(r.category_name ?? '؟') });
+    const childrenOf = new Map<number, number[]>();
+    const rootIds: number[] = [];
+    for (const node of byId.values()) {
+      if (node.parentId == null || !byId.has(node.parentId)) rootIds.push(node.id);
+      else {
+        const arr = childrenOf.get(node.parentId) ?? [];
+        arr.push(node.id);
+        childrenOf.set(node.parentId, arr);
+      }
+    }
+    this.catTreeCache = { at: Date.now(), byId, childrenOf, rootIds };
+    return this.catTreeCache;
+  }
+
+  private async loadCatRaw() {
+    if (this.catRawCache && Date.now() - this.catRawCache.at < OVERVIEW_TTL_MS) return this.catRawCache;
+    const tree = await this.loadCatTree();
+    const [adsAgg, pairsAgg] = await Promise.all([
+      this.run<{ _id?: number | null; n?: number }>('Product', [{ $group: { _id: '$sub_category_id', n: { $sum: 1 } } }]),
+      this.run<{ c?: number | null; u?: unknown }>('Product', [
+        { $match: { sub_category_id: { $ne: null } } },
+        { $group: { _id: { c: '$sub_category_id', u: '$user_id' } } },
+        { $project: { c: '$_id.c', u: '$_id.u' } },
+      ]),
+    ]);
+    const adsByCat = new Map<number, number>();
+    let unknownAds = 0;
+    for (const r of adsAgg) {
+      const n = Number(r.n ?? 0);
+      if (r._id == null || !tree.byId.has(Number(r._id))) unknownAds += n;
+      else adsByCat.set(Number(r._id), n);
+    }
+    /* نرمال‌سازی user_id به هگز — برخی محصولات user_id را رشته و برخی ObjectId
+       ذخیره کرده‌اند؛ بدون نرمال یک کاربر دوبار شمرده می‌شد. همین‌جا
+       (دسته، کاربر) یکتا هم می‌شود. */
+    const seen = new Set<string>();
+    const pairs: { c: number; u: string }[] = [];
+    for (const r of pairsAgg) {
+      const c = Number(r.c);
+      const u = toId(r.u);
+      if (!tree.byId.has(c) || !u || u === 'null' || u === 'undefined') continue;
+      const key = `${c}|${u}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      pairs.push({ c, u });
+    }
+    this.catRawCache = { at: Date.now(), adsByCat, pairs, unknownAds };
+    return this.catRawCache;
+  }
+
+  /** کل زیردرخت یک گره (خودش + همهٔ نوادگان) — برای فیلتر $in و جمع‌های دسته‌ای */
+  private subtreeIds(tree: { childrenOf: Map<number, number[]> }, rootId: number): number[] {
+    const out: number[] = [];
+    const stack = [rootId];
+    while (stack.length) {
+      const id = stack.pop() as number;
+      out.push(id);
+      for (const c of tree.childrenOf.get(id) ?? []) stack.push(c);
+    }
+    return out;
+  }
+
+  /** پراکندگی کاربران (فروشندهٔ یکتا) و آگهی‌ها روی گروه‌های اصلی — با دریل به زیرگروه‌ها */
+  async categories(categoryId?: number): Promise<CategoryReport> {
+    const tree = await this.loadCatTree();
+    const raw = await this.loadCatRaw();
+    if (categoryId != null && !tree.byId.has(categoryId)) throw new NotFoundException('دسته یافت نشد');
+
+    const cacheKey = categoryId == null ? 'root' : String(categoryId);
+    const hit = this.catReportCache.get(cacheKey);
+    if (hit && Date.now() - hit.at < OVERVIEW_TTL_MS) return hit.data;
+
+    /* دامنهٔ والد: سطح ریشه = کل درخت شناخته‌شده؛ سطح گره = زیردرخت همان گره */
+    const scopeIds = categoryId == null ? [...tree.byId.keys()] : this.subtreeIds(tree, categoryId);
+    const scopeSet = new Set(scopeIds);
+    const scopeAds = scopeIds.reduce((a, id) => a + (raw.adsByCat.get(id) ?? 0), 0);
+    const scopeUsers = new Set(raw.pairs.filter((p) => scopeSet.has(p.c)).map((p) => p.u)).size;
+
+    const childIds = categoryId == null ? tree.rootIds : tree.childrenOf.get(categoryId) ?? [];
+    const rows: CategoryNodeRow[] = childIds
+      .map((cid) => {
+        const sub = this.subtreeIds(tree, cid);
+        const subSet = new Set(sub);
+        const ads = sub.reduce((a, id) => a + (raw.adsByCat.get(id) ?? 0), 0);
+        const users = new Set(raw.pairs.filter((p) => subSet.has(p.c)).map((p) => p.u)).size;
+        return {
+          id: cid,
+          name: tree.byId.get(cid)?.name ?? '؟',
+          ads,
+          adPercent: scopeAds ? round2((ads / scopeAds) * 100) : 0,
+          users,
+          userPercent: scopeUsers ? round2((users / scopeUsers) * 100) : 0,
+          childrenCount: tree.childrenOf.get(cid)?.length ?? 0,
+        };
+      })
+      .filter((r) => r.ads > 0 || r.users > 0);
+
+    /* مسیر از ریشه تا گرهٔ دریل‌شده */
+    const path: { id: number; name: string }[] = [];
+    let cur = categoryId == null ? null : (tree.byId.get(categoryId) ?? null);
+    while (cur) {
+      path.unshift({ id: cur.id, name: cur.name });
+      cur = cur.parentId != null ? (tree.byId.get(cur.parentId) ?? null) : null;
+    }
+
+    const data: CategoryReport = {
+      level: categoryId == null ? 'root' : 'node',
+      node: categoryId == null ? null : { id: categoryId, name: tree.byId.get(categoryId)?.name ?? '؟' },
+      path,
+      rows,
+      unknown: raw.unknownAds,
+      totals: { ads: scopeAds, users: scopeUsers },
+    };
+    this.catReportCache.set(cacheKey, { at: Date.now(), data });
+    return data;
+  }
+
+  /* ═════════════════ آپدیت قیمت‌ها (۳۰-۱۱) ═════════════════ */
+
+  private priceUpdatesCache: { at: number; data: PriceUpdatesReport } | null = null;
+
+  /** پنجره‌های تجمعی ۱..۱۲ ماه اخیر — چند آگهی قیمتش به‌روزشده و چند درصد از کل */
+  async priceUpdates(force = false): Promise<PriceUpdatesReport> {
+    if (!force && this.priceUpdatesCache && Date.now() - this.priceUpdatesCache.at < OVERVIEW_TTL_MS) {
+      return this.priceUpdatesCache.data;
+    }
+    const now = new Date();
+    const facet: Record<string, unknown> = { total: [{ $count: 'n' }] };
+    for (let m = 1; m <= 12; m++) {
+      facet[`w${m}`] = [
+        { $match: { price_updated_at: { $gte: { $date: monthCutoff(now, m).toISOString() } } } },
+        { $count: 'n' },
+      ];
+    }
+    const agg = await this.run<Record<string, unknown>>('Product', [{ $facet: facet }]);
+    const f = this.first<Record<string, unknown>>(agg);
+    const total = facetCount(f, 'total');
+    const buckets: { months: number; count: number; percent: number }[] = [];
+    for (let m = 1; m <= 12; m++) {
+      const count = facetCount(f, `w${m}`);
+      buckets.push({ months: m, count, percent: total ? round2((count / total) * 100) : 0 });
+    }
+    const data: PriceUpdatesReport = { generatedAt: now.toISOString(), totalProducts: total, buckets };
+    this.priceUpdatesCache = { at: Date.now(), data };
+    return data;
+  }
+
   /* ═════════════════ ابزارها ═════════════════ */
 
   /**
@@ -904,7 +1407,9 @@ export class ReportsService {
     const res = (await this.prisma.$runCommandRaw({
       aggregate: collection,
       pipeline: pipeline as unknown as Prisma.InputJsonObject[],
-      cursor: {},
+      // batchSize بزرگ — پیش‌فرض firstBatch فقط ~۱۰۱ سند اول است و درخت/زوج‌های
+      // دسته‌ای (۷۰۰ دسته / ~۶۲هزار زوج) ناقص می‌شد
+      cursor: { batchSize: 200_000 },
     })) as unknown as { cursor?: { firstBatch?: T[] } };
     return res?.cursor?.firstBatch ?? [];
   }
@@ -962,6 +1467,20 @@ interface TopCatRow {
 }
 
 /* ─── کمکی‌ها ─── */
+
+/** قطع ماهانهٔ دقیق تقویمی — «n ماه اخیر» (بدون تقریب ۳۰ روزه) */
+function monthCutoff(now: Date, months: number): Date {
+  const d = new Date(now.getTime());
+  d.setMonth(d.getMonth() - months);
+  return d;
+}
+
+/** گرهٔ درخت دسته — فقط برای محاسبات دسته‌ای در حافظه */
+interface CatNode {
+  id: number;
+  parentId: number | null;
+  name: string;
+}
 
 function bucketIndexForId(id: unknown): number {
   // boundaries: [1, 2, 3, 6, 11, 21, 51, 101, 1e9] → ایندکس سطل
