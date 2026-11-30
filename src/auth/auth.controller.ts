@@ -29,7 +29,7 @@ export class AuthController {
   @Post('inviteLogin')
   @ApiOperation({
     summary:
-      'ورود مستقیم با توکن لینک دعوت کارشناس فروش — بدون شماره و رمز؛ فروشنده کلیک می‌کند و مستقیم فهرست محصولاتش را می‌بیند',
+      'ورود مستقیم با توکن لینک دعوت کارشناس فروش — بدون شماره و رمز؛ بی‌رمز باشد رمز موقت ۴ رقمی سیستم می‌گیرد (temp_password) که نوار قرمز پنل به خودش نشان می‌دهد',
   })
   async inviteLogin(@Body() dto: InviteLoginDto) {
     return ok(await this.auth.inviteLogin(dto.token), 'خوش آمدید!');

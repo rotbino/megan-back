@@ -60,6 +60,10 @@ export class UsersService {
         role: user.role,
         /// فرانت با این پرچم بنر قرمز «رمز عبور تعیین کنید» را نشان می‌دهد
         has_password: Boolean(user.passwordHash),
+        /// رمز موقت سیستم دعوت (خواستهٔ مالک ۱-۲): فقط تا وقتی موقت است —
+        /// نوار قرمز پنل به خود کاربر نشانش می‌دهد تا تا تغییرش با همان وارد
+        /// شود؛ پس از تعیین رمز واقعی null می‌شود و نوار جمع می‌شود
+        temp_password: user.passwordIsTemp ? user.tempPassword : null,
         is_verified: user.isVerified,
         // تایید موبایل (خواستهٔ مالک ۱-۱۲): true = با لینک دعوت کارشناس فروش
         // وارد شده (ورود خودشود false می‌ماند تا پیامک واقعی)

@@ -161,14 +161,18 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
   /** POST /auth/inviteLogin — ورود مستقیم با توکنِ لینک دعوت (خواستهٔ مالک
    *  ۱-۲ — بازطراحی نهایی): فروشندهٔ دعوت‌شده فقط روی لینک کلیک می‌کند؛
    *  توکنِ پیوسته به لینک اینجا معتبر می‌شود → نشست واقعی صادر می‌شود و
-   *  فرانت او را مستقیم به فهرست محصولاتش می‌برد (بدون شماره و بدون رمز؛
-   *  رمز بعداً از بنر قرمز پنل خواسته می‌شود و کاربر بیرون انداخته نمی‌شود).
+   *  فرانت او را مستقیم به فهرست محصولاتش می‌برد (بدون شماره و بدون رمز).
    *  ورود از لینک دعوت = تایید موبایل (mobileVerified=true) + ثبت معرف
    *  (کد دعوتِ کارشناس فروشی که لینک را فرستاده، داخل توکن است).
+   *  رمز موقتِ سیستم (خواستهٔ مالک ۱-۲): بی‌رمز که وارد شد یک رمز ۴ رقمی
+   *  می‌گیرد (مثل ۲۶۷۵) که نوار قرمز پنل به خودش نشان می‌دهد — هیچ اجباری
+   *  برای تغییرش نیست؛ تا عوضش نکند دفعات بعد هم با همان وارد می‌شود.
    *  رمزدار بودن مانع ورود نیست: خود توکن مدرکِ دسترسیِ همین کلیک است. */
   async inviteLogin(token: string): Promise<{
     isNewUser: false;
     hasPassword: boolean;
+    /** رمز موقت سیستم — فقط وقتی همین ورود رمز ساخت یا از قبل موقت است */
+    tempPassword: string | null;
     accessToken: string;
     refreshToken: string;
   }> {
@@ -194,7 +198,14 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
         })
       : null;
 
-    const patch: { referredById?: string; mobileVerified?: boolean; lastLoginAt?: Date } = {
+    const patch: {
+      referredById?: string;
+      mobileVerified?: boolean;
+      lastLoginAt?: Date;
+      passwordHash?: string;
+      passwordIsTemp?: boolean;
+      tempPassword?: string | null;
+    } = {
       lastLoginAt: new Date(),
     };
     if (referrer && referrer.id !== user.id && referrer.id !== user.referredById) {
@@ -202,18 +213,36 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     }
     // ورود از لینک دعوت = شماره مالِ خودش (خواستهٔ مالک ۱-۱۲)
     if (!user.mobileVerified) patch.mobileVerified = true;
+
+    // رمز موقتِ سیستم (خواستهٔ مالک ۱-۲ نهایی): دعوت‌شدهٔ بی‌رمز همین‌جا رمز
+    // ۴ رقمی می‌گیرد تا نوار قرمز پنل به خودش نشان بدهد؛ تا عوضش نکند
+    // دفعات بعد هم با همان وارد می‌شود. از قبل موقت است → همان برمی‌گردد.
+    let tempPassword: string | null = null;
+    if (!user.passwordHash) {
+      tempPassword = String(randomInt(1000, 10_000));
+      patch.passwordHash = await hashPassword(tempPassword);
+      patch.passwordIsTemp = true;
+      patch.tempPassword = tempPassword;
+    } else if (user.passwordIsTemp) {
+      tempPassword = user.tempPassword ?? null;
+    }
+
     await this.prisma.user.update({ where: { id: user.id }, data: patch }).catch(() => undefined);
 
     return {
       isNewUser: false,
-      hasPassword: Boolean(user.passwordHash),
+      hasPassword: Boolean(user.passwordHash) || tempPassword !== null,
+      tempPassword,
       accessToken: await this.signAccessToken(user.id, user.phone, user.role),
       refreshToken: await this.issueRefreshToken(user.id),
     };
   }
 
   /** POST /auth/setPassword — تعیین/تغییر رمز پنل (کاربر احرازشده).
-   *  اولین تعیین بدون رمز فعلی؛ تغییرهای بعدی نیازمند رمز فعلی.
+   *  اولین تعیین بدون رمز فعلی؛ تغییرهای بعدی نیازمند رمز فعلی — به‌جز رمز
+   *  موقت سیستم (خواستهٔ مالک ۱-۲ نهایی): دعوت‌شده‌ای که فقط رمز موقت
+   *  دارد، از مودال نوار قرمز بدون رمز فعلی عوضش می‌کند (رمز موقت را خودِ
+   *  نوار به او نشان می‌دهد — پرسیدنش فقط اصطکاک است).
    *
    *  خواسته مالک (۱-۱۱ دور هشتم) — شماره موبایل هم‌زمان قابل ویرایش است:
    *   • شمارهٔ جدید از قبل «رمزدار» است → خطای دقیق + شمارهٔ پشتیبانی
@@ -238,7 +267,8 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw AppError.notFound('کاربر یافت نشد.');
 
-    if (user.passwordHash) {
+    if (user.passwordHash && !user.passwordIsTemp) {
+      // رمز حقیقی — تغییر با رمز فعلی؛ رمز موقت سیستم از این گیت رد است
       if (!currentPassword || !(await verifyPassword(user.passwordHash, currentPassword))) {
         throw AppError.badRequest('رمز عبور فعلی اشتباه است.', 'PASSWORD_WRONG');
       }
@@ -261,7 +291,13 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
 
     await this.prisma.user.update({
       where: { id: userId },
-      data: { phone, passwordHash: await hashPassword(password) },
+      data: {
+        phone,
+        passwordHash: await hashPassword(password),
+        // رمز واقعی تعیین شد — دیگر موقت نیست و نوار قرمز کنار می‌رود
+        passwordIsTemp: false,
+        tempPassword: null,
+      },
     });
 
     // تعیین/تغییر رمز = نشست‌های دیگر باطل، ولی کاربرِ همین‌جا ورد نمی‌خورد
