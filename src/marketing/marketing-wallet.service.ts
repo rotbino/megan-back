@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.module';
 import type { ActorCtx } from './marketing.service';
+import { catalogPublicIdOf, inviteLink } from './marketing-links';
 
 /**
  * کیف پول و زیرمجموعه‌های کارشناس فروش (خواستهٔ مالک ۱-۱۲):
@@ -26,6 +27,8 @@ export interface TeamMemberRow {
   purchasesTotal: number;
   /** درآمد کارشناس از او (تومان) */
   earnedFrom: number;
+  /** آیدی عمومی کاتالوگ (آیدی سفارشی یا userName) — لینک کاتالوگ با کد دعوت برای پیامک */
+  catalogPublicId: string | null;
 }
 
 export interface WalletHistoryRow {
@@ -60,13 +63,13 @@ export class MarketingWalletService {
 
   async myTeam(actor: ActorCtx): Promise<{ rows: TeamMemberRow[]; commissionPercent: number; referral: { code: string | null; link: string } }> {
     const s = await this.supporterOf(actor);
-    if (!s.userId) return { rows: [], commissionPercent: s.commissionPercent, referral: { code: null, link: 'https://imach.ir/panel' } };
+    if (!s.userId) return { rows: [], commissionPercent: s.commissionPercent, referral: { code: null, link: 'https://imach.ir/invite-login/' } };
 
-    // کاربر لینک دعوت را بیاور
+    // کاربر لینک دعوت را بیاور — لینک دعوت = صفحهٔ ورود مخصوص دعوت (۱-۱۲ شب)
     const me = await this.prisma.user.findUnique({ where: { id: s.userId }, select: { referralCode: true } });
     const referral = {
       code: me?.referralCode ?? null,
-      link: me?.referralCode ? `https://imach.ir/?ref=${me.referralCode}` : 'https://imach.ir/panel',
+      link: me?.referralCode ? inviteLink(me.referralCode) : 'https://imach.ir/invite-login/',
     };
 
     // زیرمجموعه‌ها + آمار بسته/خریدشان (گروهی — بدون N+1)
@@ -74,14 +77,14 @@ export class MarketingWalletService {
       where: { referredById: s.userId },
       orderBy: { createdAt: 'desc' },
       take: 200,
-      select: { id: true, phone: true, firstName: true, lastName: true, provinceId: true, cityId: true, createdAt: true, activePakageType: true, packageExpiresAt: true },
+      select: { id: true, phone: true, firstName: true, lastName: true, userName: true, provinceId: true, cityId: true, createdAt: true, activePakageType: true, packageExpiresAt: true },
     });
     if (members.length === 0) return { rows: [], commissionPercent: s.commissionPercent, referral };
 
     const ids = members.map((m) => m.id);
 
     // خریدهای تأییدشدهٔ بسته (مجموع هر نفر)
-    const [orders, earnings, locations] = await Promise.all([
+    const [orders, earnings, locations, catalogs] = await Promise.all([
       this.prisma.packageOrder.findMany({
         where: { userId: { in: ids }, status: 'approved' },
         select: { userId: true, amount: true },
@@ -94,6 +97,10 @@ export class MarketingWalletService {
         where: { buskolId: { in: [...new Set([...members.map((m) => m.provinceId), ...members.map((m) => m.cityId)].filter((x): x is number => x != null))] } },
         select: { buskolId: true, type: true, name: true },
       }),
+      this.prisma.userCatalog.findMany({
+        where: { userId: { in: ids } },
+        select: { userId: true, catalogId: true },
+      }),
     ]);
 
     const purchaseByUser = new Map<string, number>();
@@ -102,6 +109,8 @@ export class MarketingWalletService {
     for (const e of earnings) earnedByUser.set(e.userId, (earnedByUser.get(e.userId) ?? 0) + e.amount);
     const locName = new Map<number, string>();
     for (const l of locations) locName.set(l.buskolId, l.name);
+    const catIdByUser = new Map<string, string>();
+    for (const c of catalogs) if (c.catalogId) catIdByUser.set(c.userId, c.catalogId);
 
     // عنوان بستهٔ فعال
     const pakageTitle = (u: { activePakageType: number; packageExpiresAt: Date | null }): string | null =>
@@ -123,6 +132,7 @@ export class MarketingWalletService {
       packageTitle: pakageTitle(m),
       purchasesTotal: purchaseByUser.get(m.id) ?? 0,
       earnedFrom: earnedByUser.get(m.id) ?? 0,
+      catalogPublicId: catalogPublicIdOf(catIdByUser.get(m.id) ?? null, m.userName) || null,
     }));
 
     return { rows, commissionPercent: s.commissionPercent, referral };

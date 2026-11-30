@@ -126,6 +126,22 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       await this.prisma.user
         .update({ where: { id: user.id }, data: { lastLoginAt: new Date() } })
         .catch(() => undefined);
+
+      // کاربر موجود + کوکی دعوت (خواستهٔ مالک ۱-۱۲ شب): هر که با لینک دعوت
+      // بازاریاب وارد پنلش شود، کد دعوت از کوکی خوانده و به‌عنوان کد رفرالش
+      // ذخیره می‌شود — حتی کاربرِ از قبل ثبت‌شده، زیرمجموعهٔ بازاریاب می‌شود.
+      // دعوت مجدد با کد جدید → کد جدید جایگزین کد قبلی می‌شود.
+      if (dto.refCode?.trim()) {
+        const referrer = await this.prisma.user.findUnique({
+          where: { referralCode: dto.refCode.trim() },
+          select: { id: true },
+        });
+        if (referrer && referrer.id !== user.id && referrer.id !== user.referredById) {
+          await this.prisma.user
+            .update({ where: { id: user.id }, data: { referredById: referrer.id } })
+            .catch(() => undefined);
+        }
+      }
     }
 
     this.clearLoginFails(dto.phone);

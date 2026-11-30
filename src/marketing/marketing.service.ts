@@ -1,7 +1,9 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.module';
+import { hashPassword } from '../common/password';
 import { MarketingTaxonomyService } from './marketing-taxonomy.service';
+import { catalogLink, catalogPublicIdOf, inviteLink, publicWebUrl } from './marketing-links';
 import {
   CALL_OUTCOME_LABEL,
   DAY_MS,
@@ -121,6 +123,8 @@ export interface WaitingRow {
   adsCount: number;
   score: number;
   isPremium: boolean;
+  /** آیدی عمومی کاتالوگ (آیدی سفارشی یا userName) — دکمهٔ کاتالوگ به /c/{این} در تب جدید */
+  catalogPublicId: string | null;
   /** WAITING = منتظر دعوت | NO_ANSWER = جواب نداد — نیاز به تماس دوباره */
   stage: 'WAITING' | 'NO_ANSWER';
 }
@@ -195,7 +199,7 @@ export function computeScore(recencyMs: number, adsCount: number, isPremium: boo
   return Math.max(0, Math.min(100, Math.round(s)));
 }
 
-type LeadRecord = { id: string; userId: string; phone: string; supporterId: string | null; stage: string; stageChangedAt: Date | null; adsCount: number; lastPriceUpdateAt: Date | null; lastLoginAt: Date | null; provinceId: number | null; cityId: number | null; categoryId: number | null; score: number; lastEventAt: Date | null; createdAt: Date; updatedAt: Date };
+type LeadRecord = { id: string; userId: string; phone: string; supporterId: string | null; stage: string; stageChangedAt: Date | null; adsCount: number; lastPriceUpdateAt: Date | null; lastLoginAt: Date | null; provinceId: number | null; cityId: number | null; categoryId: number | null; score: number; lastEventAt: Date | null; createdAt: Date; updatedAt: Date; messengers?: Prisma.JsonValue | null };
 
 interface UserMini {
   id: string;
@@ -226,6 +230,24 @@ export class MarketingService {
       cursor: { batchSize: 200_000 },
     })) as unknown as { cursor?: { firstBatch?: T[] } };
     return res?.cursor?.firstBatch ?? [];
+  }
+
+  /**
+   * آیدی عمومی کاتالوگ هر کاربر — آیدی سفارشی (userCatalog.catalogId مثل
+   * «9jhkvx3d») یا userName مالک؛ دکمهٔ کاتالوگ فرانت با همین به /c/{id} می‌رود
+   * و لینک پیامک کاتالوگ (با ?ref=) هم با همین ساخته می‌شود.
+   */
+  private async catalogPublicIds(userIds: string[]): Promise<Map<string, string>> {
+    const ids = [...new Set(userIds.filter(Boolean))];
+    if (!ids.length) return new Map();
+    const rows = await this.prisma.userCatalog.findMany({
+      where: { userId: { in: ids } },
+      select: { userId: true, catalogId: true },
+    });
+    // فقط آیدی سفارشی — userName جایی که آیدی سفارشی نبود در محل فراخوانی fallback است
+    const out = new Map<string, string>();
+    for (const r of rows) if (r.catalogId) out.set(r.userId, r.catalogId);
+    return out;
   }
 
   /**
@@ -544,6 +566,11 @@ export class MarketingService {
 
     const top = await this.waitingTop(actor, q);
     const started = new Set((await this.prisma.crmLead.findMany({ select: { userId: true } })).map((l) => l.userId));
+
+    // آیدی عمومی کاتالوگ‌ها (آیدی سفارشی یا userName) — برای دکمهٔ کاتالوگ (/c/{id})
+    const allUserIds = top.rows.map((r) => r.id).filter(Boolean);
+    const catalogIdByUser = await this.catalogPublicIds(allUserIds);
+
     const waitingUsers: WaitingRow[] = top.rows
       .filter((r) => r.id && !started.has(r.id))
       .map((r) => ({
@@ -556,6 +583,7 @@ export class MarketingService {
         adsCount: r.adsCount,
         score: r.score,
         isPremium: r.isPremium,
+        catalogPublicId: catalogIdByUser.get(r.id) ?? r.userName ?? null,
         stage: 'WAITING' as const,
       }));
 
@@ -570,9 +598,10 @@ export class MarketingService {
     if (naLeads.length) {
       const users = await this.prisma.user.findMany({
         where: { id: { in: naLeads.map((l) => l.userId) } },
-        select: { id: true, firstName: true, lastName: true, b: true },
+        select: { id: true, firstName: true, lastName: true, userName: true, b: true },
       });
       const nameById = new Map(users.map((u) => [u.id, u]));
+      const catMap = await this.catalogPublicIds(naLeads.map((l) => l.userId));
       const locs = await this.locationNames(naLeads);
       for (const l of naLeads) {
         const u = nameById.get(l.userId);
@@ -587,6 +616,7 @@ export class MarketingService {
           adsCount: l.adsCount,
           score: l.score,
           isPremium: b.premium?.isPremium === true,
+          catalogPublicId: catMap.get(l.userId) ?? u?.userName ?? null,
           stage: 'NO_ANSWER' as const,
         });
       }
@@ -796,7 +826,7 @@ export class MarketingService {
   /* ═══════════════════════ جزئیات سرنخ ═══════════════════════ */
 
   async lead(actor: ActorCtx, id: string): Promise<{
-    lead: LeadRow & { userIsActive: boolean };
+    lead: LeadRow & { userIsActive: boolean; messengers: string[] };
     user: {
       userName: string;
       bUserName: string | null;
@@ -848,7 +878,7 @@ export class MarketingService {
       ? (await this.prisma.crmSupporter.findUnique({ where: { id: lead.supporterId }, select: { name: true } }))?.name ?? null
       : null;
 
-    const leadRow: LeadRow & { userIsActive: boolean } = {
+    const leadRow: LeadRow & { userIsActive: boolean; messengers: string[] } = {
       id: lead.id,
       userId: lead.userId,
       phone: lead.phone,
@@ -872,6 +902,7 @@ export class MarketingService {
       createdAt: lead.createdAt.toISOString(),
       updatedAt: lead.updatedAt.toISOString(),
       userIsActive: user.isActive,
+      messengers: Array.isArray(lead.messengers) ? (lead.messengers as unknown[]).map((m) => String(m)) : [],
     };
 
     return {
@@ -981,71 +1012,94 @@ export class MarketingService {
   }
 
   /**
+   * حل سرنخ برای اقدام (تماس/ارسال لینک پنل) — leadId (پیگیری سرنخ موجود)
+   * یا userId (شروع از لیست منتظرها)؛ سرنخ نبود همان لحظه ساخته می‌شود:
+   * تماس گرفتن یعنی شروع دعوت. کارشناس فروش فقط کاربر دامنهٔ خودش (حریم داده‌ها).
+   */
+  private async resolveLead(actor: ActorCtx, p: { leadId?: string; userId?: string }): Promise<LeadRecord & { id: string }> {
+    if (p.leadId) {
+      const lead = await this.getLeadOrThrow(p.leadId);
+      this.assertAccess(actor, lead);
+      return lead;
+    }
+    if (!p.userId) throw new BadRequestException('leadId یا userId لازم است');
+    if (!OID_RE.test(p.userId)) throw new BadRequestException('شناسهٔ کاربر نامعتبر است');
+    const user = await this.prisma.user.findUnique({
+      where: { id: p.userId },
+      select: { id: true, phone: true, firstName: true, lastName: true, provinceId: true, cityId: true, b: true, isActive: true },
+    });
+    if (!user) throw new NotFoundException('کاربر پیدا نشد');
+    if (!user.isActive) throw new BadRequestException('اکانت این کاربر غیرفعال است — قابل تماس نیست');
+    const existing = await this.prisma.crmLead.findFirst({ where: { phone: user.phone } });
+    if (existing) {
+      this.assertAccess(actor, existing);
+      return existing;
+    }
+    /* کارشناس فروش فقط کاربرِ دامنهٔ خودش را شروع می‌کند (حریم داده‌ها) */
+    if (actor.supporterId || !actor.manager) {
+      const { userIds, subtree } = await this.taxonomy.userIdsForScope(actor.categoryIds);
+      const bCat = (user.b as { categoryId?: number | null } | null)?.categoryId ?? null;
+      if (!userIds.has(user.id) && (bCat == null || !subtree.has(bCat))) {
+        throw new ForbiddenException('این کاربر در دامنهٔ دسته‌های شما نیست');
+      }
+    }
+    const stats = await this.run<{ _id?: unknown; n?: number; lastMs?: number }>('Product', [
+      { $match: { user_id: { $oid: p.userId } } },
+      { $group: { _id: '$user_id', n: { $sum: 1 }, lastMs: { $max: { $ifNull: [{ $toLong: '$price_updated_at' }, 0] } } } },
+    ]);
+    const statByUser = new Map<string, { n: number; lastMs: number }>();
+    const hex = toId(stats[0]?._id);
+    if (hex) statByUser.set(hex, { n: Number(stats[0]?.n ?? 0), lastMs: Number(stats[0]?.lastMs ?? 0) });
+    const catStats = await this.run<{ _id?: { u?: unknown; c?: number }; n?: number }>('Product', [
+      { $match: { user_id: { $oid: p.userId }, sub_category_id: { $ne: null } } },
+      { $group: { _id: { u: '$user_id', c: '$sub_category_id' }, n: { $sum: 1 } } },
+      { $sort: { n: -1 } },
+    ]);
+    const catByUser = new Map<string, number>();
+    const chex = toId(catStats[0]?._id?.u);
+    if (chex) catByUser.set(chex, Number(catStats[0]?._id?.c ?? 0));
+    return this.createLeadForUser(actor, user, statByUser, catByUser);
+  }
+
+  /**
    * ثبت نتیجهٔ تماس — جریان ساده‌شدهٔ مالک (۳۰-۱۱):
    *   · جواب نداد  → مرحله NO_ANSWER؛ تسکی نمی‌سازد؛ سرنخ در «کاربران منتظر دعوت» می‌ماند تا دوباره زنگ بزنیم
    *   · جواب داد   → مرحله CALLED + تسک پیگیری در «زمان تماس بعدی» (امروز/فردا/پس‌فردا/N روز)
    *   · موافقت کرد → مرحله AGREED + لینک دعوت ثبت/ارسال (LINK_SENT) + تسک پیگیری ورود و آموزش
-   * ورودی می‌تواند leadId (پیگیری سرنخ موجود) یا userId (شروع از لیست منتظرها) باشد —
-   * سرنخ نبود، همان لحظه ساخته می‌شود: تماس گرفتن یعنی شروع دعوت.
+   * پیامرسان‌های کاربر (خواستهٔ مالک ۱-۱۲ شب): «لینک را کجا بفرستم؟ کدام
+   * پیامرسان‌ها را دارید؟» — چندتایی انتخاب می‌شود و روی سرنخ ذخیره می‌شود
+   * تا بعدا ارسال‌ها غیر از پیامک از همان‌ها هم ممکن باشد.
    */
   async recordCall(
     actor: ActorCtx,
-    p: { leadId?: string; userId?: string; outcome: string; text?: string; days?: number },
+    p: { leadId?: string; userId?: string; outcome: string; text?: string; days?: number; messengers?: string[] },
     referral: { code: string | null; link: string },
   ): Promise<{ ok: true; leadId: string; followUpDue: string | null; stage: string; referralLink?: string; smsText?: string }> {
     const label = CALL_OUTCOME_LABEL[p.outcome];
     if (!label) throw new BadRequestException('نتیجهٔ تماس نامعتبر است');
 
-    /* ─── حل سرنخ ─── */
-    let lead: (LeadRecord & { id: string }) | null = null;
-    if (p.leadId) {
-      lead = await this.getLeadOrThrow(p.leadId);
-      this.assertAccess(actor, lead);
-    } else if (p.userId) {
-      if (!OID_RE.test(p.userId)) throw new BadRequestException('شناسهٔ کاربر نامعتبر است');
-      const user = await this.prisma.user.findUnique({
-        where: { id: p.userId },
-        select: { id: true, phone: true, firstName: true, lastName: true, provinceId: true, cityId: true, b: true, isActive: true },
-      });
-      if (!user) throw new NotFoundException('کاربر پیدا نشد');
-      if (!user.isActive) throw new BadRequestException('اکانت این کاربر غیرفعال است — قابل تماس نیست');
-      lead = await this.prisma.crmLead.findFirst({ where: { phone: user.phone } });
-      if (lead) {
-        this.assertAccess(actor, lead);
-      } else {
-        /* کارشناس فروش فقط کاربرِ دامنهٔ خودش را شروع می‌کند (حریم داده‌ها) */
-        if (actor.supporterId || !actor.manager) {
-          const { userIds, subtree } = await this.taxonomy.userIdsForScope(actor.categoryIds);
-          const bCat = (user.b as { categoryId?: number | null } | null)?.categoryId ?? null;
-          if (!userIds.has(user.id) && (bCat == null || !subtree.has(bCat))) {
-            throw new ForbiddenException('این کاربر در دامنهٔ دسته‌های شما نیست');
-          }
-        }
-        const stats = await this.run<{ _id?: unknown; n?: number; lastMs?: number }>('Product', [
-          { $match: { user_id: { $oid: p.userId } } },
-          { $group: { _id: '$user_id', n: { $sum: 1 }, lastMs: { $max: { $ifNull: [{ $toLong: '$price_updated_at' }, 0] } } } },
-        ]);
-        const statByUser = new Map<string, { n: number; lastMs: number }>();
-        const hex = toId(stats[0]?._id);
-        if (hex) statByUser.set(hex, { n: Number(stats[0]?.n ?? 0), lastMs: Number(stats[0]?.lastMs ?? 0) });
-        const catStats = await this.run<{ _id?: { u?: unknown; c?: number }; n?: number }>('Product', [
-          { $match: { user_id: { $oid: p.userId }, sub_category_id: { $ne: null } } },
-          { $group: { _id: { u: '$user_id', c: '$sub_category_id' }, n: { $sum: 1 } } },
-          { $sort: { n: -1 } },
-        ]);
-        const catByUser = new Map<string, number>();
-        const chex = toId(catStats[0]?._id?.u);
-        if (chex) catByUser.set(chex, Number(catStats[0]?._id?.c ?? 0));
-        lead = await this.createLeadForUser(actor, user, statByUser, catByUser);
-      }
-    } else {
-      throw new BadRequestException('leadId یا userId لازم است');
-    }
-
+    const lead = await this.resolveLead(actor, p);
     const outcome = p.outcome;
 
+    /* ─── پیامرسان‌های کاربر — روی سرنخ ذخیره + در یاداشت تماس می‌آید ─── */
+    const messengers = [...new Set((p.messengers ?? []).map((m) => m.trim()).filter(Boolean))];
+    if (messengers.length) {
+      await this.prisma.crmLead.update({
+        where: { id: lead.id },
+        data: { messengers: messengers as unknown as Prisma.InputJsonValue },
+      }).catch(() => undefined);
+    }
+
     /* ─── ثبت یاداشت تماس + مهر contacted ─── */
-    await this.addNote(lead, actor, 'CALL', p.text?.trim() || `تماس — ${label}`, { outcome, ...(p.days != null ? { days: p.days } : {}) });
+    await this.addNote(
+      lead,
+      actor,
+      'CALL',
+      [p.text?.trim() || `تماس — ${label}`, messengers.length ? `پیامرسان‌های کاربر: ${messengers.join('، ')}` : null]
+        .filter(Boolean)
+        .join('\n'),
+      { outcome, ...(p.days != null ? { days: p.days } : {}), ...(messengers.length ? { messengers } : {}) },
+    );
     await this.touchUserContacted(lead.userId);
 
     /* ─── بستن تسک‌های بازِ همین سرنخ — «تا انجام نشود می‌ماند» را اینجا انجام می‌کنیم ─── */
@@ -1080,14 +1134,10 @@ export class MarketingService {
     }
 
     if (outcome === 'AGREED') {
-      // موافقت — لینک دعوت ثبت می‌شود تا کارشناس فروش همان را پیامک/واتس‌اپ کند
+      // موافقت — فرانت همان لحظه مدال «ارسال لینک پنل» را باز می‌کند (POST /panel-link):
+      // رمز موقت ۴ رقمی تولید می‌شود و متن کامل با لینک invite-login آمادهٔ ارسال است.
       const days = Math.min(60, Math.max(0, p.days ?? 1));
       await this.advanceStage(lead, 'AGREED', actor, 'موافقت در تماس');
-      const smsText =
-        `${lead.phone} عزیز؛ ایمچ (imach.ir) بازار خرید و فروش عمده است. پنل شما و کالاهایتان آماده است — رایگان:\n` +
-        `${referral.link}\n` +
-        `کارشناس فروش شما: ${actor.supporterName}${referral.code ? ` — کد ${referral.code}` : ''}`;
-      await this.addNote(lead, actor, 'SMS', smsText, { link: referral.link, code: referral.code });
       await this.advanceStage(lead, 'LINK_SENT', actor, 'لینک دعوت آمادهٔ ارسال شد');
       const due = new Date(Date.now() + days * DAY_MS);
       await this.prisma.crmTask.create({
@@ -1099,7 +1149,7 @@ export class MarketingService {
           dueAt: due,
         },
       });
-      return { ok: true, leadId: lead.id, followUpDue: due.toISOString(), stage: 'LINK_SENT', referralLink: referral.link, smsText };
+      return { ok: true, leadId: lead.id, followUpDue: due.toISOString(), stage: 'LINK_SENT', referralLink: referral.link };
     }
 
     /* ─── نتایج کم‌کاربرد قدیمی — رفتار سازگار نگه می‌داریم ─── */
@@ -1111,6 +1161,72 @@ export class MarketingService {
     }
     // REFUSED / CALL_LATER — فقط یاداشت (پیگیری دستی از پرونده)
     return { ok: true, leadId: lead.id, followUpDue: null, stage: lead.stage };
+  }
+
+  /**
+   * ارسال لینک پنل (خواستهٔ مالک ۱-۱۲ شب): رمز موقت ۴ رقمی برای کاربر تولید
+   * می‌شود — حتی اگر قبلاً رمز داشته باشد جایگزین می‌شود؛ فروشنده از
+   * /invite-login با شمارهٔ خودش و همین رمز وارد می‌شود و بعدش صفحهٔ خوش‌آمد
+   * با راهنمای آیمپورت را می‌بیند. متن آمادهٔ پیامک/پیامرسان + لینک کاتالوگ
+   * عمومی فروشنده (با کد دعوت) هم برگردانده می‌شود تا هر رسانگری فرستد.
+   */
+  async panelLink(
+    actor: ActorCtx,
+    p: { leadId?: string; userId?: string },
+    referral: { code: string | null; link: string },
+  ): Promise<{
+    ok: true;
+    leadId: string;
+    /** رمز موقت ۴ رقمی — فقط در همین پاسخ برمی‌گردد (در دیتابیس هش می‌شود) */
+    tempPassword: string;
+    /** لینک دعوت — صفحهٔ ورود مخصوص دعوت با کد رفرال کارشناس فروش */
+    link: string;
+    /** متن آمادهٔ ارسال — لینک بالا + سلام و معرفی و راهنما با رمز موقت */
+    smsText: string;
+    /** لینک کاتالوگ عمومی فروشنده با کد دعوت (برای پیامک کاتالوگ) */
+    catalogLink: string | null;
+    /** متن آمادهٔ پیامک کاتالوگ فروشنده */
+    catalogSmsText: string | null;
+  }> {
+    const lead = await this.resolveLead(actor, p);
+    const user = await this.prisma.user.findUnique({
+      where: { id: lead.userId },
+      select: { id: true, phone: true, firstName: true, lastName: true, userName: true },
+    });
+    if (!user) throw new NotFoundException('کاربر این سرنخ پیدا نشد');
+
+    /* رمز موقت ۴ رقمی — جایگزین رمز قبلی (خواستهٔ مالک: «حتی اگر قبلا رمزی
+       داره این رمز موقت جایگزین بشه»)؛ هش می‌شود و خامش هرگز ذخیره نمی‌شود */
+    const tempPassword = String(Math.floor(1000 + Math.random() * 9000));
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: await hashPassword(tempPassword) },
+    });
+
+    /* آیدی عمومی کاتالوگ فروشنده — آیدی سفارشی یا userName */
+    const uc = await this.prisma.userCatalog.findUnique({ where: { userId: user.id }, select: { catalogId: true } });
+    const publicId = catalogPublicIdOf(uc?.catalogId ?? null, user.userName);
+    const catLink = publicId ? catalogLink(publicId, referral.code) : null;
+
+    const sellerName = `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim() || lead.phone;
+    const smsText =
+      `${referral.link}\n` +
+      `سلام ${sellerName} عزیز، ${actor.supporterName} هستم کارشناس فروش بازار خرید و فروش عمده آیمچ که باهاتون تماس گرفتم. این لینک پنل مدیریت محصولات شما در آیمچ هست. لطفا همین شماره موبایل خودتون و رمز موقت ${tempPassword} رو بزنید و وارد بشید. و قیمت محصولات خودتون رو آپدیت کنید.`;
+    const catalogSmsText = catLink
+      ? `${catLink}\nسلام ${sellerName} عزیز، ${actor.supporterName} هستم کارشناس فروش بازار خرید و فروش عمده آیمچ. این لینک کاتالوگ عمودی کالاهای شما در آیمچ است — همان صفحه‌ای که خریداران کالاهای شما را می‌بینند و از شما استعلام می‌گیرند.`
+      : null;
+
+    await this.addNote(
+      lead,
+      actor,
+      'SMS',
+      `لینک پنل + رمز موقت برای ${sellerName} آماده شد${catLink ? ` — لینک کاتالوگ هم ساخته شد` : ''}`,
+      { link: referral.link, code: referral.code, panelLink: true, ...(catLink ? { catalogLink: catLink } : {}) },
+    );
+    await this.touchUserContacted(lead.userId);
+    await this.advanceStage(lead, 'LINK_SENT', actor, 'لینک پنل + رمز موقت آمادهٔ ارسال شد');
+
+    return { ok: true, leadId: lead.id, tempPassword, link: referral.link, smsText, catalogLink: catLink, catalogSmsText };
   }
 
   /** کاتالوگ فروشنده — آگاهی کامل کارشناس فروش از کالاهایش پیش از تماس (خواستهٔ مالک ۳۰-۱۱) */

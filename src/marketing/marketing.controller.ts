@@ -14,6 +14,7 @@ import {
   CrmAccountDto,
   CrmNoteDto,
   CrmNotificationsReadDto,
+  CrmPanelLinkDto,
   CrmPoolQueryDto,
   CrmRecordCallDto,
   CrmScopeSizeDto,
@@ -34,6 +35,9 @@ export interface AdminActorInfo {
   adminUsername: string;
   actingSupporter?: string;
 }
+
+export { publicWebUrl, inviteLink, catalogLink, catalogPublicIdOf } from './marketing-links';
+import { inviteLink, publicWebUrl } from './marketing-links';
 
 export const AdminActor = createParamDecorator((_data: unknown, ctx: ExecutionContext): AdminActorInfo => {
   const request = ctx.switchToHttp().getRequest<{
@@ -106,15 +110,18 @@ export class MarketingController {
     return { manager, supporterId, supporterName: name, categoryIds, dailyTarget };
   }
 
-  /** کد رفرال کارشناس فروش بازیگر — برای پیامک لینک دعوت */
+  /** کد رفرال کارشناس فروش بازیگر — برای پیامک لینک دعوت. لینک اصلی دعوت =
+   * صفحهٔ ورود مخصوص دعوت (خواستهٔ مالک ۱-۱۲ شب): فروشندهٔ از-قبل-ثبت‌شده
+   * روی /invite-login با شماره خودش و رمز موقت وارد می‌شود؛ کد دعوت در
+   * کوکی مرورگرش ذخیره می‌شود و با ورود، رفرالش ثبت می‌شود. */
   private async referralOf(actor: ActorCtx): Promise<{ code: string | null; link: string }> {
-    if (!actor.supporterId) return { code: null, link: 'https://imach.ir/panel' };
+    if (!actor.supporterId) return { code: null, link: `${publicWebUrl()}/invite-login/` };
     const s = await this.prisma.crmSupporter.findUnique({ where: { id: actor.supporterId } });
     if (s?.userId) {
       const u = await this.prisma.user.findUnique({ where: { id: s.userId }, select: { referralCode: true } });
-      if (u?.referralCode) return { code: u.referralCode, link: `https://imach.ir/?ref=${u.referralCode}` };
+      if (u?.referralCode) return { code: u.referralCode, link: inviteLink(u.referralCode) };
     }
-    return { code: null, link: 'https://imach.ir/panel' };
+    return { code: null, link: `${publicWebUrl()}/invite-login/` };
   }
 
   /** داده‌های «من» — نقش، دامنه و لینک دعوت کارشناس فروش (برای ارسال پیامک) */
@@ -188,10 +195,22 @@ export class MarketingController {
     return ok(
       await this.marketing.recordCall(
         actor,
-        { leadId: dto.leadId, userId: dto.userId, outcome: dto.outcome, text: dto.text, days: dto.days },
+        { leadId: dto.leadId, userId: dto.userId, outcome: dto.outcome, text: dto.text, days: dto.days, messengers: dto.messengers },
         referral,
       ),
     );
+  }
+
+  /** ارسال لینک پنل (خواستهٔ مالک ۱-۱۲ شب) — رمز موقت ۴ رقمی برای کاربر تولید
+   * می‌شود (جایگزین رمز قبلی) + متن آمادهٔ پیامک/پیامرسان + لینک کاتالوگ
+   * فروشنده با کد دعوت؛ برایش کارت‌به‌کارت/پیامک/واتس‌اپ/بله/ایتا/روبیکا می‌فرستیم */
+  @Post('panel-link')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'لینک پنل + رمز موقت — leadId یا userId؛ متن آماده + لینک کاتالوگ با کد دعوت' })
+  async panelLink(@AdminActor() a: AdminActorInfo, @Body() dto: CrmPanelLinkDto) {
+    const actor = await this.actor(a);
+    const referral = await this.referralOf(actor);
+    return ok(await this.marketing.panelLink(actor, { leadId: dto.leadId, userId: dto.userId }, referral));
   }
 
   /** کاتالوگ فروشنده — کالاهایش پیش از تماس (آگاهی کامل کارشناس فروش) */

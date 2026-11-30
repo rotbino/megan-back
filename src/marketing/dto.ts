@@ -56,6 +56,15 @@ export class CrmRecordCallDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(60) days?: number;
   @IsOptional() @IsString() @Length(0, 32) leadId?: string;
   @IsOptional() @IsString() @Length(0, 32) userId?: string;
+  /** پیامرسان‌های کاربر (خواستهٔ مالک ۱-۱۲ شب): «لینک را کجا بفرستم؟» — چندتایی */
+  @IsOptional() @IsArray() @IsString({ each: true }) messengers?: string[];
+}
+
+/** ارسال لینک پنل (خواستهٔ مالک ۱-۱۲ شب): رمز موقت برای کاربر تولید می‌شود
+ * (جایگزین رمز قبلی) + متن آمادهٔ پیامک/پیامرسان + لینک کاتالوگ او با کد دعوت. */
+export class CrmPanelLinkDto {
+  @IsOptional() @IsString() @Length(0, 32) leadId?: string;
+  @IsOptional() @IsString() @Length(0, 32) userId?: string;
 }
 
 export class CrmAccountDto {

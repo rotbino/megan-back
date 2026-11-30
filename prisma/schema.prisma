@@ -1937,6 +1937,12 @@ model CrmLead {
   /// آخرین رویداد خودکار کاربر که سینک دید (login/import/price)
   lastEventAt     DateTime? @map("last_event_at")
 
+  /// پیامرسان‌های کاربر (خواستهٔ مالک ۱-۱۲ شب): در تماس می‌پرسیم «لینک را
+  /// کجا بفرستم؟ روی چه پیامرسانی دارید؟» — چندتایی انتخاب می‌شود؛
+  /// بعداً ارسال لیست غیر از پیامک از همین‌ها هم ممکن می‌شود.
+  /// Json؟ برای سازگاری سند‌های قدیمی (null = پرسیده نشده) — بدون مهاجرت.
+  messengers     Json?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
