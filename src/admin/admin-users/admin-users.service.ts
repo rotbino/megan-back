@@ -32,6 +32,8 @@ export interface AdminUserRow {
   is_seller: boolean;
   is_active: boolean;
   has_password: boolean;
+  /** «عدم نمایش محصولات» (خواستهٔ مالک ۱-۱۲) — بج در لیست ادمین؛ اکانت سالم است */
+  products_hidden: boolean;
   wallet_balance: number;
   province_id: number | null;
   city_id: number | null;
@@ -165,6 +167,7 @@ export class AdminUsersService {
         is_seller: u.isSeller,
         is_active: u.isActive,
         has_password: Boolean(u.passwordHash),
+        products_hidden: u.productsHidden === true,
         wallet_balance: u.walletBalance,
         province_id: u.provinceId,
         city_id: u.cityId,

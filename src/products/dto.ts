@@ -470,11 +470,3 @@ export class ReviewProductDto {
   @MaxLength(200, { each: true })
   rejectionReasons?: string[];
 }
-
-/** POST /products/webImportStart (۱۸-۱۱) — شروع «ثبت گروهی محصول» از وب */
-export class WebImportStartDto {
-  /** full = ایمپورت کامل (کالای جدید + به‌روزرسانی + پروفایل)
-   *  prices = فقط به‌روزرسانی قیمت/موجودی/حداقل سفارش */
-  @IsIn(['full', 'prices'])
-  mode!: 'full' | 'prices';
-}

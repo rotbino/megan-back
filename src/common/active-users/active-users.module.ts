@@ -39,9 +39,33 @@ export class ActiveUsersService {
     );
   }
 
+  /** id کاربران با «عدم نمایش محصولات» (خواستهٔ مالک ۱-۱۲) — کش ۶۰ثانیه‌ای.
+   *  مثل غیرفعال‌ها: نه‌در-جستجو-نه-در-دسته از طریق همان notIn سبک. ابطال:
+   *  users.service روی هر تغییر products_hidden تگ «users:hidden» را می‌بزد. */
+  async hiddenProductsUserIds(): Promise<string[]> {
+    return this.cache.wrap(
+      'users:hidden-products-ids',
+      { ttlMs: TTL.MINUTE, tags: ['users:hidden'] },
+      async () => {
+        const rows = await this.prisma.user.findMany({
+          where: { productsHidden: true },
+          select: { id: true },
+        });
+        return rows.map((r) => r.id);
+      },
+    );
+  }
+
   /** شرط آمادهٔ where — روی هر مدلی که userId ارجاع می‌دهد (Product، BuyRequest، …) */
   async activeUserWhere(): Promise<{ userId: { notIn: string[] } }> {
     return { userId: { notIn: await this.inactiveUserIds() } };
+  }
+
+  /** شرط منابع عمومی محصولات (جستجو/دسته/فیدها): غیرفعال‌ها + پنهان‌کنندگان.
+   *  نمای مستقیم فروشنده (پروفایل/کاتالوگ/آگهیِ لینک‌دار) این فیلتر را نمی‌گیرد. */
+  async productVisibleUserWhere(): Promise<{ userId: { notIn: string[] } }> {
+    const [inactive, hidden] = await Promise.all([this.inactiveUserIds(), this.hiddenProductsUserIds()]);
+    return { userId: { notIn: [...new Set([...inactive, ...hidden])] } };
   }
 }
 

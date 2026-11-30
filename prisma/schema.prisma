@@ -48,6 +48,15 @@ model User {
   /// اعتبار آیمچ هیچ اثری ندارد. ایمپورتر/ایمپورت وب اینجا مقدار پاسکال را
   /// می‌ریزد (همتای bUserName — خواستهٔ مالک ۲۰-۱۱).
   bVerified    Boolean @default(false) @map("b_verified")
+  /// تایید موبایل (خواستهٔ مالک ۱-۱۲): کاربری که با لینک دعوتِ کارشناس فروش
+  /// (کوکی imach_ref) وارد شده = مالک واقعی شماره‌اش → true؛ ورود خودشود
+  /// (بدون دعوت، مثل گوگل) false می‌ماند تا بعداً با پیامک واقعی تایید شود.
+  mobileVerified Boolean @default(false) @map("mobile_verified")
+  /// «عدم نمایش محصولات» (خواستهٔ مالک ۱-۱۲): کاربر موقتاً محصولاتش را از
+  /// جستجو/دسته‌بندی‌ها کنار می‌کشد (اکانت و آگهی‌ها سالم می‌مانند؛ کاتالوگ و
+  /// پروفایل مستقیم دیده می‌شوند)؛ خودش هر وقت خواست از پروفایل دوباره فعال
+  /// می‌کند. بازاریاب معرف و ادمین از تغییرش مطلع می‌شوند.
+  productsHidden Boolean @default(false) @map("products_hidden")
   /// نقش فعال پنل — پیش‌فرض فروشنده (خواسته مالک)؛ با سوییچ پنل عوض می‌شود
   /// و همان انتخاب ماندگار است (is_buyer=true و is_seller=false → پنل خریدار)
   isBuyer      Boolean @default(false) @map("is_buyer")
@@ -2003,6 +2012,7 @@ model CrmNotification {
   leadId String? @map("lead_id") @db.ObjectId
 
   /// LOGIN | IMPORT | PRICE | STAGE | TASK_OVERDUE | LEAD_NEW
+  /// | PRODUCTS_HIDDEN | PRODUCTS_VISIBLE (سوییچ «عدم نمایش محصولات» — خواستهٔ مالک ۱-۱۲)
   type  String
   title String
   body  String?

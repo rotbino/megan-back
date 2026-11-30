@@ -67,3 +67,11 @@ export class LogoutDto {
   @Length(20, 512)
   refreshToken?: string;
 }
+
+/** ورود مستقیم با توکنِ لینک دعوت کارشناس فروش (خواستهٔ مالک ۱-۲ — نهایی):
+ *  فروشنده فقط روی لینک کلیک می‌کند؛ توکن همین‌جا معتبر می‌شود و نشست صادر می‌شود */
+export class InviteLoginDto {
+  @IsString()
+  @Length(40, 512)
+  token!: string;
+}

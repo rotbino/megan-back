@@ -53,6 +53,13 @@ export class UpdateProfileDto {
   @IsBoolean()
   allow_calls?: boolean;
 
+  /** «عدم نمایش محصولات» (خواستهٔ مالک ۱-۱۲) — روشن = محصولات از جستجو و
+   *  دسته‌بندی‌ها کنار می‌روند (اکانت و آگهی‌ها سالم؛ کاتالوگ/پروفایل مستقیم
+   *  می‌ماند)؛ تغییرش به کارشناس فروش معرف خبر می‌دهد */
+  @IsOptional()
+  @IsBoolean()
+  products_hidden?: boolean;
+
   /** پروفایل کسب‌وکار embedded — با مقادیر موجود merge می‌شود */
   @IsOptional()
   profile?: Record<string, unknown>;

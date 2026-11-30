@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.module';
 import type { ActorCtx } from './marketing.service';
-import { catalogPublicIdOf, inviteLink } from './marketing-links';
+import { catalogPublicIdOf, siteLink } from './marketing-links';
 
 /**
  * کیف پول و زیرمجموعه‌های کارشناس فروش (خواستهٔ مالک ۱-۱۲):
@@ -29,6 +29,10 @@ export interface TeamMemberRow {
   earnedFrom: number;
   /** آیدی عمومی کاتالوگ (آیدی سفارشی یا userName) — لینک کاتالوگ با کد دعوت برای پیامک */
   catalogPublicId: string | null;
+  /** تایید موبایل — با لینک دعوت کارشناس وارد شده است (خواستهٔ مالک ۱-۱۲) */
+  mobileVerified: boolean;
+  /** «عدم نمایش محصولات» — کاربر موقتاً محصولاتش را از جستجو/دسته کنار کرده */
+  productsHidden: boolean;
 }
 
 export interface WalletHistoryRow {
@@ -63,13 +67,13 @@ export class MarketingWalletService {
 
   async myTeam(actor: ActorCtx): Promise<{ rows: TeamMemberRow[]; commissionPercent: number; referral: { code: string | null; link: string } }> {
     const s = await this.supporterOf(actor);
-    if (!s.userId) return { rows: [], commissionPercent: s.commissionPercent, referral: { code: null, link: 'https://imach.ir/invite-login/' } };
+    if (!s.userId) return { rows: [], commissionPercent: s.commissionPercent, referral: { code: null, link: 'https://imach.ir/' } };
 
-    // کاربر لینک دعوت را بیاور — لینک دعوت = صفحهٔ ورود مخصوص دعوت (۱-۱۲ شب)
+    // لینک دعوت = صفحهٔ اصلی سایت با کد رفرال (خواستهٔ مالک ۱-۱۲ عصر)
     const me = await this.prisma.user.findUnique({ where: { id: s.userId }, select: { referralCode: true } });
     const referral = {
       code: me?.referralCode ?? null,
-      link: me?.referralCode ? inviteLink(me.referralCode) : 'https://imach.ir/invite-login/',
+      link: me?.referralCode ? siteLink(me.referralCode) : 'https://imach.ir/',
     };
 
     // زیرمجموعه‌ها + آمار بسته/خریدشان (گروهی — بدون N+1)
@@ -77,7 +81,7 @@ export class MarketingWalletService {
       where: { referredById: s.userId },
       orderBy: { createdAt: 'desc' },
       take: 200,
-      select: { id: true, phone: true, firstName: true, lastName: true, userName: true, provinceId: true, cityId: true, createdAt: true, activePakageType: true, packageExpiresAt: true },
+      select: { id: true, phone: true, firstName: true, lastName: true, userName: true, provinceId: true, cityId: true, createdAt: true, activePakageType: true, packageExpiresAt: true, mobileVerified: true, productsHidden: true },
     });
     if (members.length === 0) return { rows: [], commissionPercent: s.commissionPercent, referral };
 
@@ -133,6 +137,8 @@ export class MarketingWalletService {
       purchasesTotal: purchaseByUser.get(m.id) ?? 0,
       earnedFrom: earnedByUser.get(m.id) ?? 0,
       catalogPublicId: catalogPublicIdOf(catIdByUser.get(m.id) ?? null, m.userName) || null,
+      mobileVerified: m.mobileVerified === true,
+      productsHidden: m.productsHidden === true,
     }));
 
     return { rows, commissionPercent: s.commissionPercent, referral };

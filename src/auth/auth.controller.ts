@@ -2,7 +2,7 @@ import { Body, Controller, Post, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
-import { LoginDto, LogoutDto, RefreshTokenDto, SendOtpDto, SetPasswordDto, VerifyOtpDto } from './dto';
+import { LoginDto, LogoutDto, RefreshTokenDto, SendOtpDto, SetPasswordDto, VerifyOtpDto, InviteLoginDto } from './dto';
 import { JwtAuthGuard, OptionalJwtAuthGuard } from '../common/guards';
 import { CurrentUser, MaybeCurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/guards';
@@ -23,6 +23,16 @@ export class AuthController {
   })
   async login(@Body() dto: LoginDto) {
     return ok(await this.auth.loginWithSession(dto), 'خوش آمدید!');
+  }
+
+  @Throttle(AUTH_THROTTLE)
+  @Post('inviteLogin')
+  @ApiOperation({
+    summary:
+      'ورود مستقیم با توکن لینک دعوت کارشناس فروش — بدون شماره و رمز؛ فروشنده کلیک می‌کند و مستقیم فهرست محصولاتش را می‌بیند',
+  })
+  async inviteLogin(@Body() dto: InviteLoginDto) {
+    return ok(await this.auth.inviteLogin(dto.token), 'خوش آمدید!');
   }
 
   @UseGuards(JwtAuthGuard)

@@ -131,7 +131,7 @@ export class LocationsService {
         const grouped = await this.prisma.product.groupBy({
           by: ['cityId'],
           // همان فیلتر عمومی لیست‌ها (city-market/products) — آگهی نامرئی شمرده نمی‌شود
-          where: { status: 'confirmed', ...(await this.activeUsers.activeUserWhere()) },
+          where: { status: 'confirmed', ...(await this.activeUsers.productVisibleUserWhere()) },
           _count: { _all: true },
         });
         // نزولی به تعداد آگهی، بعد برش به تعداد خواسته‌شده

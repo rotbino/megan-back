@@ -12,10 +12,9 @@
  * کالاها، ویژگی‌ها و بخصوص قیمت‌ها — را کامل و همیشه به‌روز نگه دارد و به
  * پیام‌های طرف مقابل پاسخ بدهد. قواعد:
  *  • سقف نمایش = ۵ تسک (بیشتر = گیج‌کردن کاربر؛ خواستهٔ مالک)؛
- *  • اولویت مالک: ۱) پاسخ به مشتری ۲) آپدیت قیمتِ منقضی ۳) ایمپورتِ
- *    کاربر ایمپورتی که هنوز دکمه را نزده ۴) آپدیت قیمتِ ایمپورتی بدون هیچ
- *    مهر قیمتی ۵) تکمیل ویژگی‌های کالا ۶) تکمیل پروفایل؛ سرنخ/احراز/اولین
- *    آگهی رتبهٔ بعدی‌اند؛
+ *  • اولویت مالک: ۱) پاسخ به مشتری ۲) آپدیت قیمتِ منقضی ۳) آپدیت
+ *    قیمتِ هیچ‌گاه-آپدیت‌نشده ۴) تکمیل ویژگی‌های کالا ۵) تکمیل پروفایل؛
+ *    سرنخ/احراز/اولین آگهی رتبهٔ بعدی‌اند؛
  *  • «تکمیل ویژگی‌ها» برای همه معنا دارد چون شرایط معامله (نحوهٔ پرداخت،
  *    حمل و تحویل) اتریبیوت عمومیِ همهٔ کالاست؛ گزینهٔ «سایر» آزاد هم در
  *    فرم جا داده شده؛
@@ -23,7 +22,6 @@
  */
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.module';
-import { WebImportService } from '../products/web-import.service';
 import type { AuthUser } from '../common/guards';
 
 export type TaskSeverity = 'urgent' | 'warning' | 'info';
@@ -70,13 +68,10 @@ function featuresEmpty(features: unknown): boolean {
 
 @Injectable()
 export class TasksService {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly webImport: WebImportService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async getMyTasks(user: AuthUser): Promise<UserTaskDto[]> {
-    const [me, followGroups, verifyOrder, importStatus, threads, liveProducts, buyRequestCount] =
+    const [me, followGroups, verifyOrder, threads, liveProducts, buyRequestCount] =
       await Promise.all([
         this.prisma.user.findUnique({
           where: { id: user.id },
@@ -110,10 +105,6 @@ export class TasksService {
           orderBy: { createdAt: 'desc' },
           select: { status: true, rejectionReason: true },
         }),
-        // وضعیت ایمپورت از وب — کاربر ایمپورتی (واجد شرایط) که هنوز
-        // دکمهٔ ایمپورت را نزده (خواستهٔ مالک دور ۶: «محصولات خود را در یک
-        // دقیقه ایمپورت کنید»)
-        this.webImport.status(user),
         // مکالمات — آخرین پیامِ هر ترد؛ پیام آخر از طرف مقابل = منتظر پاسخ
         this.prisma.chatThread.findMany({
           where: { OR: [{ sellerId: user.id }, { buyerId: user.id }] },
@@ -123,12 +114,11 @@ export class TasksService {
             messages: { orderBy: { createdAt: 'desc' }, take: 1, select: { senderId: true } },
           },
         }),
-        // آگهی‌های زندهٔ تاییدشدهٔ «در پنل دیده‌شده» — پایهٔ سه تسک قیمت/ویژگی؛
-        // ownerHidden (ایمپورتیِ پیشین که مالک هنوز اجازه نداده) از پنل خودش
-        // مخفی است — تسکی که به کالای نامرئی لینک بزند کاربر را به لیست خالی
-        // می‌فرستد (همان کوئری getMyProducts)
+        // آگهی‌های زندهٔ تاییدشدهٔ خودِ کاربر — پایهٔ تسک‌های قیمت/ویژگی؛
+        // ایمپورتی‌های تیم هم همین حالا برای مالک‌شان در پنل دیده می‌شوند
+        // (خواستهٔ مالک ۱-۲: فرایند دعوت بدون گام ایمپورت — محصولات حاضرند)
         this.prisma.product.findMany({
-          where: { userId: user.id, status: 'confirmed', ownerHidden: false },
+          where: { userId: user.id, status: 'confirmed' },
           select: {
             id: true,
             productName: true,
@@ -189,23 +179,10 @@ export class TasksService {
       });
     }
 
-    // ─── ۳. ایمپورت یک‌دقیقه‌ای (کاربر ایمپورتی که هنوز نزده — دور ۶) ──
-    if (importStatus.eligible && !importStatus.imported) {
-      tasks.push({
-        key: 'import_pending',
-        title: 'محصولات خود را در یک دقیقه ایمپورت کنید',
-        description:
-          'کالاهای شما از قبل در سیستم شناسایی شده — با یک کلیک همه را در پنل خود بیاورید و قیمت‌ها را آپدیت کنید.',
-        href: '/panel/products?import=1',
-        severity: 'warning',
-      });
-    }
-
-    // ─── ۴. آپدیت قیمتِ ایمپورتی بدون هیچ مهر قیمتی ─────────────────────
-    // کالاهای ایمپورتی قیمت‌شان از وب آمده و هیچ‌کدام مهرِ آپدیت دستی
-    // ندارد — قیمت‌ها کهنه‌اند؛ اگر کالای منقضی دارد، تسک ۲ همین را می‌گوید
+    // ─── ۳. آپدیت قیمتِ هیچ‌گاه-آپدیت-نشده ─────────────────────
+    // کالاهایی که قیمت‌شان هنوز هیچ مهرِ آپدیت دستی ندارد (قیمت اولیه‌شان
+    // قدیم است) — اگر کالای منقضی دارد، تسک ۲ همین را می‌گوید
     if (
-      importStatus.imported &&
       productCount > 0 &&
       expired.length === 0 &&
       liveProducts.every((p) => p.priceUpdatedAt == null)
@@ -214,13 +191,13 @@ export class TasksService {
         key: 'price_stale',
         title: 'قیمت محصولات خود را آپدیت کنید',
         description:
-          'قیمت‌های کالاهایتان از وب آمده و هنوز یک‌بار هم آپدیت نشده — کالاهای شما در پنل شما موجود است؛ قیمت‌های خود را آپدیت کنید.',
+          'قیمت کالاهایتان هنوز یک‌بار هم به‌روز نشده است — با آپدیت قیمت و موجودی، دیده‌شدن شما در جستجوی خریداران بیشتر می‌شود.',
         href: '/panel/products',
         severity: 'warning',
       });
     }
 
-    // ─── ۵. تکمیل ویژگی‌های کالا (دور ۶) ────────────────────────────────
+    // ─── ۴. تکمیل ویژگی‌های کالا (دور ۶) ────────────────────────────────
     // ویژگی/شرایط معامله ناقص: نه features معناداری دارد و نه هیچ شرایطی.
     // اتریبیوت‌های عمومی (نحوهٔ پرداخت، حمل، تحویل) برای همهٔ کالاها معنا
     // دارند پس این تسک همیشه به‌معناست تا زمانی که کالاها کامل شوند.
@@ -245,7 +222,7 @@ export class TasksService {
       });
     }
 
-    // ─── ۶. تکمیل پروفایل — فقط بخش‌های واقعاً خالی فهرست می‌شوند ───────────
+    // ─── ۵. تکمیل پروفایل — فقط بخش‌های واقعاً خالی فهرست می‌شوند ───────────
     const missing: string[] = [];
     if (!me.avatarUrl) missing.push('عکس پروفایل');
     if (!me.firstName.trim() && !me.lastName.trim()) missing.push('نام و نام خانوادگی');
@@ -261,7 +238,7 @@ export class TasksService {
       });
     }
 
-    // ─── ۷. سرنخ‌های سررسیده — بعد از دیتای کسب‌وکار (رتبهٔ دور ۶) ────────
+    // ─── ۶. سرنخ‌های سررسیده — بعد از دیتای کسب‌وکار (رتبهٔ دور ۶) ────────
     for (const g of followGroups) {
       const n = g._count._all;
       if (n <= 0) continue;
@@ -286,7 +263,7 @@ export class TasksService {
       }
     }
 
-    // ─── ۸. احراز هویت — «در حال بررسی» تسک نیست (کاری از کاربر برنمی‌آید) ──
+    // ─── ۷. احراز هویت — «در حال بررسی» تسک نیست (کاری از کاربر برنمی‌آید) ──
     if (!me.isVerified && verifyOrder?.status !== 'pending') {
       tasks.push({
         key: 'verify',
@@ -300,10 +277,9 @@ export class TasksService {
       });
     }
 
-    // ─── ۹. اولین قدم فعال‌سازی — فروشنده: اولین آگهی (ایمپورتیِ قبل از
-    //        ایمپورت را ایمپورتِ خودش جلو می‌اندازد — ثبت جدیدش قفل است)؛
-    //        خریدارِ خالص: اولین درخواست خرید ────────────────────────────────
-    if (me.isSeller && productCount === 0 && !importStatus.eligible) {
+    // ─── ۸. اولین قدم فعال‌سازی — فروشنده: اولین آگهی؛ خریدارِ خالص:
+    //        اولین درخواست خرید ────────────────────────────────
+    if (me.isSeller && productCount === 0) {
       tasks.push({
         key: 'first_product',
         title: 'اولین آگهی کالای خود را ثبت کنید',
@@ -327,7 +303,6 @@ export class TasksService {
     const RANK: Record<string, number> = {
       reply_customers: 0,
       price_expired: 1,
-      import_pending: 2,
       price_stale: 3,
       attrs_missing: 4,
       profile: 5,

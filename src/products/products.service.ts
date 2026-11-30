@@ -248,7 +248,7 @@ export class ProductsService {
         const where: Prisma.ProductWhereInput = {
           status: 'confirmed',
           ownerPaused: false,
-          ...(await this.activeUsers.activeUserWhere()),
+          ...(await this.activeUsers.productVisibleUserWhere()),
         };
 
         // فیلتر دسته — «کلید v2 تاکسونومی ایمچ» (۲۶-۱۱): مقدار ASCII نقطه‌گذر
@@ -475,7 +475,7 @@ export class ProductsService {
     const where: Prisma.ProductWhereInput = {
       status: 'confirmed',
       ownerPaused: false,
-      ...(await this.activeUsers.activeUserWhere()),
+      ...(await this.activeUsers.productVisibleUserWhere()),
       AND: andParts,
     };
 
@@ -688,7 +688,7 @@ export class ProductsService {
       status: 'confirmed' as const,
       ownerPaused: false,
       id: { not: dto.excludeId },
-      ...(await this.activeUsers.activeUserWhere()),
+      ...(await this.activeUsers.productVisibleUserWhere()),
       // نردبان منقضی عملاً غیرفعال است
       OR: [{ isLadder: false }, { ladderExpiresAt: { gt: new Date() } }],
     };
@@ -789,7 +789,7 @@ export class ProductsService {
   async getProductsByIds(ids: number[]): Promise<ProductDto[]> {
     if (ids.length === 0) return [];
     const rows = await this.prisma.product.findMany({
-      where: { id: { in: ids }, status: 'confirmed', ownerPaused: false, ...(await this.activeUsers.activeUserWhere()) },
+      where: { id: { in: ids }, status: 'confirmed', ownerPaused: false, ...(await this.activeUsers.productVisibleUserWhere()) },
     });
     const byId = new Map(rows.map((r) => [r.id, r]));
     const ordered = ids.map((id) => byId.get(id)).filter((r): r is NonNullable<typeof r> => r != null);
@@ -811,10 +811,10 @@ export class ProductsService {
     });
     const pakage = effectivePakageType(me?.activePakageType ?? 0, me?.packageExpiresAt);
     if (pakage === 0) {
-      // (۱۸-۱۱) آگهی‌های پنهان (ownerHidden) در ظرفیت حساب نمی‌شوند — کاربر
-      // که کالایش را نمی‌بیند نباید به‌خاطرشان از ثبت محصول جدید هم محروم شود
+      // همهٔ آگهی‌های زندهٔ کاربر — ایمپورتی‌های تیم هم برای خودش در پنل است
+      // (خواستهٔ مالک ۱-۲) پس در ظرفیت هم مثل بقیه حساب می‌شوند
       const active = await this.prisma.product.count({
-        where: { userId: user.id, status: { in: ['pending', 'confirmed'] }, ownerHidden: false },
+        where: { userId: user.id, status: { in: ['pending', 'confirmed'] } },
       });
       if (active >= FREE_PRODUCT_CAPACITY) {
         throw AppError.badRequest(
@@ -1193,15 +1193,15 @@ export class ProductsService {
 
   /** POST /products/getMyProducts — آگهی‌های کاربر جاری + شمارنده تب‌ها + ظرفیت
    *
-   *  (۱۸-۱۱) آگهی‌های ownerHidden — ایمپورت‌شده‌های پیشین که مالک هنوز با
-   *  «ثبت گروهی محصول» اجازه نداده — از پنل خودش پنهان می‌مانند (در سطح
-   *  عمومی سایت عادی‌اند)؛ با ایمپورت از وب آشکار و قیمتش‌ها تازه می‌شوند. */
+   *  (خواستهٔ مالک ۱-۲) ایمپورتی‌های تیم از قبل روی پنل مالک‌شان دیده
+   *  می‌شوند — فرایند دعوت بدون گام ایمپورت است؛ فروشنده مستقیم و حاضر
+   *  کالاهایش را می‌بیند و قیمت/موجودی‌شان را به‌روز می‌کند. */
   async getMyProducts(userId: string) {
     // همه وضعیت‌ها (حتی حذف‌شده) — تب «حذف شده» باید ردیف‌ها را هم نشان دهد،
     // نه فقط شمارنده را (باگ ۲۸-۱۰-۲۰۲۶: تب حذف‌شده همیشه خالی بود).
     // ظرفیت سمت کلاینت با فیلتر status !== 'deleted' محاسبه می‌شود.
     const rows = await this.prisma.product.findMany({
-      where: { userId, ownerHidden: false },
+      where: { userId },
       orderBy: { updatedAt: 'desc' },
     });
     const counts: Record<string, number> = { confirmed: 0, pending: 0, rejected: 0, deleted: 0 };
@@ -1790,7 +1790,7 @@ export class ProductsService {
     const [cats, prods] = await Promise.all([
       this.categories.getAllCategories(), // کش‌شده
       this.prisma.product.findMany({
-        where: { status: 'confirmed', ownerPaused: false, productName: { contains: q }, ...(await this.activeUsers.activeUserWhere()) },
+        where: { status: 'confirmed', ownerPaused: false, productName: { contains: q }, ...(await this.activeUsers.productVisibleUserWhere()) },
         select: { productName: true, viewCount: true },
         orderBy: { viewCount: 'desc' },
         take: 8,

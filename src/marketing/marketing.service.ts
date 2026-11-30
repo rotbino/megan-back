@@ -1,9 +1,9 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.module';
-import { hashPassword } from '../common/password';
 import { MarketingTaxonomyService } from './marketing-taxonomy.service';
-import { catalogLink, catalogPublicIdOf, inviteLink, publicWebUrl } from './marketing-links';
+import { catalogLink, catalogPublicIdOf, inviteLoginLink, panelProductsLink } from './marketing-links';
+import { signInviteToken } from '../common/invite-token';
 import {
   CALL_OUTCOME_LABEL,
   DAY_MS,
@@ -1134,8 +1134,8 @@ export class MarketingService {
     }
 
     if (outcome === 'AGREED') {
-      // موافقت — فرانت همان لحظه مدال «ارسال لینک پنل» را باز می‌کند (POST /panel-link):
-      // رمز موقت ۴ رقمی تولید می‌شود و متن کامل با لینک invite-login آمادهٔ ارسال است.
+      // موافقت — فرانت همان لحظه مدال «ارسال لینک دعوت» را باز می‌کند (POST /panel-link):
+      // لینک توکن‌دارِ ورود مستقیم + متن آماده؛ فروشنده با کلیک، مستقیم پنلش را می‌بیند.
       const days = Math.min(60, Math.max(0, p.days ?? 1));
       await this.advanceStage(lead, 'AGREED', actor, 'موافقت در تماس');
       await this.advanceStage(lead, 'LINK_SENT', actor, 'لینک دعوت آمادهٔ ارسال شد');
@@ -1164,11 +1164,14 @@ export class MarketingService {
   }
 
   /**
-   * ارسال لینک پنل (خواستهٔ مالک ۱-۱۲ شب): رمز موقت ۴ رقمی برای کاربر تولید
-   * می‌شود — حتی اگر قبلاً رمز داشته باشد جایگزین می‌شود؛ فروشنده از
-   * /invite-login با شمارهٔ خودش و همین رمز وارد می‌شود و بعدش صفحهٔ خوش‌آمد
-   * با راهنمای آیمپورت را می‌بیند. متن آمادهٔ پیامک/پیامرسان + لینک کاتالوگ
-   * عمومی فروشنده (با کد دعوت) هم برگردانده می‌شود تا هر رسانگری فرستد.
+   * ارسال لینک دعوت (خواستهٔ مالک ۱-۲ نهایی — ورود مستقیم): برای همین
+   * فروشنده توکن دعوت اختصاصی صادر می‌شود؛ لینک اصلی که فرستاده می‌شود
+   * همان لینک توکن‌دار است — فروشنده فقط کلیک می‌کند، پشت صحنه وارد می‌شود
+   * و مستقیم فهرست محصولات خودش را می‌بیند (بدون شماره و رمز؛ تایید موبایل
+   * و رفرال پشت صحنه ثبت می‌شوند و رمز بعداً از بنر قرمز پنل خواسته می‌شود).
+   * چون ایمپورت products از قبل توسط تیم انجام شده، فرایند هیچ ذکری از
+   * ایمپورت ندارد. «لینک‌های دیگر» (پنل محصولات + کاتالوگ، هر دو با کد
+   * رفرال) برای نیاز بازاریاب برمی‌گردد.
    */
   async panelLink(
     actor: ActorCtx,
@@ -1177,56 +1180,52 @@ export class MarketingService {
   ): Promise<{
     ok: true;
     leadId: string;
-    /** رمز موقت ۴ رقمی — فقط در همین پاسخ برمی‌گردد (در دیتابیس هش می‌شود) */
-    tempPassword: string;
-    /** لینک دعوت — صفحهٔ ورود مخصوص دعوت با کد رفرال کارشناس فروش */
+    /** لینک اصلی دعوت — توکن‌دار؛ کلیک = ورود مستقیم به پنل محصولات او */
     link: string;
-    /** متن آمادهٔ ارسال — لینک بالا + سلام و معرفی و راهنما با رمز موقت */
+    /** متن آمادهٔ ارسال — سلام + معرفی + منفعت؛ لینک در انتها */
     smsText: string;
-    /** لینک کاتالوگ عمومی فروشنده با کد دعوت (برای پیامک کاتالوگ) */
+    /** لینک پنل محصولات با کد دعوت — «لینک‌های دیگر» */
+    panelLink: string;
+    /** لینک کاتالوگ عمومی فروشنده با کد دعوت — «لینک‌های دیگر» */
     catalogLink: string | null;
-    /** متن آمادهٔ پیامک کاتالوگ فروشنده */
-    catalogSmsText: string | null;
   }> {
     const lead = await this.resolveLead(actor, p);
     const user = await this.prisma.user.findUnique({
       where: { id: lead.userId },
-      select: { id: true, phone: true, firstName: true, lastName: true, userName: true },
+      select: { id: true, firstName: true, lastName: true, userName: true },
     });
     if (!user) throw new NotFoundException('کاربر این سرنخ پیدا نشد');
 
-    /* رمز موقت ۴ رقمی — جایگزین رمز قبلی (خواستهٔ مالک: «حتی اگر قبلا رمزی
-       داره این رمز موقت جایگزین بشه»)؛ هش می‌شود و خامش هرگز ذخیره نمی‌شود */
-    const tempPassword = String(Math.floor(1000 + Math.random() * 9000));
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { passwordHash: await hashPassword(tempPassword) },
-    });
+    /* توکن دعوت اختصاصی همین فروشنده — هر بار «ارسال لینک» توکن تازه با
+     * اعتبار ۱۴ روز؛ معرف (کد دعوت کارشناس فروش) داخل توکن است */
+    const token = signInviteToken({ sub: user.id, ref: referral.code });
+    const link = inviteLoginLink(token);
 
     /* آیدی عمومی کاتالوگ فروشنده — آیدی سفارشی یا userName */
     const uc = await this.prisma.userCatalog.findUnique({ where: { userId: user.id }, select: { catalogId: true } });
     const publicId = catalogPublicIdOf(uc?.catalogId ?? null, user.userName);
     const catLink = publicId ? catalogLink(publicId, referral.code) : null;
+    const pnlLink = panelProductsLink(referral.code);
 
     const sellerName = `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim() || lead.phone;
     const smsText =
-      `${referral.link}\n` +
-      `سلام ${sellerName} عزیز، ${actor.supporterName} هستم کارشناس فروش بازار خرید و فروش عمده آیمچ که باهاتون تماس گرفتم. این لینک پنل مدیریت محصولات شما در آیمچ هست. لطفا همین شماره موبایل خودتون و رمز موقت ${tempPassword} رو بزنید و وارد بشید. و قیمت محصولات خودتون رو آپدیت کنید.`;
-    const catalogSmsText = catLink
-      ? `${catLink}\nسلام ${sellerName} عزیز، ${actor.supporterName} هستم کارشناس فروش بازار خرید و فروش عمده آیمچ. این لینک کاتالوگ عمودی کالاهای شما در آیمچ است — همان صفحه‌ای که خریداران کالاهای شما را می‌بینند و از شما استعلام می‌گیرند.`
-      : null;
+      `سلام ${sellerName} عزیز، ${actor.supporterName} هستم از بازار خرید و فروش عمده آیمچ که با شما تماس گرفتم.\n` +
+      `ما در آیمچ محصولات مجموعه شما را برای معرفی به خریداران عمده ثبت کرده‌ایم.\n` +
+      `برای مدیریت محصولات و به‌روزرسانی قیمت و موجودی، روی لینک زیر کلیک کنید تا مستقیم وارد پنل اختصاصی خودتان شوید:\n` +
+      `${link}\n` +
+      `با به‌روزرسانی قیمت و موجودی، امکان معرفی محصولات شما به خریداران عمده فراهم می‌شود.`;
 
     await this.addNote(
       lead,
       actor,
       'SMS',
-      `لینک پنل + رمز موقت برای ${sellerName} آماده شد${catLink ? ` — لینک کاتالوگ هم ساخته شد` : ''}`,
-      { link: referral.link, code: referral.code, panelLink: true, ...(catLink ? { catalogLink: catLink } : {}) },
+      `لینک دعوت (ورود مستقیم پنل) برای ${sellerName} آماده شد${catLink ? ' — لینک‌های پنل و کاتالوگ هم ساخته شد' : ''}`,
+      { link, code: referral.code, panelLink: true, ...(catLink ? { catalogLink: catLink } : {}) },
     );
     await this.touchUserContacted(lead.userId);
-    await this.advanceStage(lead, 'LINK_SENT', actor, 'لینک پنل + رمز موقت آمادهٔ ارسال شد');
+    await this.advanceStage(lead, 'LINK_SENT', actor, 'لینک دعوت آمادهٔ ارسال شد');
 
-    return { ok: true, leadId: lead.id, tempPassword, link: referral.link, smsText, catalogLink: catLink, catalogSmsText };
+    return { ok: true, leadId: lead.id, link, smsText, panelLink: pnlLink, catalogLink: catLink };
   }
 
   /** کاتالوگ فروشنده — آگاهی کامل کارشناس فروش از کالاهایش پیش از تماس (خواستهٔ مالک ۳۰-۱۱) */

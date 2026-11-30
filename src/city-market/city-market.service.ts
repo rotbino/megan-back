@@ -78,7 +78,7 @@ export class CityMarketService {
           status: 'confirmed',
           // «عدم نمایش» (۱۹-۱۱) — پنهان‌شدهٔ موقت مالک از بازار شهری هم کنار است
           ownerPaused: false,
-          ...(await this.activeUsers.activeUserWhere()),
+          ...(await this.activeUsers.productVisibleUserWhere()),
           // عضویت چندشهری — عین تک‌شهری روی ایندکس city_id (O(1) هر ردیف)
           cityId: { in: [...new Set(dto.cityIds)] },
         };

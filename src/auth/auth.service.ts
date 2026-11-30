@@ -7,6 +7,7 @@ import { CacheService } from '../common/cache/cache.module';
 import { AppError } from '../common/errors/app-error';
 import { hashPassword, verifyPassword } from '../common/password';
 import { env, isDev, jwtExpiresInSeconds, OTP_FIXED_CODE } from '../common/config/env';
+import { verifyInviteToken } from '../common/invite-token';
 import { uniqueUserName } from '../common/user-name';
 import { forceUserDeparture } from '../chat/io-holder';
 
@@ -66,6 +67,9 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
    *
    * تا وقتی کاربر برای پنلش رمز عبور تعیین نکرده باشد، ورود بدون رمز مثل
    * دفعه اول ممکن است؛ پس از تعیین رمز (بنر قرمز پنل) رمز الزامی می‌شود.
+   * ورود با کوکی دعوت (imach_ref) = تایید موبایل پشت صحنه (خواستهٔ مالک
+   * ۱-۱۲): شماره‌ای که با لینکِ کارشناس فروش وارد شده مالِ واقعی خودش
+   * شمرده می‌شود → mobileVerified=true (ورود خودشود مثل گوگل false می‌ماند).
    * ساختار OTP (sendOtp/verifyOtp) دست‌نخورده مانده تا با رسیدن پنل پیامک،
    * فقط همین متد از فرانت کنار برود — چیز دیگری عوض نمی‌شود. */
   async loginWithSession(
@@ -85,25 +89,26 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
 
     let user = await this.prisma.user.findUnique({ where: { phone: dto.phone } });
     let isNewUser = false;
+    /** معرفِ معتبرِ کوکی دعوت — یک‌بار برای همهٔ مسیرها (ثبت‌نام تازه + موجود) */
+    let referrer: { id: string } | null = null;
+    if (dto.refCode?.trim()) {
+      referrer = await this.prisma.user.findUnique({
+        where: { referralCode: dto.refCode.trim() },
+        select: { id: true },
+      });
+    }
 
     if (!user) {
       // ثبت‌نام خودکار — مثل جریان OTP قبلی؛ کد معرفِ لینک دعوت (کوکی imach_ref)
-      // روی کاربر تازه ثبت می‌شود → زیرمجموعهٔ صاحب کد (کارشناس فروش) می‌شود
-      let referredById: string | undefined;
-      if (dto.refCode?.trim()) {
-        const referrer = await this.prisma.user.findUnique({
-          where: { referralCode: dto.refCode.trim() },
-          select: { id: true },
-        });
-        if (referrer) referredById = referrer.id;
-      }
+      // روی کاربر تازه ثبت می‌شود → زیرمجموعهٔ صاحب کد (کارشناس فروش) می‌شود؛
+      // ورود از لینک دعوت = تایید موبایل همان لحظه
       isNewUser = true;
       user = await this.prisma.user.create({
         data: {
           phone: dto.phone,
           userName: await uniqueUserName(this.prisma),
           lastLoginAt: new Date(),
-          ...(referredById ? { referredById } : {}),
+          ...(referrer ? { referredById: referrer.id, mobileVerified: true } : {}),
         },
       });
     } else {
@@ -131,15 +136,14 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       // بازاریاب وارد پنلش شود، کد دعوت از کوکی خوانده و به‌عنوان کد رفرالش
       // ذخیره می‌شود — حتی کاربرِ از قبل ثبت‌شده، زیرمجموعهٔ بازاریاب می‌شود.
       // دعوت مجدد با کد جدید → کد جدید جایگزین کد قبلی می‌شود.
-      if (dto.refCode?.trim()) {
-        const referrer = await this.prisma.user.findUnique({
-          where: { referralCode: dto.refCode.trim() },
-          select: { id: true },
-        });
-        if (referrer && referrer.id !== user.id && referrer.id !== user.referredById) {
-          await this.prisma.user
-            .update({ where: { id: user.id }, data: { referredById: referrer.id } })
-            .catch(() => undefined);
+      // همان ورود = تایید موبایل پشت صحنه (خواستهٔ مالک ۱-۱۲ عصر):
+      // شماره‌ای که از لینکِ کارشناس فروش آمده مالِ خودش حساب می‌شود.
+      if (referrer && referrer.id !== user.id) {
+        const patch: { referredById?: string; mobileVerified?: boolean } = {};
+        if (referrer.id !== user.referredById) patch.referredById = referrer.id;
+        if (!user.mobileVerified) patch.mobileVerified = true;
+        if (Object.keys(patch).length > 0) {
+          await this.prisma.user.update({ where: { id: user.id }, data: patch }).catch(() => undefined);
         }
       }
     }
@@ -154,6 +158,60 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** POST /auth/inviteLogin — ورود مستقیم با توکنِ لینک دعوت (خواستهٔ مالک
+   *  ۱-۲ — بازطراحی نهایی): فروشندهٔ دعوت‌شده فقط روی لینک کلیک می‌کند؛
+   *  توکنِ پیوسته به لینک اینجا معتبر می‌شود → نشست واقعی صادر می‌شود و
+   *  فرانت او را مستقیم به فهرست محصولاتش می‌برد (بدون شماره و بدون رمز؛
+   *  رمز بعداً از بنر قرمز پنل خواسته می‌شود و کاربر بیرون انداخته نمی‌شود).
+   *  ورود از لینک دعوت = تایید موبایل (mobileVerified=true) + ثبت معرف
+   *  (کد دعوتِ کارشناس فروشی که لینک را فرستاده، داخل توکن است).
+   *  رمزدار بودن مانع ورود نیست: خود توکن مدرکِ دسترسیِ همین کلیک است. */
+  async inviteLogin(token: string): Promise<{
+    isNewUser: false;
+    hasPassword: boolean;
+    accessToken: string;
+    refreshToken: string;
+  }> {
+    const payload = verifyInviteToken(token);
+    if (!payload) {
+      throw AppError.badRequest(
+        'این لینک دعوت معتبر نیست یا اعتبارش تمام شده؛ لطفاً از کارشناس فروش خود لینک تازه بگیرید.',
+        'INVITE_TOKEN_INVALID',
+      );
+    }
+
+    const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
+    if (!user || !user.isActive) {
+      throw AppError.forbidden('حساب این دعوت در دسترس نیست؛ با پشتیبانی ایمچ تماس بگیرید.');
+    }
+
+    // معرف = صاحب کد دعوتی که در توکن آمده (کارشناس فروشی که لینک را فرستاد)؛
+    // مثل ورود با کوکی دعوت: دعوت مجدد با کد جدید → کد جدید جایگزین کد قبلی
+    const referrer = payload.ref
+      ? await this.prisma.user.findUnique({
+          where: { referralCode: payload.ref },
+          select: { id: true },
+        })
+      : null;
+
+    const patch: { referredById?: string; mobileVerified?: boolean; lastLoginAt?: Date } = {
+      lastLoginAt: new Date(),
+    };
+    if (referrer && referrer.id !== user.id && referrer.id !== user.referredById) {
+      patch.referredById = referrer.id;
+    }
+    // ورود از لینک دعوت = شماره مالِ خودش (خواستهٔ مالک ۱-۱۲)
+    if (!user.mobileVerified) patch.mobileVerified = true;
+    await this.prisma.user.update({ where: { id: user.id }, data: patch }).catch(() => undefined);
+
+    return {
+      isNewUser: false,
+      hasPassword: Boolean(user.passwordHash),
+      accessToken: await this.signAccessToken(user.id, user.phone, user.role),
+      refreshToken: await this.issueRefreshToken(user.id),
+    };
+  }
+
   /** POST /auth/setPassword — تعیین/تغییر رمز پنل (کاربر احرازشده).
    *  اولین تعیین بدون رمز فعلی؛ تغییرهای بعدی نیازمند رمز فعلی.
    *
@@ -162,14 +220,21 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
    *     (مالکیت شماره با اولین رمز ثبت می‌شود؛ ادعای شمارهٔ دیگری پذیرفته نیست)؛
    *   • شمارهٔ جدید متعلق به حساب «بی‌رمز» (آرتیفکت ورود سشن) → آن حساب جذب
    *     می‌شود: همهٔ داده‌هایش به این حساب منتقل و خودش حذف می‌شود؛
-   *   • پس از موفقیت همهٔ نشست‌ها باطل می‌شوند تا ورود دوباره با رمز جدید
-   *     انجام شود (امنیت: رمز تازه = نشست تازه؛ کلاینت قدیمی هم بی‌خطا خارج می‌شود). */
+   *  خواستهٔ مالک (۱-۱۲ عصر): «فقط رمزش را تعیین کند و وارد بمانَد و تمام» —
+   *  پس از تعیین/تغییر، کاربر دیگر بیرون انداخته نمی‌شود: بک‌اند نشست‌های
+   *  قبلی (دستگاه‌های دیگر) را باطل می‌کند و جفت توکن تازه برمی‌گرداند؛
+   *  فرانت همان‌جا توکن‌ها را عوض می‌کند و کاربر در همان صفحه می‌ماند. */
   async setPassword(
     userId: string,
     password: string,
     currentPassword?: string,
     newPhone?: string,
-  ): Promise<{ hasPassword: true; phone: string }> {
+  ): Promise<{
+    hasPassword: true;
+    phone: string;
+    accessToken: string;
+    refreshToken: string;
+  }> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw AppError.notFound('کاربر یافت نشد.');
 
@@ -199,18 +264,31 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       data: { phone, passwordHash: await hashPassword(password) },
     });
 
-    // تعیین/تغییر رمز = ابطال همهٔ نشست‌ها (همان منطق logout سرور)
-    const now = new Date();
+    // تعیین/تغییر رمز = نشست‌های دیگر باطل، ولی کاربرِ همین‌جا ورد نمی‌خورد
+    // (خواستهٔ مالک ۱-۱۲ عصر). مهر ابطال عمداً ۲ ثانیه در گذشته است: گارد
+    // اکسس‌توکن «iat*1000 <= مهر» را رد می‌کند؛ توکن تازهٔ همین لحظه (iat به
+    // ثانیه) از مهرِ گذشته‌تر می‌گذرد و توکن‌های قدیمی‌تر از ۲ ثانیه پیش می‌میرند.
+    const revokedAt = new Date(Date.now() - 2000);
     await this.prisma.refreshToken
-      .updateMany({ where: { userId }, data: { revokedAt: now } })
+      .updateMany({ where: { userId }, data: { revokedAt } })
       .catch(() => undefined);
     await this.prisma.user
-      .update({ where: { id: userId }, data: { sessionsRevokedAt: now } })
+      .update({ where: { id: userId }, data: { sessionsRevokedAt: revokedAt } })
       .catch(() => undefined);
     this.cache.invalidate(`user:alive:${userId}`);
-    forceUserDeparture(userId);
 
-    return { hasPassword: true, phone };
+    // جفت توکن تازه برای همین کلاینت — فرانت نشستش را بی‌وقفه ادامه می‌دهد
+    const fresh = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, phone: true, role: true },
+    });
+
+    return {
+      hasPassword: true,
+      phone,
+      accessToken: await this.signAccessToken(fresh!.id, fresh!.phone, fresh!.role),
+      refreshToken: await this.issueRefreshToken(userId),
+    };
   }
 
   /** جذب حساب بی‌رمزِ شمارهٔ ویرایش‌شده در حساب فعلی (از setPassword).

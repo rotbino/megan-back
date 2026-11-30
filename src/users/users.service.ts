@@ -61,6 +61,9 @@ export class UsersService {
         /// فرانت با این پرچم بنر قرمز «رمز عبور تعیین کنید» را نشان می‌دهد
         has_password: Boolean(user.passwordHash),
         is_verified: user.isVerified,
+        // تایید موبایل (خواستهٔ مالک ۱-۱۲): true = با لینک دعوت کارشناس فروش
+        // وارد شده (ورود خودشود false می‌ماند تا پیامک واقعی)
+        mobile_verified: user.mobileVerified === true,
         is_buyer: user.isBuyer,
         is_seller: user.isSeller,
         wallet_balance: user.walletBalance,
@@ -68,6 +71,9 @@ export class UsersService {
         business_desc: user.businessDesc,
         // امکان تماس (خواسته مالک ۴-۱۱) — اسناد قدیمی بدون فیلد = روشن
         allow_calls: user.allowCalls !== false,
+        // «عدم نمایش محصولات» (خواستهٔ مالک ۱-۱۲): محصولات از جستجو/دسته‌بندی
+        // کنار می‌روند؛ اکانت و آگهی‌ها سالم می‌مانند و هر وقت خواست برمی‌گردد
+        products_hidden: user.productsHidden === true,
         province_id: user.provinceId,
         city_id: user.cityId,
         province: provinceName,
@@ -99,6 +105,10 @@ export class UsersService {
     if (dto.avatar_url !== undefined) update.avatarUrl = dto.avatar_url;
     // امکان تماس (خواسته مالک ۴-۱۱) — سوییچ «فقط چت» در ویرایش پروفایل
     if (dto.allow_calls !== undefined) update.allowCalls = dto.allow_calls;
+    // «عدم نمایش محصولات» (خواستهٔ مالک ۱-۱۲) — سوییچ انتهای ویرایش پروفایل
+    if (dto.products_hidden !== undefined && dto.products_hidden !== current.productsHidden) {
+      update.productsHidden = dto.products_hidden;
+    }
 
     // ─── مکان پیش‌فرض (استان/شهر) — اعتبارسنجی درخت لوکیشن ───
     if (dto.province_id !== undefined) {
@@ -146,6 +156,15 @@ export class UsersService {
     }
 
     await this.prisma.user.update({ where: { id: userId }, data: update });
+
+    // تغییر «عدم نمایش محصولات» → کش‌های لیست‌های عمومی بیات + خبر به
+    // کارشناس فروش معرف (خواستهٔ مالک ۱-۱۲: بازاریاب و ادمین باید بفهمند)
+    if (update.productsHidden !== undefined) {
+      this.cache.invalidateTag('products');
+      this.cache.invalidateTag('users:hidden');
+      await this.notifyProductsHidden(userId, update.productsHidden as boolean).catch(() => undefined);
+    }
+
     // کش پروفایل عمومی فروشنده (getSeller) بشکند تا ویرایش همان لحظه دیده شود
     const updated = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -153,5 +172,31 @@ export class UsersService {
     });
     if (updated?.userName) this.cache.invalidateTag(`seller:${updated.userName.trim()}`);
     return this.getProfile(userId);
+  }
+
+  /** خبر «عدم نمایش/بازگشت محصولات» به کارشناس فروش معرف (خواستهٔ مالک ۱-۱۲).
+   *  ادمین هم در لیست کاربران بجِ «عدم نمایش» را می‌بیند. */
+  private async notifyProductsHidden(userId: string, hidden: boolean): Promise<void> {
+    const u = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { firstName: true, lastName: true, phone: true, referredById: true },
+    });
+    if (!u?.referredById) return;
+    const supporter = await this.prisma.crmSupporter.findFirst({
+      where: { userId: u.referredById, isActive: true },
+      select: { id: true },
+    });
+    if (!supporter) return;
+    const name = `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim() || u.phone;
+    await this.prisma.crmNotification.create({
+      data: {
+        supporterId: supporter.id,
+        type: hidden ? 'PRODUCTS_HIDDEN' : 'PRODUCTS_VISIBLE',
+        title: hidden ? 'زیرمجموعه‌ای محصولاتش را پنهان کرد' : 'زیرمجموعه‌ای محصولاتش را دوباره نمایش می‌دهد',
+        body: hidden
+          ? `${name} نمایش محصولاتش را در جستجو و دسته‌بندی‌ها خاموش کرد.`
+          : `${name} نمایش محصولاتش را دوباره روشن کرد.`,
+      },
+    });
   }
 }
