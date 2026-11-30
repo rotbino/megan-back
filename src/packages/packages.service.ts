@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.module';
@@ -244,6 +244,8 @@ export function resolveNewUserWindow(
 
 @Injectable()
 export class PackagesService {
+  private readonly logger = new Logger(PackagesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly uploads: UploadsService,
@@ -822,6 +824,13 @@ export class PackagesService {
       ]);
       // کش لیست‌ها بیات شود — ترتیب نمایش عوض شده
       this.cache.invalidateTag('products');
+
+      // درآمد کارشناس فروش (خواستهٔ مالک ۱-۱۲): خریدار بسته اگر زیرمجموعهٔ
+      // کارشناسی است، سهمِ درصدی کارشناس ثبت می‌شود و کیف پولش بالا می‌رود
+      // + اطلاع‌رسانی. خطا هرگز تأیید بسته را نمی‌شکند (after-the-fact).
+      await this.rewardReferrer(order.userId, order.amount ?? plan.amount, `${plan.title ?? 'بسته'} — ${order.months ?? 1} ماهه`)
+        .catch((err) => this.logger?.error?.('referrer reward failed', err));
+
       return { id: updated.id, status: updated.status, expiresAt, startsAt: base };
     }
 
@@ -830,6 +839,46 @@ export class PackagesService {
       data: { status: 'rejected', rejectionReason: reason, reviewedBy: admin.id, reviewedAt: new Date() },
     });
     return { id: updated.id, status: updated.status };
+  }
+
+  /** سهم کارشناس فروشِ معرفِ خریدار بسته — CrmEarning + اطلاع‌رسانی */
+  private async rewardReferrer(buyerId: string, sourceAmount: number, sourceTitle: string): Promise<void> {
+    const buyer = await this.prisma.user.findUnique({
+      where: { id: buyerId },
+      select: { id: true, referredById: true, firstName: true, lastName: true, phone: true },
+    });
+    if (!buyer?.referredById) return;
+
+    // معرف باید کارشناس فروش فعال باشد (کد رفرال کارشناسان است)
+    const supporter = await this.prisma.crmSupporter.findFirst({
+      where: { userId: buyer.referredById, isActive: true },
+      select: { id: true, name: true, commissionPercent: true },
+    });
+    if (!supporter) return;
+
+    const percent = Math.max(0, Math.min(90, supporter.commissionPercent));
+    if (percent <= 0) return;
+    const amount = Math.round((sourceAmount * percent) / 100);
+    if (amount <= 0) return;
+
+    await this.prisma.crmEarning.create({
+      data: {
+        supporterId: supporter.id,
+        userId: buyer.id,
+        sourceAmount,
+        percent,
+        amount,
+        sourceTitle,
+      },
+    });
+    await this.prisma.crmNotification.create({
+      data: {
+        supporterId: supporter.id,
+        type: 'EARNING',
+        title: 'درآمد تازه از زیرمجموعه',
+        body: `${buyer.firstName || buyer.lastName || buyer.phone} بسته «${sourceTitle}» خرید — ${amount.toLocaleString('fa-IR')} تومان به کیف پول شما اضافه شد.`,
+      },
+    }).catch(() => undefined);
   }
 }
 

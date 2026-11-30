@@ -22,7 +22,7 @@ export class AuthController {
       'ورود/ثبت‌نام فقط با شماره موبایل (روش سشن — بدون پیامک). اگر رمز پنل تعیین شده باشد، رمز الزامی است.',
   })
   async login(@Body() dto: LoginDto) {
-    return ok(await this.auth.loginWithSession(dto.phone, dto.password), 'خوش آمدید!');
+    return ok(await this.auth.loginWithSession(dto), 'خوش آمدید!');
   }
 
   @UseGuards(JwtAuthGuard)

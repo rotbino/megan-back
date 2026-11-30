@@ -1,15 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.module';
-import { CrmTaxonomyService } from './crm-taxonomy.service';
-import { STAGE_LABEL, STAGE_RANK } from './crm-tokens';
+import { MarketingTaxonomyService } from './marketing-taxonomy.service';
+import { STAGE_LABEL, STAGE_RANK } from './marketing-tokens';
 
 /**
- * گزارش‌های CRM — قیف کلی، عملکرد پشتیبان‌ها، پیشرفت دسته‌ها و روند
+ * گزارش‌های پنل بازاریابی — قیف کلی، عملکرد کارشناسان فروش، پیشرفت دسته‌ها و روند
  * روزانهٔ کار تیم. یک پاسخ یکجا با کش ۶۰ ثانیه‌ای (الگوی reports ایمپورتر).
  *
- * دامنه: مدیر کل را می‌بیند؛ پشتیبان فقط آمار سرنخ‌های خودش
- * (خواستهٔ مالک: «هم پشتیبان و هم مدیر گزارش‌های رصدِ فعال شدن داشته باشند»).
+ * دامنه: مدیر کل را می‌بیند؛ کارشناس فروش فقط آمار سرنخ‌های خودش
+ * (خواستهٔ مالک: «هم کارشناس فروش و هم مدیر گزارش‌های رصدِ فعال شدن داشته باشند»).
  */
 
 const TTL_MS = 60_000;
@@ -51,12 +51,12 @@ export interface CrmReport {
 }
 
 @Injectable()
-export class CrmReportsService {
+export class MarketingReportsService {
   private cache = new Map<string, { at: number; data: CrmReport }>();
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly taxonomy: CrmTaxonomyService,
+    private readonly taxonomy: MarketingTaxonomyService,
   ) {}
 
   async overview(supporterId: string | null): Promise<CrmReport> {
@@ -121,7 +121,7 @@ export class CrmReportsService {
       }
     }
 
-    // ── عملکرد پشتیبان‌ها ──
+    // ── عملکرد کارشناسان فروش ──
     const perSupporter: CrmReport['perSupporter'] = [];
     for (const s of supporters) {
       const stages = await this.prisma.crmLead.groupBy({ by: ['stage'], where: { supporterId: s.id }, _count: { _all: true } });

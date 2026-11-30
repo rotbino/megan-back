@@ -3,7 +3,7 @@ import { openSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 
 /**
- * DEV-ONLY (سندباکس) — راه‌اندازی فرانت megan-web روی :3000 به‌عنوان فرزندِ
+ * DEV-ONLY (سندباکس) — راه‌اندازی فرانت megan-web روی :3100 به‌عنوان فرزندِ
  * همین پروسهٔ بک‌اند.
  *
  * چرا: در سندباکس، پروسه‌های شروع‌شده از ابزار Bash بعد از پایان هر فرمان
@@ -14,8 +14,8 @@ import { spawn } from 'node:child_process';
  *
  * گارد: NODE_ENV=development الزامی است — روی ورسل (production) ۴۰۳ می‌شود.
  */
-@Controller('crm/dev')
-export class CrmDevSpawnController {
+@Controller('marketing/dev')
+export class MarketingDevSpawnController {
   private readonly logger = new Logger('CrmDevSpawn');
 
   @Get('frontend-status')
@@ -32,8 +32,8 @@ export class CrmDevSpawnController {
     if (await this.alive()) return { spawned: false, alive: true };
     const out = openSync('/tmp/megan-dev.log', 'a');
     // npx از پروژهٔ فرانت اجرا می‌کند — detached تا وابسته به این پروسه نماند
-    const child = spawn('npx', ['next', 'dev', '-p', '3000'], {
-      cwd: '/home/z/my-project',
+    const child = spawn('npx', ['next', 'dev', '-p', '3100'], {
+      cwd: '/home/z/my-project/repos/megan-web',
       detached: true,
       stdio: ['ignore', out, out],
     });
@@ -46,7 +46,7 @@ export class CrmDevSpawnController {
 
   private async alive(): Promise<boolean> {
     try {
-      const res = await fetch('http://127.0.0.1:3000/', { signal: AbortSignal.timeout(4000) });
+      const res = await fetch('http://127.0.0.1:3100/', { signal: AbortSignal.timeout(4000) });
       return res.ok || res.status < 500;
     } catch {
       return false;

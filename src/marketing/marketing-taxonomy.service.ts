@@ -3,10 +3,10 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.module';
 
 /**
- * تاکسونومی CRM — درخت Category (id عددی باسکول) + زوج‌های (دسته، کاربر)
+ * تاکسونومی پنل بازاریابی — درخت Category (id عددی باسکول) + زوج‌های (دسته، کاربر)
  * از روی Product. الگوی همین ابزارها در reports.service ایمپورتر است؛ اینجا
- * کپی مستقل با کش خود (CRM نمی‌خواهد به ماژول ایمپورتر وابسته شود) —
- * دامنهٔ دید پشتیبان و گزارش‌های دسته‌ای CRM از همین می‌آید.
+ * کپی مستقل با کش خود (پنل بازاریابی نمی‌خواهد به ماژول ایمپورتر وابسته شود) —
+ * دامنهٔ دید کارشناس فروش و گزارش‌های دسته‌ای پنل بازاریابی از همین می‌آید.
  */
 
 const TTL_MS = 2 * 60_000;
@@ -53,7 +53,7 @@ const toId = (v: unknown): string | null => {
 };
 
 @Injectable()
-export class CrmTaxonomyService {
+export class MarketingTaxonomyService {
   constructor(private readonly prisma: PrismaService) {}
 
   private treeCache: { at: number; tree: CatTree } | null = null;
@@ -189,7 +189,7 @@ export class CrmTaxonomyService {
     });
   }
 
-  /** idهای کاربرانی که آگهی در زیردرخت مجموع scope دارند — دامنهٔ دید پشتیبان */
+  /** idهای کاربرانی که آگهی در زیردرخت مجموع scope دارند — دامنهٔ دید کارشناس فروش */
   async userIdsForScope(categoryIds: number[]): Promise<{ userIds: Set<string>; subtree: Set<number> }> {
     const subtree = new Set<number>();
     for (const c of categoryIds) for (const id of await this.subtreeIds(c)) subtree.add(id);
@@ -252,7 +252,7 @@ export class CrmTaxonomyService {
     return { users: users.size, ads, nodes: subtree.size };
   }
 
-  /** شمار دامنهٔ هر پشتیبان (اجتماع زیردرخت دسته‌هایش) — برای کارت‌های مدیریت */
+  /** شمار دامنهٔ هر کارشناس فروش (اجتماع زیردرخت دسته‌هایش) — برای کارت‌های مدیریت */
   async scopeSizes(list: { id: string; categoryIds: number[] }[]): Promise<Map<string, { users: number; ads: number }>> {
     const out = new Map<string, { users: number; ads: number }>();
     if (!list.length) return out;

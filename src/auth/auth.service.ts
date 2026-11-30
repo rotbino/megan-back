@@ -69,29 +69,42 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
    * ساختار OTP (sendOtp/verifyOtp) دست‌نخورده مانده تا با رسیدن پنل پیامک،
    * فقط همین متد از فرانت کنار برود — چیز دیگری عوض نمی‌شود. */
   async loginWithSession(
-    phone: string,
-    password?: string,
+    dto: { phone: string; password?: string; refCode?: string },
   ): Promise<{
     isNewUser: boolean;
     hasPassword: boolean;
     accessToken: string;
     refreshToken: string;
   }> {
-    if (this.loginLocked(phone)) {
+    if (this.loginLocked(dto.phone)) {
       throw AppError.badRequest(
         'تلاش‌های ورود بیش از حد مجاز بود؛ ۱۵ دقیقه دیگر دوباره تلاش کنید.',
         'LOGIN_LOCKED',
       );
     }
 
-    let user = await this.prisma.user.findUnique({ where: { phone } });
+    let user = await this.prisma.user.findUnique({ where: { phone: dto.phone } });
     let isNewUser = false;
 
     if (!user) {
-      // ثبت‌نام خودکار — مثل جریان OTP قبلی
+      // ثبت‌نام خودکار — مثل جریان OTP قبلی؛ کد معرفِ لینک دعوت (کوکی imach_ref)
+      // روی کاربر تازه ثبت می‌شود → زیرمجموعهٔ صاحب کد (کارشناس فروش) می‌شود
+      let referredById: string | undefined;
+      if (dto.refCode?.trim()) {
+        const referrer = await this.prisma.user.findUnique({
+          where: { referralCode: dto.refCode.trim() },
+          select: { id: true },
+        });
+        if (referrer) referredById = referrer.id;
+      }
       isNewUser = true;
       user = await this.prisma.user.create({
-        data: { phone, userName: await uniqueUserName(this.prisma), lastLoginAt: new Date() },
+        data: {
+          phone: dto.phone,
+          userName: await uniqueUserName(this.prisma),
+          lastLoginAt: new Date(),
+          ...(referredById ? { referredById } : {}),
+        },
       });
     } else {
       // کاربر غیرفعال (A3) — ورود مسدود؛ داده‌ها حذف نشده‌اند
@@ -99,14 +112,14 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
         throw AppError.forbidden('این حساب توسط پشتیبانی غیرفعال شده است؛ با پشتیبانی ایمچ تماس بگیرید.');
       }
       if (user.passwordHash) {
-        if (!password) {
+        if (!dto.password) {
           throw AppError.badRequest(
             'برای این شماره رمز عبور تعیین شده است؛ رمز عبور خود را وارد کنید.',
             'PASSWORD_REQUIRED',
           );
         }
-        if (!(await verifyPassword(user.passwordHash, password))) {
-          this.registerLoginFail(phone);
+        if (!(await verifyPassword(user.passwordHash, dto.password))) {
+          this.registerLoginFail(dto.phone);
           throw AppError.badRequest('رمز عبور اشتباه است.', 'PASSWORD_WRONG');
         }
       }
@@ -115,7 +128,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
         .catch(() => undefined);
     }
 
-    this.clearLoginFails(phone);
+    this.clearLoginFails(dto.phone);
 
     return {
       isNewUser,

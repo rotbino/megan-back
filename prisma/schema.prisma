@@ -1893,6 +1893,8 @@ model CrmSupporter {
 
   /// سهمیهٔ تماس جدید روزانه (کارتابل) — خواستهٔ مالک: حداقل ۳۰
   dailyTarget Int     @default(30) @map("daily_target")
+  /// سهم کارشناس از خرید بستهٔ زیرمجموعه‌ها (٪) — مدیر تعیین می‌کند (خواستهٔ مالک ۱-۱۲)
+  commissionPercent Int @default(10) @map("commission_percent")
   isManager   Boolean @default(false) @map("is_manager")
   isActive    Boolean @default(true) @map("is_active")
   note        String?
@@ -2005,3 +2007,51 @@ model CrmNotification {
   @@index([supporterId, readAt])
   @@index([supporterId, createdAt(sort: Desc)])
 }
+
+/// درآمد کارشناس فروش — بابت خرید بسته توسط زیرمجموعه (خواستهٔ مالک ۱-۱۲):
+/// با تأیید خرید بستهٔ هر زیرمجموعه، سهمِ درصدی کارشناس ثبت می‌شود و
+/// موجودی کیف پولش را بالا می‌برد (موجودی = جمع درآمدها − برداشت‌های تأییدشده).
+model CrmEarning {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  /// کارشناس ذی‌نفع — CrmSupporter.id
+  supporterId  String   @map("supporter_id") @db.ObjectId
+  /// زیرمجموعه (خریدار بسته) — User.id
+  userId       String   @map("user_id") @db.ObjectId
+
+  /// مبلغ پرداخت مشتری (تومان)
+  sourceAmount Int      @default(0) @map("source_amount")
+  /// درصد اعمال‌شده از snapshot کارشناس در لحظهٔ خرید
+  percent      Int      @default(10)
+  /// سهم کارشناس (تومان) = sourceAmount × percent ÷ 100
+  amount       Int      @default(0)
+
+  /// عنوان پرداخت — «بسته ویژه — یک‌ماهه»
+  sourceTitle  String   @map("source_title")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([supporterId, createdAt])
+  @@index([userId])
+}
+
+/// درخواست برداشت کارشناس فروش — فعلاً واریز/برداشت کارت‌به‌کارت دستی است:
+/// کارشناس درخواست می‌زند → ما کارت‌به‌کارت می‌کنیم و فیش را برایش می‌فرستیم
+/// → تأیید می‌کنیم → مبلغ از موجودی‌اش کم می‌شود (خواستهٔ مالک ۱-۱۲).
+model CrmWithdrawal {
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  supporterId String    @map("supporter_id") @db.ObjectId
+
+  /// مبلغ درخواستی (تومان)
+  amount      Int
+  /// pending | approved | rejected
+  status      String    @default("pending")
+  /// یاداشت مدیر — شماره پیگیری/توضیح کارت‌به‌کارت یا دلیل رد
+  note        String?
+  reviewedAt  DateTime? @map("reviewed_at")
+  reviewedBy  String?   @map("reviewed_by") @db.ObjectId
+
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([status, createdAt])
+  @@index([supporterId, createdAt])
+}
+

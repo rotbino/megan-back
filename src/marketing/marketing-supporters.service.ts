@@ -3,13 +3,13 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.module';
 import { hashPassword } from '../common/password';
 import { uniqueUserName } from '../common/user-name';
-import { CrmTaxonomyService } from './crm-taxonomy.service';
+import { MarketingTaxonomyService } from './marketing-taxonomy.service';
 
 /**
- * مدیریت پشتیبان‌ها — فقط مدیر ارشد.
+ * مدیریت کارشناسان فروش — فقط مدیر ارشد.
  *
- * هر پشتیبان سه ساقه دارد که با هم ساخته/به‌روز می‌شوند:
- *  · AdminUser(role=SUPPORTER) — حساب ورود پنل CRM (username = شماره موبایل)
+ * هر کارشناس فروش سه ساقه دارد که با هم ساخته/به‌روز می‌شوند:
+ *  · AdminUser(role=SUPPORTER) — حساب ورود پنل بازاریابی (username = شماره موبایل)
  *  · User همتا — برای کد رفرال و شمردن زیرمجموعه‌های لینک دعوت
  *  · CrmSupporter — دسته‌های سپرده‌شده + سهمیهٔ تماس
  */
@@ -21,6 +21,7 @@ export interface SupporterRow {
   categoryIds: number[];
   categoryNames: string[];
   dailyTarget: number;
+  commissionPercent: number;
   isActive: boolean;
   note: string | null;
   referralCode: string | null;
@@ -44,10 +45,10 @@ function startOfToday(): Date {
 }
 
 @Injectable()
-export class CrmSupportersService {
+export class MarketingSupportersService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly taxonomy: CrmTaxonomyService,
+    private readonly taxonomy: MarketingTaxonomyService,
   ) {}
 
   /** کد رفرال یکتا (رشته‌ای عددی) — User.referralCode */
@@ -95,6 +96,7 @@ export class CrmSupportersService {
         categoryIds: s.categoryIds,
         categoryNames: await this.categoryNames(s.categoryIds),
         dailyTarget: s.dailyTarget,
+        commissionPercent: s.commissionPercent,
         isActive: s.isActive,
         note: s.note,
         referralCode: user?.referralCode ?? null,
@@ -112,7 +114,7 @@ export class CrmSupportersService {
     return ids.map((id) => tree.byId.get(id)?.name ?? `دستهٔ ${id}`);
   }
 
-  async create(dto: { name: string; phone: string; password?: string; categoryIds?: number[]; dailyTarget?: number; note?: string }): Promise<SupporterRow> {
+  async create(dto: { name: string; phone: string; password?: string; categoryIds?: number[]; dailyTarget?: number; commissionPercent?: number; note?: string }): Promise<SupporterRow> {
     const phone = dto.phone?.trim();
     if (!/^09\d{9}$/.test(phone ?? '')) throw new BadRequestException('شمارهٔ موبایل معتبر نیست (۰۹xxxxxxxxx)');
 
@@ -140,6 +142,7 @@ export class CrmSupportersService {
         userId,
         categoryIds: dto.categoryIds ?? [],
         dailyTarget: dto.dailyTarget ?? 30,
+        commissionPercent: dto.commissionPercent ?? 10,
         note: dto.note ?? null,
       },
     });
@@ -149,15 +152,16 @@ export class CrmSupportersService {
 
   async update(
     id: string,
-    dto: { name?: string; phone?: string; password?: string; categoryIds?: number[]; dailyTarget?: number; isActive?: boolean; note?: string | null },
+    dto: { name?: string; phone?: string; password?: string; categoryIds?: number[]; dailyTarget?: number; commissionPercent?: number; isActive?: boolean; note?: string | null },
   ): Promise<SupporterRow> {
     const s = await this.prisma.crmSupporter.findUnique({ where: { id } });
-    if (!s) throw new NotFoundException('پشتیبان پیدا نشد');
+    if (!s) throw new NotFoundException('کارشناس فروش پیدا نشد');
 
     const data: Prisma.CrmSupporterUpdateInput = {};
     if (dto.name != null) data.name = dto.name;
     if (dto.categoryIds != null) data.categoryIds = dto.categoryIds;
     if (dto.dailyTarget != null) data.dailyTarget = dto.dailyTarget;
+    if (dto.commissionPercent != null) data.commissionPercent = Math.max(0, Math.min(90, dto.commissionPercent));
     if (dto.isActive != null) data.isActive = dto.isActive;
     if (dto.note !== undefined) data.note = dto.note ?? null;
 
@@ -165,7 +169,7 @@ export class CrmSupportersService {
     if (dto.phone && dto.phone !== s.phone) {
       if (!/^09\d{9}$/.test(dto.phone)) throw new BadRequestException('شمارهٔ موبایل معتبر نیست');
       const dup = await this.prisma.crmSupporter.findUnique({ where: { phone: dto.phone } });
-      if (dup) throw new ConflictException('این شماره برای پشتیبان دیگری ثبت است');
+      if (dup) throw new ConflictException('این شماره برای کارشناس فروش دیگری ثبت است');
       const adminNew = await this.prisma.adminUser.findUnique({ where: { username: dto.phone } });
       if (!adminNew) {
         if (!dto.password || dto.password.length < 6) throw new BadRequestException('برای تغییر شماره، رمز اولیهٔ حساب جدید لازم است');
@@ -195,7 +199,7 @@ export class CrmSupportersService {
   async remove(id: string): Promise<{ ok: true }> {
     // حذف نرم — غیرفعال + رها کردن سرنخ‌ها (برگشت به استخر، بدون از دست دادن تاریخچه)
     const s = await this.prisma.crmSupporter.findUnique({ where: { id } });
-    if (!s) throw new NotFoundException('پشتیبان پیدا نشد');
+    if (!s) throw new NotFoundException('کارشناس فروش پیدا نشد');
     await this.prisma.crmSupporter.update({ where: { id }, data: { isActive: false } });
     await this.prisma.crmLead.updateMany({ where: { supporterId: id }, data: { supporterId: null } });
     return { ok: true };

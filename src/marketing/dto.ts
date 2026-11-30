@@ -75,13 +75,14 @@ export class CrmNotificationsReadDto {
   @IsOptional() @Type(() => Boolean) all?: boolean;
 }
 
-/** ساخت/ویرایش پشتیبان — فقط مدیر */
+/** ساخت/ویرایش کارشناس فروش — فقط مدیر */
 export class CrmSupporterCreateDto {
   @IsString() @MinLength(2) @Length(2, 60) name!: string;
   @IsString() @Matches(/^09\d{9}$/, { message: 'شمارهٔ موبایل معتبر نیست' }) phone!: string;
   @IsOptional() @IsString() @MinLength(6) @Length(6, 40) password?: string;
   @IsOptional() @IsArray() @IsInt({ each: true }) categoryIds?: number[];
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) dailyTarget?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(90) commissionPercent?: number;
   @IsOptional() @IsString() @Length(0, 300) note?: string;
 }
 
@@ -91,11 +92,31 @@ export class CrmSupporterUpdateDto {
   @IsOptional() @IsString() @MinLength(6) @Length(6, 40) password?: string;
   @IsOptional() @IsArray() @IsInt({ each: true }) categoryIds?: number[];
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) dailyTarget?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(90) commissionPercent?: number;
   @IsOptional() @Type(() => Boolean) @IsBoolean() isActive?: boolean;
   @IsOptional() @IsString() @Length(0, 300) note?: string | null;
 }
 
-/** مجموع کاربران دامنهٔ انتخابی — برای محاسبهٔ بار تماس پشتیبان هنگام ساخت */
+/** مجموع کاربران دامنهٔ انتخابی — برای محاسبهٔ بار تماس کارشناس فروش هنگام ساخت */
 export class CrmScopeSizeDto {
   @IsArray() @IsInt({ each: true }) categoryIds!: number[];
+}
+
+/* ─────────────── کیف پول و برداشت کارشناس فروش (۱-۱۲) ─────────────── */
+
+export class CrmWithdrawDto {
+  @IsInt()
+  @Min(100_000, { message: 'حداقل مبلغ برداشت ۱۰۰٫۰۰۰ تومان است.' })
+  amount!: number;
+}
+
+export class CrmWithdrawReviewDto {
+  @IsBoolean()
+  approve!: boolean;
+
+  /** دلیل رد / یاداشت کارت‌به‌کارت */
+  @IsOptional()
+  @IsString()
+  @Length(1, 300)
+  note?: string;
 }

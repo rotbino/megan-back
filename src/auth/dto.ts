@@ -16,6 +16,13 @@ export class LoginDto {
   @IsString()
   @Length(1, 72)
   password?: string;
+
+  /** کد معرف از لینک دعوت (کوکی imach_ref) — فقط هنگام ثبت‌نام خودکار
+   *  مصرف می‌شود: referredById روی کاربر تازه ثبت می‌شود (زیرمجموعهٔ کارشناس فروش) */
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{3,8}$/, { message: 'کد معرف نامعتبر است.' })
+  refCode?: string;
 }
 
 export class SetPasswordDto {

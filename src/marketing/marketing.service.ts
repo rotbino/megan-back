@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.module';
-import { CrmTaxonomyService } from './crm-taxonomy.service';
+import { MarketingTaxonomyService } from './marketing-taxonomy.service';
 import {
   CALL_OUTCOME_LABEL,
   DAY_MS,
@@ -11,20 +11,20 @@ import {
   SYNC_THROTTLE_MS,
   TASK_TYPE_LABEL,
   WAITING_PAGE_SIZE,
-} from './crm-tokens';
+} from './marketing-tokens';
 
 /**
- * سرویس اصلی CRM دعوت — استخر سرنخ‌ها (پول)، سرنخ‌ها/تایم‌لاین/اقدامات،
+ * سرویس اصلی پنل بازاریابی — استخر سرنخ‌ها (پول)، سرنخ‌ها/تایم‌لاین/اقدامات،
  * کارتابل تسک‌ها، اطلاع‌رسانی‌ها و موتور سینک خودکار.
  *
- * بازیگر (Actor): مدیر (بدون پشتیبان = دید کل) یا پشتیبان (دیدِ دسته‌های
+ * بازیگر (Actor): مدیر (بدون کارشناس فروش = دید کل) یا کارشناس فروش (دیدِ دسته‌های
  * سپرده‌شده). کنترلر بازیگر را حل کرده و به‌صورت ActorCtx پاس می‌دهد؛
- * مدیر می‌تواند با هدر x-crm-supporter به‌جای یک پشتیبان خاص بازی کند.
+ * مدیر می‌تواند با هدر x-marketing-supporter به‌جای یک کارشناس فروش خاص بازی کند.
  */
 export interface ActorCtx {
   /** مدیر ارشد — دید کل و همه‌ی اختیارات */
   manager: boolean;
-  /** پشتیبان بازیگر (مدیر بدون این است؛ یا با هدر به یک پشتیبان خاص محدود شده) */
+  /** کارشناس فروش بازیگر (مدیر بدون این است؛ یا با هدر به یک کارشناس فروش خاص محدود شده) */
   supporterId: string | null;
   supporterName: string;
   /** دسته‌های سپرده‌شدهٔ بازیگر فعلی — خالی یعنی بدون محدودیت (مدیر) */
@@ -210,13 +210,13 @@ interface UserMini {
 }
 
 @Injectable()
-export class CrmService {
+export class MarketingService {
   /** سینک خودکار — هر بازیگر حداکثر یک‌بار در پنجرهٔ ۳۰ ثانیه */
   private syncAt = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly taxonomy: CrmTaxonomyService,
+    private readonly taxonomy: MarketingTaxonomyService,
   ) {}
 
   private async run<T>(collection: string, pipeline: Record<string, unknown>[]): Promise<T[]> {
@@ -228,12 +228,24 @@ export class CrmService {
     return res?.cursor?.firstBatch ?? [];
   }
 
-  private async locationNames(rows: { provinceId?: number | null; cityId?: number | null }[]): Promise<{
+  /**
+   * نام استان/شهر برای ردیف‌ها — هم ردیف‌های پریسما (provinceId/cityId کمل‌کیس)
+   * هم ردیف‌های خام مونگو از aggregate (province_id/city_id اسنک‌کیس).
+   * رفع باگ ۳۰-۱۱ شب: «—» به‌جای شهر/استان در استخر/منتظرها، چون فقط
+   * کمل‌کیس خوانده می‌شد و ردیف‌های خام همیشه undefined می‌بودند.
+   */
+  private async locationNames(
+    rows: { provinceId?: number | null; cityId?: number | null; province_id?: number | null; city_id?: number | null }[],
+  ): Promise<{
     provinces: Map<number, string>;
     cities: Map<number, string>;
   }> {
-    const pIds = [...new Set(rows.map((r) => r.provinceId).filter((x): x is number => x != null))];
-    const cIds = [...new Set(rows.map((r) => r.cityId).filter((x): x is number => x != null))];
+    const pid = (r: { provinceId?: number | null; province_id?: number | null }): number | null =>
+      (r.provinceId ?? r.province_id) ?? null;
+    const cid = (r: { cityId?: number | null; city_id?: number | null }): number | null =>
+      (r.cityId ?? r.city_id) ?? null;
+    const pIds = [...new Set(rows.map((r) => pid(r)).filter((x): x is number => x != null))];
+    const cIds = [...new Set(rows.map((r) => cid(r)).filter((x): x is number => x != null))];
     const locs = await this.prisma.location.findMany({
       where: { buskolId: { in: [...pIds, ...cIds] } },
       select: { buskolId: true, type: true, name: true },
@@ -267,7 +279,7 @@ export class CrmService {
 
     const filter: Record<string, unknown> = { is_active: true, failed_import: { $ne: true } };
 
-    // دامنهٔ دید پشتیبان: کاربران مرتبط با زیردرخت دسته‌هایش
+    // دامنهٔ دید کارشناس فروش: کاربران مرتبط با زیردرخت دسته‌هایش
     let scoped = false;
     if ((actor.supporterId || !actor.manager) && actor.categoryIds.length > 0) {
       scoped = true;
@@ -420,7 +432,7 @@ export class CrmService {
     if (hit && Date.now() - hit.at < SCORE_CACHE_MS) return hit.data;
 
     const filter: Record<string, unknown> = { is_active: true, failed_import: { $ne: true } };
-    // پشتیبان بدون دسته = دامنهٔ خالی (حریم داده‌ها)؛ بازیِ مدیر هم مثل خود پشتیبان محدود می‌شود
+    // کارشناس فروش بدون دسته = دامنهٔ خالی (حریم داده‌ها)؛ بازیِ مدیر هم مثل خود کارشناس فروش محدود می‌شود
     if (actor.supporterId || !actor.manager) {
       if (!actor.categoryIds.length) return { rows: [], total: 0 };
       const { userIds, subtree } = await this.taxonomy.userIdsForScope(actor.categoryIds);
@@ -672,8 +684,8 @@ export class CrmService {
     let started = 0;
     let skipped = 0;
     const now = new Date();
-    /* مدیر بدون انتخاب پشتیبان، دعوت‌ها را به نام «خودِ مدیر» شروع می‌کند
-       (خواستهٔ مالک: «من به‌عنوان مدیر هم برای خودم پشتیبانم») — یک‌بار ساخته می‌شود */
+    /* مدیر بدون انتخاب کارشناس فروش، دعوت‌ها را به نام «خودِ مدیر» شروع می‌کند
+       (خواستهٔ مالک: «من به‌عنوان مدیر هم برای خودم کارشناس فروشم») — یک‌بار ساخته می‌شود */
     if (!actor.supporterId && actor.manager) {
       const mine = await this.prisma.crmSupporter.findFirst({ where: { isManager: true } });
       actor.supporterId =
@@ -1001,7 +1013,7 @@ export class CrmService {
       if (lead) {
         this.assertAccess(actor, lead);
       } else {
-        /* پشتیبان فقط کاربرِ دامنهٔ خودش را شروع می‌کند (حریم داده‌ها) */
+        /* کارشناس فروش فقط کاربرِ دامنهٔ خودش را شروع می‌کند (حریم داده‌ها) */
         if (actor.supporterId || !actor.manager) {
           const { userIds, subtree } = await this.taxonomy.userIdsForScope(actor.categoryIds);
           const bCat = (user.b as { categoryId?: number | null } | null)?.categoryId ?? null;
@@ -1068,13 +1080,13 @@ export class CrmService {
     }
 
     if (outcome === 'AGREED') {
-      // موافقت — لینک دعوت ثبت می‌شود تا پشتیبان همان را پیامک/واتس‌اپ کند
+      // موافقت — لینک دعوت ثبت می‌شود تا کارشناس فروش همان را پیامک/واتس‌اپ کند
       const days = Math.min(60, Math.max(0, p.days ?? 1));
       await this.advanceStage(lead, 'AGREED', actor, 'موافقت در تماس');
       const smsText =
         `${lead.phone} عزیز؛ ایمچ (imach.ir) بازار خرید و فروش عمده است. پنل شما و کالاهایتان آماده است — رایگان:\n` +
         `${referral.link}\n` +
-        `پشتیبان شما: ${actor.supporterName}${referral.code ? ` — کد ${referral.code}` : ''}`;
+        `کارشناس فروش شما: ${actor.supporterName}${referral.code ? ` — کد ${referral.code}` : ''}`;
       await this.addNote(lead, actor, 'SMS', smsText, { link: referral.link, code: referral.code });
       await this.advanceStage(lead, 'LINK_SENT', actor, 'لینک دعوت آمادهٔ ارسال شد');
       const due = new Date(Date.now() + days * DAY_MS);
@@ -1101,7 +1113,7 @@ export class CrmService {
     return { ok: true, leadId: lead.id, followUpDue: null, stage: lead.stage };
   }
 
-  /** کاتالوگ فروشنده — آگاهی کامل پشتیبان از کالاهایش پیش از تماس (خواستهٔ مالک ۳۰-۱۱) */
+  /** کاتالوگ فروشنده — آگاهی کامل کارشناس فروش از کالاهایش پیش از تماس (خواستهٔ مالک ۳۰-۱۱) */
   async catalog(userId: string): Promise<{
     user: { name: string; provinceName: string | null; cityName: string | null; adsCount: number; isPremium: boolean; bUserName: string | null };
     products: { id: number; name: string; price: number; unit: string; stock: number; minSale: number; categoryName: string | null; priceUpdatedAt: string | null; status: string }[];
@@ -1165,7 +1177,7 @@ export class CrmService {
     const text =
       `${name} عزیز؛ ایمچ (imach.ir) بازار خرید و فروش عمده است. پنل شما و کالاهایتان آماده است — رایگان:\n` +
       `${referral.link}\n` +
-      `پشتیبان شما: ${actor.supporterName}${referral.code ? ` — کد ${referral.code}` : ''}`;
+      `کارشناس فروش شما: ${actor.supporterName}${referral.code ? ` — کد ${referral.code}` : ''}`;
     await this.addNote(lead, actor, 'SMS', text, { link: referral.link, code: referral.code });
     await this.touchUserContacted(lead.userId);
     await this.advanceStage(lead, 'LINK_SENT', actor, 'لینک دعوت پیامک شد');
@@ -1336,7 +1348,7 @@ export class CrmService {
 
   /**
    * رویدادهای واقعی کاربر (ورود/ایمپورت وب/ویرایش خودش) را با سرنخ‌ها سینک
-   * می‌کند: مرحله بالا می‌رود + یاداشت سیستمی + اطلاع‌رسانی پشتیبان.
+   * می‌کند: مرحله بالا می‌رود + یاداشت سیستمی + اطلاع‌رسانی کارشناس فروش.
    *  · ورود        ← User.last_login_at بعد از شروع دعوت
    *  · ایمپورت     ← WebImportSession(status=done) یا ProductEditHistory(web-import)
    *  · قیمت/آگهی   ← ProductEditHistory(edit|create) — فعل خود کاربر، نه اسکن ایمپورتر
@@ -1517,7 +1529,7 @@ export class CrmService {
       return { at: n.createdAt.toISOString(), text: n.text, leadPhone: lead?.phone ?? '؟', leadStage: lead?.stage ?? '' };
     });
 
-    let team: Awaited<ReturnType<CrmService['teamStats']>> | undefined;
+    let team: Awaited<ReturnType<MarketingService['teamStats']>> | undefined;
     let pool: { total: number } | undefined;
     if (actor.manager) {
       team = await this.teamStats();
@@ -1539,7 +1551,7 @@ export class CrmService {
     };
   }
 
-  /** آمار تیم برای مدیر — ردیف هر پشتیبان */
+  /** آمار تیم برای مدیر — ردیف هر کارشناس فروش */
   async teamStats(): Promise<{ id: string; name: string; phone: string; leads: number; active: number; callsToday: number; openTasks: number }[]> {
     const supporters = await this.prisma.crmSupporter.findMany({ where: { isActive: true }, orderBy: { createdAt: 'asc' } });
     const todayStart = startOfToday();
