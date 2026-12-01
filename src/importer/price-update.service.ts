@@ -24,8 +24,9 @@
  *     بشکند (وضعیت ماژول-سطح؛ در سرورلس روی نمونهٔ گرم همان پروسه).
  *
  * شمارهٔ موبایل فروشنده (/get_seller_phone_number): کوکی می‌خواهد و پاسکال به
- * هر کوکی فقط ۲۰ شماره می‌دهد (خواستهٔ مالک) — بودجهٔ مصرفی ماژول-سطح، با
- * عوض‌شدن کوکی صفر می‌شود؛ پاسخِ {phone} یا {data:{phone}} هر دو پذیرفته است.
+ * هر کوکی فقط ۳۰ شماره می‌دهد (۱-۱۲ — پیش‌تر ۲۰ تصور می‌شد؛ خواستهٔ مالک) —
+ * بودجهٔ مصرفی «به‌ازای هر کوکی» در Map جدا شمرده می‌شود (کلید = جفت‌های
+ * یادآور user_phone/user_password) تا با N کوکی، N×۳۰ شماره در روز گرفته شود.
  * دکمهٔ «گرفتن موبایل» شماره را روی رکورد PendingImportUser ذخیره می‌کند
  * (خواستهٔ مالک ۲۲-۱۱) تا دکمهٔ ایمپورت بعدی بدون مصرف دوبارهٔ سهمیه، مستقیم
  * سراغ ایمپورت کامل برود.
@@ -174,8 +175,14 @@ export class PriceUpdateService {
   /** گارد ۵ ثانیه بین اسکن‌ها — آخرین باری که «لیست» از پاسکال گرفته شد */
   private lastScanAt = 0;
 
-  /** بودجهٔ شماره‌های موبایل هر کوکی — با عوض‌شدن BUSKOOL_COOKIE صفر می‌شود */
-  private phoneUse: { cookie: string; used: number } = { cookie: '', used: 0 };
+  /** بودجهٔ شماره‌های موبایل — به‌ازای هر کوکی (۱-۱۲): کلید = جفت‌های یادآور
+   *  (user_phone/user_password)؛ سوییچ بین کوکی‌ها شمارنده‌ها را نمی‌ریزد تا با
+   *  N کوکی، N×۳۰ شماره در روز گرفته شود */
+  private readonly phoneUseByCookie = new Map<string, number>();
+
+  /** روزِ شمارنده‌ها (۱-۱۲) — سهمیه‌های باسکول روزانه‌اند؛ با روز تازه همهٔ
+   *  شمارنده‌ها صفر می‌شوند تا بک‌اندِ چندروزه روشن، سهمیه را غلط نگه ندارد */
+  private phoneUseDay = new Date().toLocaleDateString('sv');
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -186,12 +193,25 @@ export class PriceUpdateService {
   }
 
   private budgetInfo(): PhoneBudgetInfo {
+    // روز تازه؟ — ریست سهمیه‌های همهٔ کوکی‌ها (سهمیهٔ باسکول روزانه است)
+    const today = new Date().toLocaleDateString('sv');
+    if (this.phoneUseDay !== today) {
+      this.phoneUseByCookie.clear();
+      this.phoneUseDay = today;
+    }
     // هویت کوکی = جفت‌های یادآور (user_phone/user_password) — laravel_session با
-    // هر پاسخ تمدید می‌شود و نباید سهمیهٔ ۲۰ شماره‌ای را صفر کند (۲۳-۱۱)
+    // هر پاسخ تمدید می‌شود و نباید سهمیهٔ شماره‌ای را صفر کند (۲۳-۱۱)
     const cookie = pascalBudgetKey();
-    if (this.phoneUse.cookie !== cookie) this.phoneUse = { cookie, used: 0 };
-    const limit = Math.max(1, toCount(process.env.BUSKOOL_PHONE_BUDGET, 20));
-    return { limit, used: this.phoneUse.used, remaining: Math.max(0, limit - this.phoneUse.used) };
+    const used = this.phoneUseByCookie.get(cookie) ?? 0;
+    // ۱-۱۲: باسکول به هر کوکی ۳۰ شماره می‌دهد (نه ۲۰) — خواستهٔ مالک
+    const limit = Math.max(1, toCount(process.env.BUSKOOL_PHONE_BUDGET, 30));
+    return { limit, used, remaining: Math.max(0, limit - used) };
+  }
+
+  /** مصرف یک سهمیه از کوکی فعال — فقط شمارهٔ واقعاً بیرون‌آمده */
+  private consumeBudget(): void {
+    const key = pascalBudgetKey();
+    this.phoneUseByCookie.set(key, (this.phoneUseByCookie.get(key) ?? 0) + 1);
   }
 
   // ═══════════════════════════ مودال کوکی پنل (۲۳-۱۱ عصر) ═══════════════════════════
@@ -217,6 +237,8 @@ export class PriceUpdateService {
     persisted: boolean;
     message: string;
     budget?: PhoneBudgetInfo;
+    /** کوکی پاک‌سازی‌شدهٔ نهایی — فرانت لیست چندکوکیه را با همین می‌چیند (۱-۱۲) */
+    cookie: string;
   }> {
     this.assertAdmin(adminPhone);
     const text = (raw ?? '').trim();
@@ -251,6 +273,7 @@ export class PriceUpdateService {
       persisted,
       message: parts.join('؛ '),
       budget: this.budgetInfo(),
+      cookie,
     };
   }
 
@@ -630,8 +653,12 @@ export class PriceUpdateService {
   // ═══════════════════════════ شمارهٔ موبایل فروشنده ═══════════════════════════
 
   /**
-   * گرفتن شمارهٔ موبایل یک فروشندهٔ پاسکال — کوکی می‌خواهد؛ هر کوکی فقط ۲۰
-   * شماره (محدودیت پاسکال). پاسخ {phone} یا {data:{phone}} هر دو پذیرفته است.
+   * گرفتن شمارهٔ موبایل یک فروشندهٔ پاسکال — کوکی می‌خواهد؛ هر کوکی فقط ۳۰
+   * شماره (محدودیت پاسکول — ۱-۱۲). پاسخ {phone} یا {data:{phone}} هر دو پذیرفته است.
+   *
+   * ۱-۱۲ — گرفتن گروهی چندکوکیه: فرانت می‌تواند cookie مشخصی را همراه هر
+   * درخواست بفرستد؛ همان لحظه «کوکی فعال» می‌شود (پاک‌سازی خودکار + ظرف
+   * تازه) و بودجه‌اش جدا از بقیه کوکی‌ها شمرده می‌شود. خالی = کوکی فعال فعلی.
    *
    * دو مکانیزم، به‌ترتیب (۲۳-۱۱ — بازگشت به کد اثبات‌شدهٔ برنامهٔ قدیمی مالک):
    *   ۱) «اندپوینت قدیمی» /get_seller_phone_number با {s_id, p_id,
@@ -651,9 +678,14 @@ export class PriceUpdateService {
    */
   async fetchPhone(
     adminPhone: string,
-    input: { sId: number; pId?: number; sProfileId?: number; bUserName?: string },
+    input: { sId: number; pId?: number; sProfileId?: number; bUserName?: string; cookie?: string },
   ): Promise<{ phone: string; budget: PhoneBudgetInfo; saved: boolean }> {
     this.assertAdmin(adminPhone);
+    // کوکی مشخص همین درخواست؟ — فعالش کن (۱-۱۲: گرفتن گروهی چندکوکیه)؛
+    // سوییچ به کوکی دیگر شمارنده‌های کوکی قبلی را در Map حفظ می‌کند
+    if (input.cookie && input.cookie.trim()) {
+      setPascalCookie(input.cookie);
+    }
     const { cookie } = pascalConfig();
     if (!cookie) {
       throw AppError.badRequest(
@@ -664,7 +696,7 @@ export class PriceUpdateService {
     const budget = this.budgetInfo();
     if (budget.remaining <= 0) {
       throw AppError.badRequest(
-        `سهمیهٔ ${budget.limit} شماره‌ای این کوکی پاسکال تمام شده (${budget.used} گرفته شده) — با «تنظیم کوکی» کوکیِ حساب دیگری بدهید (از همان مودال، بدون ری‌استارت)`,
+        `سهمیهٔ ${budget.limit} شماره‌ای این کوکی پاسکال تمام شده (${budget.used} گرفته شده) — با «تنظیم کوکی» کوکیِ حساب دیگری بدهید (از همان مودال، بدون ری‌استارت) یا با لیست چندکوکی ادامه بدهید`,
         'BUSKOOL_BUDGET_EXHAUSTED',
       );
     }
@@ -699,7 +731,7 @@ export class PriceUpdateService {
       attempts.push(`اندپوینت قدیمی: ${summary}`);
       const phone1 = normalizePhone(phoneOf(r.data));
       if (phone1) {
-        this.phoneUse.used++;
+        this.consumeBudget();
         const saved = await this.savePendingPhone(input.bUserName, phone1);
         return { phone: phone1, budget: this.budgetInfo(), saved };
       }
@@ -801,9 +833,56 @@ export class PriceUpdateService {
     }
 
     // مصرف بودجه — فقط شمارهٔ واقعاً بیرون‌آمده
-    this.phoneUse.used++;
+    this.consumeBudget();
     const saved = await this.savePendingPhone(input.bUserName, phone);
     return { phone, budget: this.budgetInfo(), saved };
+  }
+
+  // ═══════════════════════════ آی‌پی عام خروجی (۱-۱۲) ═══════════════════════════
+
+  /**
+   * آی‌پی عامِ خروجی همین بک‌اند — همان IPای که باسکول می‌بیند (۱-۱۲ —
+   * گرفتن گروهی چندکوکیه). باسکول اگر از یک IP بیشتر از یک کوکی ببیند همهٔ
+   * شماره‌ها را بلاک می‌کند؛ فرانت قبل از رفتن روی کوکی بعدی با همین اندپوینت
+   * می‌سنجه که IP تازه است و برای هیچ کوکی دیگری استفاده نشده. بک‌اند لوکال
+   * = IP مودم/اینترنت خود مالک؛ تعویض مودم/ری‌استارت مودم همان چیزی است که
+   * باید عوض شود.
+   */
+  async myIp(
+    adminPhone: string,
+  ): Promise<{ ip: string | null; error?: string }> {
+    this.assertAdmin(adminPhone);
+    const tries: Array<() => Promise<string | null>> = [
+      async () => {
+        const r = await fetch('https://api.ipify.org?format=json', {
+          signal: AbortSignal.timeout(8_000),
+        });
+        return String((await r.json())?.ip ?? '');
+      },
+      async () => {
+        const r = await fetch('https://ifconfig.me/ip', {
+          headers: { 'User-Agent': 'curl/8.0' },
+          signal: AbortSignal.timeout(8_000),
+        });
+        return (await r.text()).trim();
+      },
+      async () => {
+        const r = await fetch('https://api.myip.com', {
+          signal: AbortSignal.timeout(8_000),
+        });
+        return String((await r.json())?.ip ?? '');
+      },
+    ];
+    const errors: string[] = [];
+    for (const t of tries) {
+      try {
+        const ip = await t();
+        if (ip && /^[0-9a-fA-F.:]{3,45}$/.test(ip)) return { ip };
+      } catch (err) {
+        errors.push((err as Error).message);
+      }
+    }
+    return { ip: null, error: errors.join('؛ ') || 'هیچ سرویس آی‌پی جواب نداد' };
   }
 
   /** ذخیرهٔ شماره روی رکورد «در انتظار ایمپورت» — best-effort؛ شکستش گرفتن

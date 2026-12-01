@@ -11,7 +11,7 @@ import { Throttle } from '@nestjs/throttler';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ok } from '../common/api-response';
 import { PriceUpdateService } from './price-update.service';
-import { ExtractUserDto, FetchPhoneDto, PendingListDto, SetPascalCookieDto, SetPendingPhoneDto, UpdateScanDto } from './dto';
+import { ExtractUserDto, FetchPhoneDto, MyIpDto, PendingListDto, SetPascalCookieDto, SetPendingPhoneDto, UpdateScanDto } from './dto';
 
 @ApiTags('importer')
 @Throttle({ default: { limit: 60, ttl: 60_000 } })
@@ -62,7 +62,7 @@ export class PriceUpdateController {
   @Post('fetch-phone')
   @ApiOperation({
     summary:
-      'شمارهٔ موبایل یک فروشندهٔ پاسکال — دو مکانیزم به‌ترتیب: اندپوینت قدیمی get_seller_phone_number (s_id/p_id، فقط کوکی — عین برنامهٔ قدیمی) و در شکستِ آن اندپوینت مرورگر get-user-phone-number-for-the-seller (user_id)؛ هر کوکی فقط ۲۰ شماره؛ با bUserName شماره روی رکورد «در انتظار ایمپورت» هم ذخیره می‌شود؛ سهمیهٔ باقی‌مانده در پاسخ',
+      'شمارهٔ موبایل یک فروشندهٔ پاسکال — دو مکانیزم به‌ترتیب: اندپوینت قدیمی get_seller_phone_number (s_id/p_id، فقط کوکی — عین برنامهٔ قدیمی) و در شکستِ آن اندپوینت مرورگر get-user-phone-number-for-the-seller (user_id)؛ هر کوکی فقط ۳۰ شماره؛ cookie اختیاری = کوکی مشخص همین درخواست (گرفتن گروهی چندکوکیه — ۱-۱۲)؛ با bUserName شماره روی رکورد «در انتظار ایمپورت» هم ذخیره می‌شود؛ سهمیهٔ باقی‌مانده در پاسخ',
   })
   async fetchPhone(@Body() dto: FetchPhoneDto) {
     return ok(
@@ -71,8 +71,18 @@ export class PriceUpdateController {
         pId: dto.pId,
         sProfileId: dto.sProfileId,
         bUserName: dto.bUserName,
+        cookie: dto.cookie,
       }),
     );
+  }
+
+  @Post('my-ip')
+  @ApiOperation({
+    summary:
+      'آی‌پی عام خروجی بک‌اند (۱-۱۲) — همان IPای که باسکول می‌بیند؛ گرفتن گروهی چندکوکیه قبل از رفتن روی کوکی بعدی با آن می‌سنجه که IP برای هیچ کوکی دیگری استفاده نشده (باسکول با یک IP و چند کوکی همهٔ شماره‌ها را بلاک می‌کند)',
+  })
+  async myIp(@Body() dto: MyIpDto) {
+    return ok(await this.priceUpdate.myIp(dto.adminPhone));
   }
 
   @Post('set-phone')
