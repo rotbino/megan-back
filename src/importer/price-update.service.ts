@@ -51,6 +51,9 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** فاصلهٔ اجباری بین شروع دو اسکن (گرفتن لیست) — خواستهٔ مالک ۲۱-۱۱ */
 const SCAN_MIN_GAP_MS = 5_000;
+/** گارد ۵ ثانیه بین گوشی‌گیری‌ها (۱-۱۲-۲ — قانون ۵ ثانیه‌ای باسکول): گرفتن
+ *  شماره پشت‌سرهم (مثلاً یکی در هر ثانیه) امضای ماشین است و اکانت را مسدود می‌کند */
+const PHONE_FETCH_MIN_GAP_MS = 5_000;
 /** سقف کاربران برگشتی هر اسکن — لیست در فرانت بین بچ‌ها یونیک می‌شود */
 const NEW_USERS_CAP = 300;
 /** سقف آگهی‌های قابل آپدیت در یک اسکن (هر بچ ۱۰۰۰تایی) */
@@ -174,6 +177,9 @@ export class PriceUpdateService {
 
   /** گارد ۵ ثانیه بین اسکن‌ها — آخرین باری که «لیست» از پاسکال گرفته شد */
   private lastScanAt = 0;
+
+  /** گارد ۵ ثانیه بین گوشی‌گیری‌ها — آخرین POST گوشی‌گیری به پاسکال (۱-۱۲-۲) */
+  private lastPhoneFetchAt = 0;
 
   /** بودجهٔ شماره‌های موبایل — به‌ازای هر کوکی (۱-۱۲): کلید = جفت‌های یادآور
    *  (user_phone/user_password)؛ سوییچ بین کوکی‌ها شمارنده‌ها را نمی‌ریزد تا با
@@ -701,6 +707,14 @@ export class PriceUpdateService {
       );
     }
 
+    // ── گارد ۵ ثانیه بین گوشی‌گیری‌ها (۱-۱۲-۲ — قانون ۵ ثانیه‌ای باسکول):
+    // کلیک‌های تندِ پشت‌سرهم (دکمهٔ «گرفتن موبایل» ردیف‌ها)، دابل‌کلیک و دو تب
+    // دیگر نمی‌توانند فاصله را بشکنند — درخواست این‌جا صبر می‌کند تا ۵ ثانیه از
+    // آخرین گوشی‌گیری گذشته باشد، بعد به پاسکال می‌رود ──
+    const gapWait = this.lastPhoneFetchAt + PHONE_FETCH_MIN_GAP_MS - Date.now();
+    if (gapWait > 0) await sleep(gapWait);
+    this.lastPhoneFetchAt = Date.now();
+
     const attempts: string[] = [];
 
     // ── s_id اندپوینت قدیمی (myuser_id فروشنده) — اگر فراخواننده نداده، از
@@ -725,6 +739,8 @@ export class PriceUpdateService {
     // ── روش ۱: اندپوینت قدیمی — مکانیزم اثبات‌شده از سرور ──
     if (sProfileId > 0 && pId > 0) {
       const r = await fetchSellerPhoneLegacy(sProfileId, pId);
+      // مهر بعد از POST واقعی — فاصله از «پایان» سنجیده می‌شود (محافظه‌کار)
+      this.lastPhoneFetchAt = Date.now();
       const summary = r.redirectLoc
         ? `${r.status} → ${r.redirectLoc}`
         : `${r.status}${r.code != null ? ` کد ${r.code}` : ''}${r.error && r.code == null ? ` (${r.error})` : ''}`;
@@ -755,6 +771,8 @@ export class PriceUpdateService {
         user_id: Math.floor(input.sId),
         client: 'web',
       });
+      // POST اندپوینت مرورگر هم رفت — فاصلهٔ بعدی از «پایان» همین POST
+      this.lastPhoneFetchAt = Date.now();
     } catch (err) {
       // پیام تمیز و «دقیق» برای مالک (۲۲-۱۱) — هر علت جای خودش را می‌گوید؛
       // با AppError (کد پایدار) پرتاب می‌شود تا فیلتر مرکزی پیامِ بلند را
