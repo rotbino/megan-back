@@ -138,6 +138,50 @@ export interface NotificationRow {
   createdAt: string;
 }
 
+/** ردیف تب‌های «کاربران و دعوت» (خواستهٔ مالک ۱-۱۲-۴) — واردنشده/واردشده/فعال/بدون‌پکیج/ویژه */
+export interface InviteTabRow {
+  /** User.id — دکمهٔ تماس/کاتالوگ */
+  userId: string;
+  /** سرنخ — لینک پرونده و «ارسال لینک» (تب واردنشده) */
+  leadId: string | null;
+  phone: string;
+  name: string;
+  provinceName: string | null;
+  cityName: string | null;
+  /** تعداد آگهی‌های ایمچِ کاربر */
+  adsCount: number;
+  /** ثبت‌نام/عضویت کاربر در ایمچ */
+  createdAt: string;
+  /** آخرین ورود کاربر به ایمچ */
+  lastLoginAt: string | null;
+  /** تیک «لینک ورود به پنل را ارسال کردم» — null یعنی هنوز تیک نخورده */
+  linkSentAt: string | null;
+  /** مهر ارسال لینک برای مرتب‌سازی/نمایش — linkSentAt ?? مهر مرحلهٔ LINK_SENT */
+  sentAt: string | null;
+  /** آخرین فعالیت خود کاربر (آپدیت قیمت/ایمپورت) — null = هنوز فعالیتی نکرده */
+  activeAt: string | null;
+  /** عنوان بستهٔ فعال */
+  packageTitle: string | null;
+  /** مجموع خریدهای تأییدشده (تومان) */
+  purchasesTotal: number;
+  /** دید مدیر: نام کارشناسی که این کاربر مالِ اوست */
+  supporterName: string | null;
+  /** آیدی عمومی کاتالوگ — دکمهٔ کاتالوگ به /c/{این} */
+  catalogPublicId: string | null;
+}
+
+/** نتیجهٔ GET /marketing/invite-tabs — شمارش‌ها + ۱۰۰ ردیفِ اخیر هر تب */
+export interface InviteTabsResult {
+  /** دید مدیرِ بدونِ کارشناس — ردیف‌ها برچسبِ کارشناس دارند */
+  managerView: boolean;
+  counts: { notLoggedIn: number; loggedIn: number; activated: number; noPackage: number; vip: number };
+  notLoggedIn: InviteTabRow[];
+  loggedIn: InviteTabRow[];
+  activated: InviteTabRow[];
+  noPackage: InviteTabRow[];
+  vip: InviteTabRow[];
+}
+
 /* ─────────────────────────── کمکی‌ها ─────────────────────────── */
 
 const OID_RE = /^[0-9a-f]{24}$/i;
@@ -199,7 +243,7 @@ export function computeScore(recencyMs: number, adsCount: number, isPremium: boo
   return Math.max(0, Math.min(100, Math.round(s)));
 }
 
-type LeadRecord = { id: string; userId: string; phone: string; supporterId: string | null; stage: string; stageChangedAt: Date | null; adsCount: number; lastPriceUpdateAt: Date | null; lastLoginAt: Date | null; provinceId: number | null; cityId: number | null; categoryId: number | null; score: number; lastEventAt: Date | null; createdAt: Date; updatedAt: Date; messengers?: Prisma.JsonValue | null };
+type LeadRecord = { id: string; userId: string; phone: string; supporterId: string | null; stage: string; stageChangedAt: Date | null; adsCount: number; lastPriceUpdateAt: Date | null; lastLoginAt: Date | null; provinceId: number | null; cityId: number | null; categoryId: number | null; score: number; lastEventAt: Date | null; createdAt: Date; updatedAt: Date; messengers?: Prisma.JsonValue | null; linkSentAt?: Date | null };
 
 interface UserMini {
   id: string;
@@ -628,6 +672,197 @@ export class MarketingService {
       total: top.total, // کاربران دامنهٔ همین فیلتر (پیش از حذفِ شروع‌شده‌ها — تقریبی)
       scoped,
       filtered: { provinceId: q.provinceId ?? null, cityId: q.cityId ?? null },
+    };
+  }
+
+  /* ═══════════════════════ تب‌های «کاربران و دعوت» (۱-۱۲-۴) ═══════════════════════ */
+
+  /**
+   * تب‌های صفحهٔ «کاربران و دعوت» — به‌جز تب اول (منتظر دعوت = همان /waiting):
+   *   · وارد نشده — لینک رفته (تیک ارسال/مرحلهٔ LINK_SENT) اما هنوز وارد نشده؛
+   *     مالِ همین کارشناس (خواستهٔ مالک: مهم‌ترین تب — پیگیری «لینک را فرستادم، نیامدی»)
+   *   · وارد شده / فعال شده / بدون پکیج / ویژه — فقط زیرمجموعه‌های کارشناس
+   *     (User.referredById = userId کارشناس)؛ مدیر بدونِ بازی، همهٔ کارشناس‌ها را می‌بیند.
+   */
+  async inviteTabs(actor: ActorCtx): Promise<InviteTabsResult> {
+    const managerView = actor.manager && !actor.supporterId;
+
+    // محدودهٔ کارشناس‌ها — خود بازیگر یا همهٔ کارشناسان فعال (دید مدیر)
+    const supporters = await this.prisma.crmSupporter.findMany({
+      where: actor.supporterId ? { id: actor.supporterId } : { isActive: true },
+      select: { id: true, userId: true, name: true },
+    });
+    const scopeIds = supporters.map((s) => s.id);
+    const supporterByUser = new Map<string, string>();
+    for (const s of supporters) if (s.userId) supporterByUser.set(s.userId, s.name);
+    const referrerIds = [...supporterByUser.keys()];
+
+    /* ── تب «وارد نشده» — سرنخ‌های LINK_SENT: لینک آماده/ارسال شده و هنوز وارد نشده ── */
+    const sentWhere: Prisma.CrmLeadWhereInput = { stage: 'LINK_SENT', supporterId: { in: scopeIds } };
+    const [sentLeads, notLoggedInCount] = await Promise.all([
+      this.prisma.crmLead.findMany({ where: sentWhere, orderBy: { stageChangedAt: 'desc' }, take: 100 }),
+      this.prisma.crmLead.count({ where: sentWhere }),
+    ]);
+
+    const sentUserIds = [...new Set(sentLeads.map((l) => l.userId))];
+    const sentUsers = sentUserIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: sentUserIds } },
+          select: { id: true, firstName: true, lastName: true, userName: true, provinceId: true, cityId: true },
+        })
+      : [];
+    const sentUserById = new Map(sentUsers.map((u) => [u.id, u]));
+    const sentCatMap = await this.catalogPublicIds(sentUserIds);
+    const sentLocs = await this.locationNames(sentLeads);
+    const supporterById = new Map(supporters.map((s) => [s.id, s.name]));
+
+    const notLoggedIn: InviteTabRow[] = sentLeads.map((l) => {
+      const u = sentUserById.get(l.userId);
+      return {
+        userId: l.userId,
+        leadId: l.id,
+        phone: l.phone,
+        name: u ? `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim() || l.phone : l.phone,
+        provinceName: sentLocs.provinces.get(l.provinceId ?? -1) ?? sentLocs.provinces.get(u?.provinceId ?? -1) ?? null,
+        cityName: sentLocs.cities.get(l.cityId ?? -1) ?? sentLocs.cities.get(u?.cityId ?? -1) ?? null,
+        adsCount: l.adsCount,
+        createdAt: l.createdAt.toISOString(),
+        lastLoginAt: null, // تعریفِ تب: هنوز وارد نشده
+        linkSentAt: l.linkSentAt ? l.linkSentAt.toISOString() : null,
+        sentAt: (l.linkSentAt ?? l.stageChangedAt)?.toISOString() ?? null,
+        activeAt: null,
+        packageTitle: null,
+        purchasesTotal: 0,
+        supporterName: managerView ? (l.supporterId ? supporterById.get(l.supporterId) ?? null : null) : null,
+        catalogPublicId: sentCatMap.get(l.userId) ?? u?.userName ?? null,
+      };
+    });
+
+    if (!referrerIds.length) {
+      return {
+        managerView,
+        counts: { notLoggedIn: notLoggedInCount, loggedIn: 0, activated: 0, noPackage: 0, vip: 0 },
+        notLoggedIn,
+        loggedIn: [],
+        activated: [],
+        noPackage: [],
+        vip: [],
+      };
+    }
+
+    /* ── زیرمجموعه‌ها — User.referredById ∈ کارشناس‌های محدوده ── */
+    const members = await this.prisma.user.findMany({
+      where: { referredById: { in: referrerIds } },
+      orderBy: { createdAt: 'desc' },
+      take: 1_000,
+      select: {
+        id: true, phone: true, firstName: true, lastName: true, userName: true,
+        provinceId: true, cityId: true, createdAt: true, lastLoginAt: true,
+        referredById: true, activePakageType: true, packageExpiresAt: true,
+      },
+    });
+    const memberIds = members.map((m) => m.id);
+
+    // بسته‌ها (خرید تأییدشده) + فعل‌های خود کاربر (آپدیت قیمت/ایمپورت) — گروهی، بدون N+1
+    const [orders, edits, imports, pStats] = await Promise.all([
+      this.prisma.packageOrder.findMany({
+        where: { userId: { in: memberIds }, status: 'approved' },
+        select: { userId: true, amount: true },
+      }),
+      this.prisma.productEditHistory.groupBy({
+        by: ['userId'],
+        where: { userId: { in: memberIds }, action: { in: ['edit', 'create'] } },
+        _max: { createdAt: true },
+      }),
+      this.prisma.webImportSession.groupBy({
+        by: ['userId'],
+        where: { userId: { in: memberIds }, status: 'done' },
+        _max: { finishedAt: true, createdAt: true },
+      }),
+      memberIds.length
+        ? this.run<{ _id?: unknown; n?: number }>('Product', [
+            { $match: { user_id: { $in: memberIds.map((u) => ({ $oid: u })) } } },
+            { $group: { _id: '$user_id', n: { $sum: 1 } } },
+          ])
+        : Promise.resolve([]),
+    ]);
+
+    const purchaseByUser = new Map<string, number>();
+    for (const o of orders) purchaseByUser.set(o.userId, (purchaseByUser.get(o.userId) ?? 0) + (o.amount ?? 0));
+    const activeByUser = new Map<string, Date>();
+    for (const e of edits) {
+      const t = e._max.createdAt;
+      if (t) activeByUser.set(e.userId, t);
+    }
+    for (const s of imports) {
+      const t = s._max.finishedAt ?? s._max.createdAt ?? null;
+      if (t) {
+        const cur = activeByUser.get(s.userId);
+        if (!cur || t > cur) activeByUser.set(s.userId, t);
+      }
+    }
+    const adsByUser = new Map<string, number>();
+    for (const s of pStats) {
+      const hex = toId(s._id);
+      if (hex) adsByUser.set(hex, Number(s.n ?? 0));
+    }
+
+    const memberLocs = await this.locationNames(members);
+    const memberCatMap = await this.catalogPublicIds(memberIds);
+
+    const pakageTitle = (u: { activePakageType: number; packageExpiresAt: Date | null }): string | null =>
+      u.activePakageType > 0 && u.packageExpiresAt && u.packageExpiresAt > new Date()
+        ? u.activePakageType === 3
+          ? 'بسته یک‌ساله'
+          : u.activePakageType === 2
+            ? 'بسته شش‌ماهه'
+            : 'بسته دو ماهه'
+        : null;
+
+    const toRow = (m: (typeof members)[number]): InviteTabRow => ({
+      userId: m.id,
+      leadId: null, // سرنخ جداگانه است؛ پرونده از شماره باز می‌شود
+      phone: m.phone,
+      name: `${m.firstName ?? ''} ${m.lastName ?? ''}`.trim() || m.phone,
+      provinceName: memberLocs.provinces.get(m.provinceId ?? -1) ?? null,
+      cityName: memberLocs.cities.get(m.cityId ?? -1) ?? null,
+      adsCount: adsByUser.get(m.id) ?? 0,
+      createdAt: m.createdAt.toISOString(),
+      lastLoginAt: m.lastLoginAt ? m.lastLoginAt.toISOString() : null,
+      linkSentAt: null,
+      sentAt: null,
+      activeAt: activeByUser.get(m.id)?.toISOString() ?? null,
+      packageTitle: pakageTitle(m),
+      purchasesTotal: purchaseByUser.get(m.id) ?? 0,
+      supporterName: managerView ? (m.referredById ? supporterByUser.get(m.referredById) ?? null : null) : null,
+      catalogPublicId: memberCatMap.get(m.id) ?? m.userName ?? null,
+    });
+
+    const loggedInAll = members.filter((m) => m.lastLoginAt != null).map(toRow);
+    const activatedAll = members
+      .filter((m) => activeByUser.has(m.id))
+      .sort((a, b) => (activeByUser.get(b.id)?.getTime() ?? 0) - (activeByUser.get(a.id)?.getTime() ?? 0))
+      .map(toRow);
+    const noPackageAll = loggedInAll.filter((r) => r.purchasesTotal === 0 && r.packageTitle === null);
+    const vipAll = members
+      .filter((m) => (purchaseByUser.get(m.id) ?? 0) > 0 || pakageTitle(m))
+      .sort((a, b) => (purchaseByUser.get(b.id) ?? 0) - (purchaseByUser.get(a.id) ?? 0))
+      .map(toRow);
+
+    return {
+      managerView,
+      counts: {
+        notLoggedIn: notLoggedInCount,
+        loggedIn: loggedInAll.length,
+        activated: activatedAll.length,
+        noPackage: noPackageAll.length,
+        vip: vipAll.length,
+      },
+      notLoggedIn,
+      loggedIn: loggedInAll.slice(0, 100),
+      activated: activatedAll.slice(0, 100),
+      noPackage: noPackageAll.slice(0, 100),
+      vip: vipAll.slice(0, 100),
     };
   }
 
@@ -1297,6 +1532,25 @@ export class MarketingService {
     await this.touchUserContacted(lead.userId);
     await this.advanceStage(lead, 'LINK_SENT', actor, 'لینک دعوت پیامک شد');
     return { ok: true, text };
+  }
+
+  /**
+   * تیک «لینک ورود به پنل را برای کاربر ارسال کردم» (خواستهٔ مالک ۱-۱۲-۴) —
+   * کارشناس در مدال «ارسال لینک» بعد از ارسالِ واقعی تیک را می‌زند؛ مهر
+   * linkSentAt روی سرنخ ثبت می‌شود (اولین تیک می‌ماند — دوباره‌فرستی مهر عوض
+   * نمی‌کند) و تب «وارد نشده» با همین مهر مرتب/نشان داده می‌شود.
+   */
+  async confirmLinkSent(actor: ActorCtx, id: string): Promise<{ ok: true; linkSentAt: string }> {
+    const lead = await this.getLeadOrThrow(id);
+    this.assertAccess(actor, lead);
+    if (lead.linkSentAt) return { ok: true, linkSentAt: lead.linkSentAt.toISOString() };
+    const now = new Date();
+    await this.prisma.crmLead.update({ where: { id: lead.id }, data: { linkSentAt: now } });
+    await this.advanceStage(lead, 'LINK_SENT', actor, 'تیک «لینک ارسال شد»');
+    await this.addNote(lead, actor, 'SMS', 'کارشناس تایید کرد که لینک ورود به پنل را برای کاربر ارسال کرد', {
+      linkSentAt: now.toISOString(),
+    });
+    return { ok: true, linkSentAt: now.toISOString() };
   }
 
   /** فعال/غیرفعال کردن اکانت کاربر (پنهان‌سازی آگهی‌ها) */

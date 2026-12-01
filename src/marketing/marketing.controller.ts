@@ -213,6 +213,25 @@ export class MarketingController {
     return ok(await this.marketing.panelLink(actor, { leadId: dto.leadId, userId: dto.userId }, referral));
   }
 
+  /** تیک «لینک ورود به پنل را برای کاربر ارسال کردم» (خواستهٔ مالک ۱-۱۲-۴) —
+   *  مهر linkSentAt روی سرنخ ثبت می‌شود؛ تب «وارد نشده» با همین مهر ساخته می‌شود */
+  @Post('leads/:id/link-sent')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'تیک ارسال لینک — تایید کارشناسِ ارسالِ واقعی لینک ورود به پنل' })
+  async linkSent(@AdminActor() a: AdminActorInfo, @Param('id') id: string) {
+    const actor = await this.actor(a);
+    return ok(await this.marketing.confirmLinkSent(actor, id));
+  }
+
+  /** تب‌های صفحهٔ «کاربران و دعوت» (خواستهٔ مالک ۱-۱۲-۴) — به‌جز تب اول
+   *  (منتظر دعوت = همان /waiting): واردنشده/واردشده/فعال/بدون‌پکیج/ویژه + شمارش‌ها */
+  @Get('invite-tabs')
+  @ApiOperation({ summary: 'تب‌های کاربران و دعوت — فقط دامنهٔ بازیگر (مدیر: همهٔ کارشناسان)' })
+  async inviteTabs(@AdminActor() a: AdminActorInfo) {
+    const actor = await this.actor(a);
+    return ok(await this.marketing.inviteTabs(actor));
+  }
+
   /** کاتالوگ فروشنده — کالاهایش پیش از تماس (آگاهی کامل کارشناس فروش) */
   @Get('catalog/:userId')
   @ApiOperation({ summary: 'کاتالوگ کاربر — ۴۰ کالای آخر با قیمت/موجودی/دسته' })

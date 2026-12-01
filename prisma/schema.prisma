@@ -1960,12 +1960,18 @@ model CrmLead {
   /// Json؟ برای سازگاری سند‌های قدیمی (null = پرسیده نشده) — بدون مهاجرت.
   messengers     Json?
 
+  /// تیک «لینک ورود به پنل را برای کاربر ارسال کردم» (خواستهٔ مالک ۱-۱۲-۴):
+  /// کارشناس فقط بعد از ارسالِ واقعی، تیک مدال ارسال لینک را می‌زند؛
+  /// تب «وارد نشده» از همین مهر + مرحلهٔ LINK_SENT ساخته می‌شود.
+  linkSentAt      DateTime? @map("link_sent_at")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([supporterId, stage])
   @@index([stage])
   @@index([userId])
+  @@index([supporterId, linkSentAt])
 }
 
 /// یاداشت تایم‌لاین سرنخ — هم پشتیبان می‌نویسد هم سیستم (رویدادهای خودکار)
