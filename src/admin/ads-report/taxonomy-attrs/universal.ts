@@ -45,7 +45,7 @@ export const TAXONOMY_UNIVERSAL_ATTRS: TaxonomyAttr[] = [
     // «سایر» برای فیلتر مقدار آزادِ برند-دارها می‌ماند
     key: 'brand',
     label: 'برند',
-    hint: 'برند مشخص دارید؟ نامش را بنویسید تا جستجو پیدا کند',
+    hint: '',
     options: [
       { label: 'بدون برند', match: ['فله', 'بدون برند', 'بدون مارک'] },
       { label: 'سایر', match: [] },
@@ -64,8 +64,8 @@ export const TAXONOMY_UNIVERSAL_ATTRS: TaxonomyAttr[] = [
   },
   {
     key: 'country',
-    label: 'کشور مبدأ',
-    hint: 'تولید داخل یا وارداتی',
+    label: 'تولید شده در',
+    hint: '',
     options: [
       { label: 'ایران', match: ['ایران', 'ایرانی', 'داخلی'] },
       { label: 'چین', match: ['چین', 'چینی'] },
