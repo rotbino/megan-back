@@ -108,6 +108,9 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
           phone: dto.phone,
           userName: await uniqueUserName(this.prisma),
           lastLoginAt: new Date(),
+          // کد رفرال از همان ثبت‌نام — unique ایندکس را با null جدید نمی‌شکنیم
+          // (کاربر خودش هم می‌تواند دیگران را دعوت کند)؛ با چک یکتایی
+          referralCode: await this.uniqueReferralCode(),
           ...(referrer ? { referredById: referrer.id, mobileVerified: true } : {}),
         },
       });
@@ -763,6 +766,18 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       { sub: userId, phone, role },
       { expiresIn: jwtExpiresInSeconds() },
     );
+  }
+
+
+  /** کد رفرال یکتا ۵رقمی — عین الگوی marketing؛ تلاش چندباره تا یکتا */
+  private async uniqueReferralCode(): Promise<string> {
+    for (let i = 0; i < 25; i++) {
+      const code = String(10_000 + Math.floor(Math.random() * 89_999));
+      const dup = await this.prisma.user.findFirst({ where: { referralCode: code }, select: { id: true } });
+      if (!dup) return code;
+    }
+    // احتمال تداخل ۲۵باره عملاً صفر است؛ به‌عنوان آخری، برچسب زمانی یکتا
+    return `${Date.now()}`.slice(-8);
   }
 
   private async issueRefreshToken(userId: string): Promise<string> {
