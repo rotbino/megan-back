@@ -31,3 +31,6 @@ package-lock.json
 
 # توکن گیت — هرگز وارد ریپو نمی‌شود (ذخیره در سندباکس بیرونی)
 .git-credentials
+.env
+.env.local
+public/sitemaps/
