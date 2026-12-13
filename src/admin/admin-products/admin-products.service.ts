@@ -350,7 +350,7 @@ export class AdminProductsService {
   /** join نام‌ها + گالری — گروهی، نه به‌ازای هر ردیف */
   private async toRows(rows: Array<{
     id: number; productName: string; status: string; categoryId: number; subCategoryId: number;
-    provinceId: number; cityId: number; userId: string; stock: number; minSaleAmount: number;
+    provinceId: number | null; cityId: number | null; userId: string; stock: number; minSaleAmount: number;
     minSalePrice: number; unit: string; isLadder: boolean; ladderExpiresAt: Date | null;
     viewCount: number; rejectionReasons: unknown; createdAt: Date; updatedAt: Date;
   }>): Promise<AdminProductRow[]> {
@@ -364,8 +364,8 @@ export class AdminProductsService {
       }),
       this.categories.getNameMap(),
       this.locations.getNames(
-        [...new Set(rows.map((r) => r.provinceId))],
-        [...new Set(rows.map((r) => r.cityId))],
+        [...new Set(rows.map((r) => r.provinceId))].filter((id): id is number => id != null),
+        [...new Set(rows.map((r) => r.cityId))].filter((id): id is number => id != null),
       ),
     ]);
 
@@ -381,8 +381,8 @@ export class AdminProductsService {
         status: p.status as ProductStatusKey,
         category_name: catMap.get(p.categoryId)?.category_name ?? UNKNOWN,
         sub_category_name: catMap.get(p.subCategoryId)?.category_name ?? UNKNOWN,
-        province_name: locNames.provinces.get(p.provinceId) ?? UNKNOWN,
-        city_name: locNames.cities.get(p.cityId) ?? UNKNOWN,
+        province_name: locNames.provinces.get(p.provinceId ?? -1) ?? UNKNOWN,
+        city_name: locNames.cities.get(p.cityId ?? -1) ?? UNKNOWN,
         seller: {
           id: p.userId,
           user_name: seller?.userName ?? UNKNOWN,

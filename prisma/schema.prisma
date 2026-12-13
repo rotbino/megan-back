@@ -523,8 +523,11 @@ model Product {
   /// واحد فروش دسته (کیلوگرم) — denorm
   unit          String
 
-  provinceId    Int     @map("province_id")
-  cityId        Int     @map("city_id")
+  /// مکان آگهی — nullable: آگهی‌های قدیمی/بی‌مکان NULL دارند (importer پاسکال
+  /// province_id خام می‌نویسد)؛ select/groupBy روی ستون NOT-NULL با مقدار NULL
+  /// کل اندپوینت را کرش می‌داد («آیتمی وجود ندارد» در /product-filter)
+  provinceId    Int?    @map("province_id")
+  cityId        Int?    @map("city_id")
 
   /// موجودی آماده فروش
   stock         Int

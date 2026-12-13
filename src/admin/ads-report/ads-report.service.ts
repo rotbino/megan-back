@@ -644,7 +644,7 @@ export class AdsReportService {
         where: { AND: noLocation },
         select: {
           id: true, productName: true, features: true, provinceId: true, cityId: true, unit: true,
-          minSalePrice: true, minSaleAmount: true, stock: true, isLadder: true, updatedAt: true,
+          minSalePrice: true, minSaleAmount: true, stock: true, isLadder: true, isElevated: true, updatedAt: true,
           // (دور ۵/۷؛ ۲۹-۱۱) شرایط معامله — فیلتر/فاست در حافظه مثل بقیه
           sellerType: true, paymentTypes: true, hasAnalysis: true, shipping: true,
           shippingPayer: true, commissionSale: true,
@@ -694,6 +694,8 @@ export class AdsReportService {
           if (dto.provinceId && c.provinceId !== dto.provinceId) return false;
           if (dto.cityId && c.cityId !== dto.cityId) return false;
         }
+        // آگهی‌های بی‌مکان (استان/شهر NULL — آگهی‌های قدیمی/بی‌مکان) فقط با
+        // فیلتر مکان فعال کنار گذاشته می‌شوند؛ بی‌فیلتر مکان همه می‌آیند
         if (!skip.price && (rangeFilters.priceMin != null || rangeFilters.priceMax != null)) {
           if (c.minSalePrice <= 0) return false;
           if (rangeFilters.priceMin != null && c.minSalePrice < rangeFilters.priceMin) return false;
@@ -704,7 +706,7 @@ export class AdsReportService {
           if (rangeFilters.moqMax != null && c.minSaleAmount > rangeFilters.moqMax) return false;
         }
         for (const attr of attrs) {
-          if (attr.key === skip.attr) continue;
+          if (attr.key === skip.attr || skip.attr === '*') continue;
           if (!hitsWanted(c, attr, attrSelection[attr.key])) return false;
         }
         // (۲۸-۱۱ دور ۵؛ ۲۹-۱۱) شرایط معامله — با پرش اختیاری خودشان (فاست)؛
@@ -736,9 +738,43 @@ export class AdsReportService {
       };
 
       const list = enriched.filter((c) => matchC(c));
-      total = list.length;
-      list.sort(this.inMemorySorter(sortKey, viewerLoc));
-      const pageIds = list.slice((page - 1) * perPage, page * perPage).map((c) => c.id);
+
+      /** (۱۳-۱۲ — خواستهٔ مالک) fallback نیمه‌مطابق: با فیلتر attrs/شرایط
+       *  خیلی تنگ، match کامل خالی می‌شود در حالی که آگهی در دسته هست. به‌جای
+       *  «آیتمی وجود ندارد»، همان دسته بدون فیلتر اتریبیوت برگردد — مرتب:
+       *  نردبان ← ویژه ← بیشترین برخورد ویژگی (attrHits) ← تازگی؛
+       *  آگهی‌های مطابقِ کامل همیشه بالاتر از نیمه‌مطابق‌ها می‌مانند. */
+      const hasAttrFilters =
+        Object.keys(attrSelection).length > 0 ||
+        trade.sellerTypes.length > 0 ||
+        trade.chequeOnly ||
+        trade.commissionOnly ||
+        trade.analysisOnly ||
+        trade.shippingOnly ||
+        priceMin != null ||
+        priceMax != null ||
+        moqMin != null ||
+        moqMax != null;
+      const listPartial = hasAttrFilters && list.length === 0
+        ? enriched.filter((c) => matchC(c, { attr: '*', price: true, moq: true, sellerType: true, cheque: true, commission: true, analysis: true, shipping: true }))
+        : [];
+      const effectiveList = list.length > 0
+        ? list
+        : hasAttrFilters && listPartial.length > 0
+          ? listPartial
+          : enriched.filter((c) => matchC(c, { attr: '*', price: true, moq: true, sellerType: true, cheque: true, commission: true, analysis: true, shipping: true }));
+
+      total = effectiveList.length;
+      // مطابق‌های کامل همیشه اول؛ بعد نیمه‌مطابق‌ها (با امتیاز attrHits نزولی)
+      const partialRank = new Map(effectiveList.map((c) => [c.id, list.some((m) => m.id === c.id) ? 0 : 1]));
+      effectiveList.sort((a, b) => {
+        const ra = partialRank.get(a.id) ?? 1;
+        const rb = partialRank.get(b.id) ?? 1;
+        if (ra !== rb) return ra - rb;
+        const byRelevance = this.inMemorySorter(sortKey, viewerLoc);
+        return byRelevance(a, b);
+      });
+      const pageIds = effectiveList.slice((page - 1) * perPage, page * perPage).map((c) => c.id);
       rows = pageIds.length
         ? await this.prisma.product.findMany({ where: { id: { in: pageIds } } })
         : [];
@@ -749,11 +785,12 @@ export class AdsReportService {
 
       // ── فاست‌ها (به‌جز همین فیلتر) — الگوی شمارش زندهٔ دیوار/تامینان ──
       const noLoc = enriched.filter((c) => matchC(c, { loc: true }));
-      const provinceCount = new Map<number, number>();
-      const cityCount = new Map<number, number>();
+      // بی‌مکان‌ها (null) زیر کلید null شمرده می‌شوند — locRows فیلترش می‌کند
+      const provinceCount = new Map<number | null, number>();
+      const cityCount = new Map<number | null, number>();
       for (const c of noLoc) {
-        provinceCount.set(c.provinceId, (provinceCount.get(c.provinceId) ?? 0) + 1);
-        cityCount.set(c.cityId, (cityCount.get(c.cityId) ?? 0) + 1);
+        provinceCount.set(c.provinceId, (provinceCount.get(c.provinceId ?? -1) ?? 0) + 1);
+        cityCount.set(c.cityId, (cityCount.get(c.cityId ?? -1) ?? 0) + 1);
       }
 
       // شمارش هر اتریبیوت با بقیهٔ فیلترها (به‌جز خودش)
@@ -847,8 +884,10 @@ export class AdsReportService {
         const whereB: Prisma.ProductWhereInput = {
           AND: [...base, ...rangeConds, ...tConds, { cityId: { not: cityOf } }],
         };
+        // در هر پاره: نردبان ← ویژه ← تازگی (خواستهٔ مالک ۱۳-۱۲)
         const orderBy: Prisma.ProductOrderByWithRelationInput[] = [
           { isLadder: 'desc' },
+          { isElevated: 'desc' },
           { updatedAt: 'desc' },
         ];
         const [countA, countB] = await Promise.all([
@@ -879,8 +918,8 @@ export class AdsReportService {
                 ? [{ minSaleAmount: 'asc' }, { updatedAt: 'desc' }]
                 : sortKey === 'stock-desc'
                   ? [{ stock: 'desc' }, { updatedAt: 'desc' }]
-                  // related بدون بیننده (مهمان) = همان جدیدترین (نردبان + تازگی)
-                  : [{ isLadder: 'desc' }, { updatedAt: 'desc' }];
+                  // related بدون بیننده (مهمان) = جدیدترین با نردبان ← ویژه ← تازگی
+                  : [{ isLadder: 'desc' }, { isElevated: 'desc' }, { updatedAt: 'desc' }];
         [total, rows] = await Promise.all([
           this.prisma.product.count({ where }),
           this.prisma.product.findMany({
@@ -980,9 +1019,10 @@ export class AdsReportService {
             },
           }),
         ]);
-      const provinceCount = new Map<number, number>();
+      // groupBy ممکن است گروه null بیاورد (آگهی بی‌مکان) — locRows فیلترش می‌کند
+      const provinceCount = new Map<number | null, number>();
       for (const g of byProvince) provinceCount.set(g.provinceId, g._count._all);
-      const cityCount = new Map<number, number>();
+      const cityCount = new Map<number | null, number>();
       for (const g of byCity) cityCount.set(g.cityId, g._count._all);
       // (۲۹-۱۱) برچسب‌های قدیمی زیر برچسب فعلی شمرده می‌شوند (کشاورز ← تولیدکننده)
       const sellerTypeCounts: Record<string, number> = {};
@@ -1045,22 +1085,27 @@ export class AdsReportService {
   /** سورت درون‌حافظه‌ای مسیر اتریبیوتی — آگهی‌های «تماس بگیرید» (۰) انتهای سورت قیمت؛
    *  related = امتیاز تطابق: شهر بیننده ۱۰۰ / هم‌استان ۴۰ / هر ویژگیِ برخوردهٔ نام ۱؛
    *  تای‌بریک: نردبان بعد تازگی (خواستهٔ مالک ۲۸-۱۱ دور ۳) */
+  /** سورت درون‌حافظه‌ای مسیر اتریبیوتی — آگهی‌های «تماس بگیرید» (۰) انتهای سورت قیمت؛
+   *  related = امتیاز تطابق: شهر بیننده ۱۰۰ / هم‌استان ۴۰ / هر ویژگیِ برخوردهٔ نام ۱؛
+   *  تای‌بریک: نردبان ← ویژه ← تازگی (خواستهٔ مالک ۲۸-۱۱ دور ۳ + ۱۳-۱۲:
+   *  نردبان‌ها و ویژه‌ها همیشه اول، مشروط به سازگاری با فیلترهای جاری) */
   private inMemorySorter(
     sortKey: string,
     viewerLoc?: { provinceId?: number; cityId?: number } | null,
   ) {
     if (sortKey === 'related') {
       const v = viewerLoc ?? null;
-      const score = (c: { provinceId: number; cityId: number; attrHits: number }) =>
+      const score = (c: { provinceId?: number | null; cityId?: number | null; attrHits: number }) =>
         (v?.cityId != null && c.cityId === v.cityId ? 100 : 0) +
         (v?.provinceId != null && c.provinceId === v.provinceId ? 40 : 0) +
         c.attrHits;
       return (
-        a: { provinceId: number; cityId: number; attrHits: number; isLadder: boolean; updatedAt: Date },
-        b: { provinceId: number; cityId: number; attrHits: number; isLadder: boolean; updatedAt: Date },
+        a: { provinceId?: number | null; cityId?: number | null; attrHits: number; isLadder: boolean; isElevated: boolean; updatedAt: Date },
+        b: { provinceId?: number | null; cityId?: number | null; attrHits: number; isLadder: boolean; isElevated: boolean; updatedAt: Date },
       ) =>
         score(b) - score(a) ||
         Number(b.isLadder) - Number(a.isLadder) ||
+        Number(b.isElevated) - Number(a.isElevated) ||
         b.updatedAt.getTime() - a.updatedAt.getTime();
     }
     switch (sortKey) {
@@ -1078,8 +1123,10 @@ export class AdsReportService {
       case 'stock-desc':
         return (a: { stock: number }, b: { stock: number }) => b.stock - a.stock;
       default:
-        return (a: { isLadder: boolean; updatedAt: Date }, b: { isLadder: boolean; updatedAt: Date }) =>
-          Number(b.isLadder) - Number(a.isLadder) || b.updatedAt.getTime() - a.updatedAt.getTime();
+        return (a: { isLadder: boolean; isElevated: boolean; updatedAt: Date }, b: { isLadder: boolean; isElevated: boolean; updatedAt: Date }) =>
+          Number(b.isLadder) - Number(a.isLadder) ||
+          Number(b.isElevated) - Number(a.isElevated) ||
+          b.updatedAt.getTime() - a.updatedAt.getTime();
     }
   }
 
@@ -1110,11 +1157,11 @@ export class AdsReportService {
 
   /** تبدیل شمارش خام استان/شهر به ردیف‌های نام‌دار فاست */
   private async locRows(
-    provinceCount: Map<number, number>,
-    cityCount: Map<number, number>,
+    provinceCount: Map<number | null, number>,
+    cityCount: Map<number | null, number>,
   ): Promise<{ provinces: { id: number; name: string; count: number }[]; cities: { id: number; name: string; count: number }[] }> {
-    const provinceIds = [...provinceCount.keys()];
-    const cityIds = [...cityCount.keys()];
+    const provinceIds = [...provinceCount.keys()].filter((id): id is number => id != null);
+    const cityIds = [...cityCount.keys()].filter((id): id is number => id != null);
     if (!provinceIds.length && !cityIds.length) return { provinces: [], cities: [] };
     const names = await this.locations.getNames(provinceIds, cityIds);
     const UNKNOWN = '—';
@@ -1206,7 +1253,7 @@ export class AdsReportService {
   private async toPublicRows(
     rows: Array<{
       id: number; productName: string; status: string; categoryId: number; subCategoryId: number;
-      provinceId: number; cityId: number; userId: string; stock: number; minSaleAmount: number;
+      provinceId: number | null; cityId: number | null; userId: string; stock: number; minSaleAmount: number;
       minSalePrice: number; unit: string; isLadder: boolean; viewCount: number;
       createdAt: Date; updatedAt: Date;
       sellerType?: string | null; paymentTypes?: string[]; hasAnalysis?: boolean; shipping?: boolean;
@@ -1252,7 +1299,7 @@ export class AdsReportService {
   private async toRows(
     rows: Array<{
       id: number; productName: string; status: string; categoryId: number; subCategoryId: number;
-      provinceId: number; cityId: number; userId: string; stock: number; minSaleAmount: number;
+      provinceId: number | null; cityId: number | null; userId: string; stock: number; minSaleAmount: number;
       minSalePrice: number; unit: string; isLadder: boolean; viewCount: number;
       createdAt: Date; updatedAt: Date; features?: unknown;
       sellerType?: string | null; paymentTypes?: string[]; hasAnalysis?: boolean; shipping?: boolean;
@@ -1271,8 +1318,8 @@ export class AdsReportService {
       }),
       this.categories.getNameMap(),
       this.locations.getNames(
-        [...new Set(rows.map((r) => r.provinceId))],
-        [...new Set(rows.map((r) => r.cityId))],
+        [...new Set(rows.map((r) => r.provinceId))].filter((id): id is number => id != null),
+        [...new Set(rows.map((r) => r.cityId))].filter((id): id is number => id != null),
       ),
     ]);
 
@@ -1298,8 +1345,8 @@ export class AdsReportService {
         v2_path: v2Path,
         v2_key: v2Key,
         buskol_path: `${catName} ← ${subName}`,
-        province_name: locNames.provinces.get(p.provinceId) ?? UNKNOWN,
-        city_name: locNames.cities.get(p.cityId) ?? UNKNOWN,
+        province_name: locNames.provinces.get(p.provinceId ?? -1) ?? UNKNOWN,
+        city_name: locNames.cities.get(p.cityId ?? -1) ?? UNKNOWN,
         seller: {
           id: p.userId,
           user_name: seller?.userName ?? UNKNOWN,

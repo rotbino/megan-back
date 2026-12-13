@@ -136,9 +136,9 @@ export interface ProductDto {
   v2Key: string | null;
   v2Path: string[];
   v2LeafName: string | null;
-  provinceId: number;
+  provinceId: number | null;
   provinceName: string;
-  cityId: number;
+  cityId: number | null;
   cityName: string;
   myuserId: string;
   seller: {
@@ -1825,12 +1825,12 @@ export class ProductsService {
    * join نام‌ها برای نمایش — سه کوئری دسته‌ای (کاربران/لوکیشن‌ها + درخت کش‌شده دسته‌ها).
    * چون خروجی لیست/جزئیات کش می‌شود، این join فقط روی cache-miss اجرا می‌شود.
    */
-  private async hydrateNames(rows: Array<{ userId: string; categoryId: number; subCategoryId: number; provinceId: number; cityId: number }>): Promise<NameMaps> {
+  private async hydrateNames(rows: Array<{ userId: string; categoryId: number; subCategoryId: number; provinceId: number | null; cityId: number | null }>): Promise<NameMaps> {
     if (rows.length === 0) return EMPTY_MAPS;
 
     const userIds = [...new Set(rows.map((r) => r.userId))];
-    const provinceIds = [...new Set(rows.map((r) => r.provinceId))];
-    const cityIds = [...new Set(rows.map((r) => r.cityId))];
+    const provinceIds = [...new Set(rows.map((r) => r.provinceId))].filter((id): id is number => id != null);
+    const cityIds = [...new Set(rows.map((r) => r.cityId))].filter((id): id is number => id != null);
     const catIds = [...new Set(rows.flatMap((r) => [r.categoryId, r.subCategoryId]))];
 
     const [userRows, catMap, locNames] = await Promise.all([
@@ -1867,8 +1867,8 @@ export class ProductsService {
       unit: string;
       categoryId: number;
       subCategoryId: number;
-      provinceId: number;
-      cityId: number;
+      provinceId: number | null;
+      cityId: number | null;
       userId: string;
       isLadder: boolean;
       isElevated: boolean;
@@ -1929,9 +1929,9 @@ export class ProductsService {
       v2Path: v2Path.length ? v2Path : v2Key ? [v2Key] : [],
       v2LeafName: v2Path.at(-1) ?? null,
       provinceId: p.provinceId,
-      provinceName: names.provs.get(p.provinceId) ?? UNKNOWN,
+      provinceName: names.provs.get(p.provinceId ?? -1) ?? UNKNOWN,
       cityId: p.cityId,
-      cityName: names.cities.get(p.cityId) ?? UNKNOWN,
+      cityName: names.cities.get(p.cityId ?? -1) ?? UNKNOWN,
       myuserId: p.userId,
       seller: {
         id: p.userId,

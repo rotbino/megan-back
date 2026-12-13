@@ -495,7 +495,7 @@ export class FollowService {
         userName: buyer?.userName ?? null,
         firstName: buyer?.firstName ?? '—',
         lastName: buyer?.lastName ?? '—',
-        city: (r.cityId != null ? locNames.cities.get(r.cityId) : undefined) ?? '—',
+        city: (r.cityId != null ? locNames.cities.get(r.cityId ?? -1) : undefined) ?? '—',
         isVerified: buyer?.isVerified ?? false,
         createdAt: fmtDate(r.createdAt),
       };
@@ -511,8 +511,8 @@ export class FollowService {
       description: string;
       categoryId: number;
       subCategoryId: number;
-      provinceId: number;
-      cityId: number;
+      provinceId: number | null;
+      cityId: number | null;
       unit: string;
       stock: number;
       minSaleAmount: number;
@@ -530,8 +530,8 @@ export class FollowService {
     if (rows.length === 0) return [];
     const userIds = [...new Set(rows.map((r) => r.userId))];
     const catIds = [...new Set(rows.flatMap((r) => [r.categoryId, r.subCategoryId]))];
-    const provinceIds = [...new Set(rows.map((r) => r.provinceId))];
-    const cityIds = [...new Set(rows.map((r) => r.cityId))];
+    const provinceIds = [...new Set(rows.map((r) => r.provinceId))].filter((id): id is number => id != null);
+    const cityIds = [...new Set(rows.map((r) => r.cityId))].filter((id): id is number => id != null);
 
     const [userRows, catMap, locNames, gallery] = await Promise.all([
       this.prisma.user.findMany({
@@ -563,9 +563,9 @@ export class FollowService {
         subCategoryId: p.subCategoryId,
         subCategoryName: catMap.get(p.subCategoryId)?.category_name ?? UNKNOWN,
         provinceId: p.provinceId,
-        provinceName: locNames.provinces.get(p.provinceId) ?? UNKNOWN,
+        provinceName: locNames.provinces.get(p.provinceId ?? -1) ?? UNKNOWN,
         cityId: p.cityId,
-        cityName: locNames.cities.get(p.cityId) ?? UNKNOWN,
+        cityName: locNames.cities.get(p.cityId ?? -1) ?? UNKNOWN,
         myuserId: p.userId,
         seller: {
           id: p.userId,

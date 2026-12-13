@@ -559,8 +559,8 @@ export class BuyRequestsService {
       subCategoryId: number;
       stock: number;
       minSaleAmount: number;
-      provinceId: number;
-      cityId: number;
+      provinceId: number | null;
+      cityId: number | null;
       unit: string;
     },
     req: {

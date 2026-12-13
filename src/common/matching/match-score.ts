@@ -79,8 +79,9 @@ export const PROVINCE_SCORE = 10;
 export function locationScore(
   nearProvinceId: number | undefined,
   nearCityId: number | undefined,
-  productProvinceId: number,
-  productCityId: number,
+  /** آگهی بی‌مکان (null) هرگز نزدیک نیست */
+  productProvinceId: number | null,
+  productCityId: number | null,
 ): number {
   if (nearCityId != null && nearCityId === productCityId) return CITY_SCORE;
   if (nearProvinceId != null && nearProvinceId === productProvinceId) return PROVINCE_SCORE;

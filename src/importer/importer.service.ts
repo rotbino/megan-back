@@ -1921,8 +1921,9 @@ export class ImporterService {
         categoryId,
         subCategoryId: m.sub_category_id,
         unit: m.unit || 'کیلوگرم',
-        provinceId: m.province_id,
-        cityId: m.city_id,
+        // آگهی بی‌مکان پاسکال → NULL مجاز (اسکیمای Int?)
+        provinceId: m.province_id ?? null,
+        cityId: m.city_id ?? null,
         stock: m.stock ?? 0,
         minSaleAmount: m.min_sale_amount ?? 0,
         minSalePrice: m.min_sale_price ?? 0,
@@ -1942,8 +1943,9 @@ export class ImporterService {
         categoryId,
         subCategoryId: m.sub_category_id,
         unit: m.unit || 'کیلوگرم',
-        provinceId: m.province_id,
-        cityId: m.city_id,
+        // آگهی بی‌مکان پاسکال → NULL مجاز (اسکیمای Int?)
+        provinceId: m.province_id ?? null,
+        cityId: m.city_id ?? null,
         stock: m.stock ?? 0,
         minSaleAmount: m.min_sale_amount ?? 0,
         minSalePrice: m.min_sale_price ?? 0,

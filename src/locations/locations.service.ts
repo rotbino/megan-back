@@ -140,14 +140,14 @@ export class LocationsService {
           .slice(0, Math.max(take * 2, take)); // کمی اضافه برای حذف شهرهای بی‌نام پایین‌تر
         if (top.length === 0) return [];
         const cityRows = await this.prisma.location.findMany({
-          where: { type: 'city', buskolId: { in: top.map((g) => g.cityId) } },
+          where: { type: 'city', buskolId: { in: top.map((g) => g.cityId).filter((id): id is number => id != null) } },
           select: { buskolId: true, name: true, parentId: true, isActive: true },
         });
         const byId = new Map(cityRows.map((c) => [c.buskolId, c]));
         // فقط شهرهای موجود و فعال — آگهی‌های شهر پاک‌شده/غیرفعال بی‌نام می‌مانند
         return top
           .map((g) => {
-            const loc = byId.get(g.cityId);
+            const loc = g.cityId != null ? byId.get(g.cityId) : undefined;
             if (!loc || !loc.isActive) return null;
             return {
               id: loc.buskolId,
@@ -195,6 +195,7 @@ export class LocationsService {
    * یک کوئری برای همه استان‌ها و شهرهای درخواستی (denorm حذف شده).
    */
   async getNames(provinceIds: number[], cityIds: number[]) {
+    // آگهی‌های بی‌مکان NULL دارند — پیش از کوئری فیلتر می‌شوند (بی‌مکان = بی‌نام)
     const provs = new Map<number, string>();
     const cities = new Map<number, string>();
     const hasP = provinceIds.length > 0;
