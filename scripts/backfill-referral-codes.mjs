@@ -14,10 +14,13 @@
  * اجرا: node scripts/backfill-referral-codes.mjs
  */
 import { PrismaClient } from '@prisma/client';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 
-// override — env سندباکس بر .env اولویت دارد؛ مثل db-push.mjs
-dotenv.config({ override: true });
+// override — env سندباکس بر .env اولویت دارد؛ مثل backfill-buyer-book-status.mjs
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+dotenv.config({ path: join(root, '.env'), override: true });
 
 const prisma = new PrismaClient();
 
@@ -32,23 +35,33 @@ async function nextCode() {
 }
 
 async function main() {
-  const missing = await prisma.user.findMany({
-    where: { referralCode: null },
-    select: { id: true, phone: true, createdAt: true },
-    take: 100_000,
-  });
+  // ⚠️ فیلتر Prisma «null» سندهای «بدون فیلد» را نمی‌گیرد و ایندکس مونگو
+  // همه را null می‌شمارد → step8b «۰ کاربر» دید و ایندکس شکست. با $exists
+  // خام مونگو هر دو حالت را می‌گیریم (null صریح + فیلد غایب) و می‌شماریم.
+  const missing = await prisma.$runCommandRaw({
+    find: 'User',
+    filter: { $or: [{ referral_code: null }, { referral_code: { $exists: false } }] },
+    projection: { _id: 1 },
+  }).then((r) => r.cursor.firstBatch || []);
   console.log(`کاربران بدون کد: ${missing.length}`);
 
   let n = 0;
   for (const u of missing) {
     const code = await nextCode();
-    await prisma.user.update({ where: { id: u.id }, data: { referralCode: code } });
+    await prisma.$runCommandRaw({
+      updateOne: 'User',
+      filter: { _id: u._id, $or: [{ referral_code: null }, { referral_code: { $exists: false } }] },
+      update: { $set: { referral_code: code } },
+    });
     if (++n % 500 === 0) console.log(`  … ${n}`);
   }
   console.log(`✓ کد برای ${n} کاربر ساخته شد`);
 
-  // باقی‌ماندهٔ null (نباید هیچ‌کدام باشد)
-  const still = await prisma.user.count({ where: { referralCode: null } });
+  // باقی‌ماندهٔ null/غایب (نباید هیچ‌کدام باشد) — با همان فیلتر خام
+  const still = await prisma.$runCommandRaw({
+    count: 'User',
+    query: { $or: [{ referral_code: null }, { referral_code: { $exists: false } }] },
+  }).then((r) => r.n ?? r);
   console.log(`nullهای باقی‌مانده: ${still}`);
   const total = await prisma.user.count();
   console.log(`کل کاربران: ${total}`);
