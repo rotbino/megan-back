@@ -45,7 +45,7 @@ export class CatalogV2Controller {
     @Body() dto: GetCatalogListDto,
     @MaybeCurrentUser() user: AuthUser | null,
   ) {
-    return ok(await this.report.getPublicList(dto, user?.id));
+    return ok(await this.report.getPublicListCached(dto, user?.id));
   }
 
   /** (۲۶-۱۱) سوییچ عمومی سایت به تاکسونومی ایمچ — ریدایرکت یکتای لینک‌های

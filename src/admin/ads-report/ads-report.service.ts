@@ -373,11 +373,13 @@ export class AdsReportService {
 
   // ─── درخت + شمار آگهی‌ها ────────────────────────────────────────────────────
 
-  /** POST /admin/ads-report/getTree — درخت v2 با شمار آگهی هر گره (کش ۶۰ث) */
+  /** POST /admin/ads-report/getTree — درخت v2 با شمار آگهی هر گره
+   *  (۱۴-۱۲ — کندی لود اول صفحهٔ فیلتر: ۶۰ث → ۵دقیقه؛ ابطال همان‌گونه
+   *  با تگ products روی هر mutation آگهی فوری است) */
   async getTree() {
     return this.cache.wrap(
       'ads-report:tree:v2',
-      { ttlMs: 60_000 },
+      { ttlMs: 5 * 60_000, tags: ['products'] },
       async (): Promise<{
         totalProducts: number;
         mapped: number;
@@ -1085,6 +1087,37 @@ export class AdsReportService {
       facets,
       items: await this.toPublicRows(rows, attrs.length > 0),
     };
+  }
+
+  /** (۱۴-۱۲ — کندی صفحهٔ فیلتر) کش کوتاه نتیجهٔ getList برای مهمان‌ها:
+   *  نتیجهٔ ~۱۵ کوئری فاست روی ۶۲k ردیف را ۶۰ث نگه می‌دارد؛ ابطال تگ products
+   *  با هر نوشتن روی آگهی‌ها (ثبت/تأیید/ویرایش) کش را فوراً می‌ریزد تا شمارش‌ها
+   *  کهنه نماند. کاربرِ واردشده کش نمی‌شود — سورت «مرتبط‌ترین» شخصی است. */
+  async getPublicListCached(dto: GetCatalogListDto, viewerId?: string) {
+    if (viewerId) return this.getPublicList(dto, viewerId);
+    const key = `catalog:v2:list:${JSON.stringify({
+      n: dto.nodeKey ?? '',
+      p: dto.page ?? 1,
+      pp: dto.perPage ?? 24,
+      pv: dto.provinceId ?? 0,
+      ci: dto.cityId ?? 0,
+      s: (dto.search ?? '').trim(),
+      a: dto.attrs ?? {},
+      pmin: dto.priceMin ?? 0,
+      pmax: dto.priceMax ?? 0,
+      mmin: dto.moqMin ?? 0,
+      mmax: dto.moqMax ?? 0,
+      st: dto.sellerTypes ?? [],
+      ch: dto.chequeOnly ?? false,
+      co: dto.commissionOnly ?? false,
+      an: dto.analysisOnly ?? false,
+      sh: dto.shippingOnly ?? false,
+      sp: dto.shippingPayer ?? '',
+      so: dto.sort ?? 'related',
+    })}`;
+    return this.cache.wrap(key, { ttlMs: TTL.MINUTE, tags: ['products'] }, () =>
+      this.getPublicList(dto),
+    );
   }
 
   /** سورت درون‌حافظه‌ای مسیر اتریبیوتی — آگهی‌های «تماس بگیرید» (۰) انتهای سورت قیمت؛
