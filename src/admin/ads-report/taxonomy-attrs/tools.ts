@@ -9,8 +9,40 @@
  */
 
 import type { TaxonomyAttr } from '../taxonomy-v2';
+import { TAXONOMY_UNIVERSAL_ATTRS } from './universal';
 
 export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
+
+  "tools": [
+    ...TAXONOMY_UNIVERSAL_ATTRS,
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "کارگاهی / تعمیر", "match": ["کارگاه", "تعمیر"] },
+        { "label": "صنعتی / خط", "match": ["صنعتی", "خط"] },
+        { "label": "ساختمانی", "match": ["ساختمان"] }
+      ]
+    }
+,    {
+      "key": "standard",
+      "label": "ردهٔ ابزار",
+      "options": [
+        { "label": "حرفه‌ای (پرو)", "match": ["حرفهای", "پرو"] },
+        { "label": "نیمه‌حرفه‌ای", "match": ["نیمه"] },
+        { "label": "خانگی", "match": ["خانگی"] }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "کارگاهی", "match": ["کارگاه"] },
+        { "label": "صنعتی", "match": ["صنعتی"] },
+        { "label": "ساختمانی", "match": ["ساختمان"] }
+      ]
+    }
+  ],
   "tools.hand": [
     {
       "key": "usage",
@@ -72,6 +104,16 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
             "کارتن"
           ]
         }
+      ]
+    },
+    {
+      "key": "power",
+      "label": "نوع انرژی",
+      "options": [
+        { "label": "برقی", "match": ["برقی"] },
+        { "label": "شارژی", "match": ["شارژی"] },
+        { "label": "دستی", "match": ["دستی"] },
+        { "label": "بادی", "match": ["بادی", "پنوماتیک"] }
       ]
     }
   ],
@@ -1161,6 +1203,15 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "standard",
+      "label": "استاندارد/رده",
+      "options": [
+        { "label": "گرید معمولی", "match": ["معمولی"] },
+        { "label": "گرید صنعتی (فشار بالا)", "match": ["فشار بالا", "صنعتی"] },
+        { "label": "گالوانیزه/آبکاری", "match": ["گالوانیزه", "آبکاری"] }
+      ]
     }
   ],
   "tools.fittings.pipe": [
@@ -1838,6 +1889,14 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "cert",
+      "label": "استاندارد",
+      "options": [
+        { "label": "دارد (IEC/UL)", "match": ["ul", "iec"] },
+        { "label": "نامشخص", "match": [] }
       ]
     }
   ],
@@ -2938,6 +2997,15 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "خط تولید/کارخانه", "match": ["خط تولید", "کارخانه"] },
+        { "label": "تابلو/کنترل", "match": ["تابلو", "کنترل"] },
+        { "label": "هوشمندسازی", "match": ["هوشمند"] }
+      ]
     }
   ],
   "tools.automation.plc": [
@@ -3355,6 +3423,14 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "cert",
+      "label": "استاندارد",
+      "options": [
+        { "label": "CE/EN", "match": ["ce", "en"] },
+        { "label": "نامشخص", "match": [] }
       ]
     }
   ],
@@ -4219,6 +4295,24 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "خانه/مغازه", "match": ["خانه", "مغازه"] },
+        { "label": "سازمان/کارخانه", "match": ["سازمان", "کارخانه"] },
+        { "label": "شهر (بدون-مرز)", "match": ["شهر", "بدون مرز"] }
+      ]
+    },
+    {
+      "key": "channel",
+      "label": "تعداد دوربین",
+      "options": [
+        { "label": "۴-چنل", "match": ["4"] },
+        { "label": "۸-چنل", "match": ["8"] },
+        { "label": "۱۶-چنل+", "match": ["16"] }
       ]
     }
   ],

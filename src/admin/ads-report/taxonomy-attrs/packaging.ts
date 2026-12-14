@@ -9,8 +9,38 @@
  */
 
 import type { TaxonomyAttr } from '../taxonomy-v2';
+import { TAXONOMY_UNIVERSAL_ATTRS } from './universal';
 
 export const PACKAGING_ATTRS: Record<string, TaxonomyAttr[]> = {
+  "packaging": [
+    ...TAXONOMY_UNIVERSAL_ATTRS,
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "غذایی (فود-گرید)", "match": ["فود", "غذایی"] },
+        { "label": "دارویی", "match": ["دارویی"] },
+        { "label": "عمومی", "match": ["عمومی"] }
+      ]
+    }
+,    {
+      "key": "size",
+      "label": "سایز",
+      "options": [
+        { "label": "استاندارد (رایج بازار)", "match": ["استاندارد"] },
+        { "label": "سفارشی (چاپ-دار)", "match": ["سفارشی", "چاپ دار"] }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "حجم سفارش",
+      "options": [
+        { "label": "کمتر از ۱۰۰۰", "match": ["1000"] },
+        { "label": "۱۰۰۰ تا ۱۰هزار", "match": ["5000", "10000"] },
+        { "label": "بالای ۱۰هزار", "match": ["50000"] }
+      ]
+    }
+  ],
   "packaging.materials": [
     {
       "key": "material",
@@ -98,6 +128,15 @@ export const PACKAGING_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "سایز/ابعاد",
+      "options": [
+        { "label": "کوچک (تا ۲۰ سانت)", "match": ["کوچک"] },
+        { "label": "متوسط", "match": ["متوسط"] },
+        { "label": "بزرگ (بالای ۵۰)", "match": ["بزرگ"] }
       ]
     }
   ],

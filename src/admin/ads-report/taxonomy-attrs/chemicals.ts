@@ -9,8 +9,39 @@
  */
 
 import type { TaxonomyAttr } from '../taxonomy-v2';
+import { TAXONOMY_UNIVERSAL_ATTRS } from './universal';
 
 export const CHEMICALS_ATTRS: Record<string, TaxonomyAttr[]> = {
+  "chemicals": [
+    ...TAXONOMY_UNIVERSAL_ATTRS,
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "صنایع غذایی (فود-گرید)", "match": ["فود", "غذایی"] },
+        { "label": "صنعتی (تکنیکال)", "match": ["صنعتی", "تکنیکال"] },
+        { "label": "آزمایشگاهی (AR)", "match": ["آزمایشگاهی", "ar"] }
+      ]
+    }
+,    {
+      "key": "packtype",
+      "label": "بستهٔ عمده",
+      "options": [
+        { "label": "گالن / بیدون", "match": ["گالن", "بیدون"] },
+        { "label": "بشکه (IBC)", "match": ["بشکه", "ibc"] },
+        { "label": "گونی / کیسه", "match": ["گونی", "کیسه"] }
+      ]
+    },
+    {
+      "key": "grade",
+      "label": "خلوص / درجه",
+      "options": [
+        { "label": "تکنیکال", "match": ["تکنیکال"] },
+        { "label": "فود-گرید", "match": ["فود", "غذایی"] },
+        { "label": "AR (آزمایشگاهی)", "match": ["آزمایشگاهی", "ar"] }
+      ]
+    }
+  ],
   "chemicals.paint": [
     {
       "key": "form",
@@ -5402,6 +5433,15 @@ export const CHEMICALS_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "packtype",
+      "label": "بستهٔ عمده",
+      "options": [
+        { "label": "کیلو/گالن", "match": ["کیلو", "گالن"] },
+        { "label": "کارتریج/سیلندر", "match": ["کارتریج", "سیلندر"] },
+        { "label": "بشکه (IBC)", "match": ["بشکه", "ibc"] }
+      ]
     }
   ],
   "chemicals.adhesives.tile": [
@@ -5863,6 +5903,15 @@ export const CHEMICALS_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "packtype",
+      "label": "بستهٔ عمده",
+      "options": [
+        { "label": "تانکر/فله", "match": ["تانکر", "فله"] },
+        { "label": "بیدون/گالن", "match": ["بیدون", "گالن"] },
+        { "label": "سيلندر/کپسول", "match": ["کپسول"] }
       ]
     }
   ],

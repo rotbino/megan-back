@@ -9,8 +9,39 @@
  */
 
 import type { TaxonomyAttr } from '../taxonomy-v2';
+import { TAXONOMY_UNIVERSAL_ATTRS } from './universal';
 
 export const METALS_ATTRS: Record<string, TaxonomyAttr[]> = {
+  "metals": [
+    ...TAXONOMY_UNIVERSAL_ATTRS,
+    {
+      "key": "form",
+      "label": "شکل عرضه",
+      "options": [
+        { "label": "ورق / کویل", "match": ["ورق", "کویل"] },
+        { "label": "شاخه / مفتول", "match": ["شاخه", "مفتول"] },
+        { "label": "شمش / بیلت", "match": ["شمش", "بیلت"] }
+      ]
+    }
+,    {
+      "key": "size",
+      "label": "ردهٔ ابعاد",
+      "options": [
+        { "label": "سبک", "match": ["سبک"] },
+        { "label": "متوسط", "match": ["متوسط"] },
+        { "label": "سنگین / صنعتی", "match": ["سنگین", "صنعتی"] }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "ردهٔ ابعاد",
+      "options": [
+        { "label": "سبک", "match": ["سبک"] },
+        { "label": "متوسط", "match": ["متوسط"] },
+        { "label": "سنگین", "match": ["سنگین"] }
+      ]
+    }
+  ],
   "metals.steel": [
     {
       "key": "brand",
@@ -136,6 +167,24 @@ export const METALS_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "standard",
+      "label": "آلیاژ/استاندارد",
+      "options": [
+        { "label": "ST37 / معمولی", "match": ["st37", "معمولی"] },
+        { "label": "ST52 / مقاوم", "match": ["st52", "مقاوم"] },
+        { "label": "آلیاژی", "match": ["آلیاژی"] }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "ابعاد اسمی",
+      "options": [
+        { "label": "سبک (تا ۲ میل)", "match": ["1", "2"] },
+        { "label": "متوسط (۳ تا ۸ میل)", "match": ["3", "5", "8"] },
+        { "label": "سنگین (بالای ۸)", "match": ["10", "15", "20"] }
       ]
     }
   ],
@@ -1331,6 +1380,15 @@ export const METALS_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "size",
+      "label": "ضخامت/قطر اسمی",
+      "options": [
+        { "label": "نازک (تا ۱ میل)", "match": ["0.5", "1"] },
+        { "label": "متوسط (۱ تا ۳)", "match": ["2", "3"] },
+        { "label": "ضخیم (بالای ۳)", "match": ["5", "8"] }
+      ]
     }
   ],
   "metals.stainless.sheet": [
@@ -1807,6 +1865,15 @@ export const METALS_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "form",
+      "label": "شکل عرضه",
+      "options": [
+        { "label": "ورق/کویل", "match": ["ورق", "کویل"] },
+        { "label": "شاخه/میلگرد", "match": ["شاخه", "میلگرد"] },
+        { "label": "پروفیل", "match": ["پروفیل"] }
       ]
     }
   ],
@@ -2423,6 +2490,15 @@ export const METALS_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "صنایع برق/سیم", "match": ["سیم", "برق"] },
+        { "label": "تاسیسات/لوله", "match": ["لوله"] },
+        { "label": "زرگری/صنایع", "match": ["زرگری"] }
+      ]
     }
   ],
   "metals.copper.copper": [
@@ -2656,6 +2732,23 @@ export const METALS_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "grade",
+      "label": "عیار/درجه",
+      "options": [
+        { "label": "پرعیار", "match": ["پرعیار"] },
+        { "label": "معمولی", "match": ["معمولی"] },
+        { "label": "کنسانتره", "match": ["کنسانتره"] }
+      ]
+    },
+    {
+      "key": "packtype",
+      "label": "بستهٔ عمده",
+      "options": [
+        { "label": "فله/تناژ", "match": ["فله", "تناژ"] },
+        { "label": "جامد (کیسه)", "match": ["جامد", "کیسه"] }
       ]
     }
   ],
@@ -3195,6 +3288,14 @@ export const METALS_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "ذوب/ریختگی", "match": ["ذوب", "ریختگی"] },
+        { "label": "بازیافت/صادر", "match": ["بازیافت", "صادر"] }
       ]
     }
   ],

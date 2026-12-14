@@ -9,8 +9,38 @@
  */
 
 import type { TaxonomyAttr } from '../taxonomy-v2';
+import { TAXONOMY_UNIVERSAL_ATTRS } from './universal';
 
 export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
+  "food": [
+    ...TAXONOMY_UNIVERSAL_ATTRS,
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "هوف / سوپرمارکت", "match": ["سوپرمارکت", "هوف"] },
+        { "label": "رستوران / کاترینگ", "match": ["رستوران", "کاترینگ"] },
+        { "label": "عمومی", "match": ["عمومی"] }
+      ]
+    }
+,    {
+      "key": "shelf",
+      "label": "ماندگی",
+      "options": [
+        { "label": "کوتاه (تازه)", "match": ["تازه"] },
+        { "label": "بلند (ماندگار)", "match": ["ماندگار", "پک"] }
+      ]
+    },
+    {
+      "key": "mfg",
+      "label": "نوع تولید",
+      "options": [
+        { "label": "کارخانه‌ای (برند)", "match": ["کارخانه ای", "برند"] },
+        { "label": "سنتی / بومی", "match": ["سنتی", "بومی"] },
+        { "label": "خانگی", "match": ["خانگی"] }
+      ]
+    }
+  ],
   "food.beverages": [
     {
       "key": "pack",
@@ -73,6 +103,25 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
             "پودر"
           ]
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "هوف/سوپرمارکت", "match": ["سوپرمارکت", "هوف"] },
+        { "label": "رستوران/کافه", "match": ["رستوران", "کافه"] },
+        { "label": "همه‌کاره (عمومی)", "match": ["عمومی"] }
+      ]
+    },
+    {
+      "key": "packtype",
+      "label": "نوع بستهٔ عمده",
+      "options": [
+        { "label": "شیشه", "match": ["شیشه"] },
+        { "label": "پت", "match": ["پت"] },
+        { "label": "قوطی/کنسرو", "match": ["قوطی", "کنسرو"] },
+        { "label": "بگ-ین-باکس", "match": ["بگ", "bag in box"] }
       ]
     }
   ],
@@ -737,6 +786,23 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "رستوران/فست‌فود", "match": ["رستوران", "فست"] },
+        { "label": "همه‌کاره (عمومی)", "match": ["عمومی"] }
+      ]
+    },
+    {
+      "key": "storage",
+      "label": "شرایط حمل",
+      "options": [
+        { "label": "یخچالی", "match": ["یخچالی", "سرد"] },
+        { "label": "فrozen (منجمد)", "match": ["فrozen", "منجمد", "انجماد"] },
+        { "label": "عادی", "match": ["عادی"] }
+      ]
     }
   ],
   "food.protein.meat": [
@@ -1294,6 +1360,23 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "هوف/سوپرمارکت", "match": ["سوپرمارکت", "هوف"] },
+        { "label": "قنادی/رستوران", "match": ["قنادی", "رستوران"] },
+        { "label": "صنایع غذایی", "match": ["صنایع"] }
+      ]
+    },
+    {
+      "key": "storage",
+      "label": "شرایط حمل",
+      "options": [
+        { "label": "یخچالی", "match": ["یخچالی", "سرد"] },
+        { "label": "عادی (پاستوریزه/خشک)", "match": ["عادی", "خشک"] }
+      ]
     }
   ],
   "food.dairy.milk": [
@@ -1850,6 +1933,24 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "هوف/سوپرمارکت", "match": ["سوپرمارکت", "هوف"] },
+        { "label": "پیش‌فروش/مدرسه", "match": ["پیش فروش", "مدرسه"] },
+        { "label": "عمومی", "match": ["عمومی"] }
+      ]
+    },
+    {
+      "key": "packtype",
+      "label": "نوع بستهٔ عمده",
+      "options": [
+        { "label": "کارتن‌هی (ریتیل)", "match": ["کارتن", "بسته"] },
+        { "label": "جعبهٔ خانواده", "match": ["جعبه"] },
+        { "label": "فله/تناژ", "match": ["فله"] }
       ]
     }
   ],
@@ -2485,6 +2586,24 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "نانوایی", "match": ["نانوایی"] },
+        { "label": "رستوران/هتل", "match": ["رستوران", "هتل"] },
+        { "label": "مگی‌فروشی", "match": ["مگی"] },
+        { "label": "عمومی", "match": ["عمومی"] }
+      ]
+    },
+    {
+      "key": "shelf",
+      "label": "ماندگی",
+      "options": [
+        { "label": "تازه (روزانه)", "match": ["تازه", "روانه"] },
+        { "label": "ماندگار (پک‌شده)", "match": ["ماندگار", "پک"] }
+      ]
     }
   ],
   "food.bakery.bread": [
@@ -2705,6 +2824,25 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
             "جامد"
           ]
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد صنعتی",
+      "options": [
+        { "label": "نانوایی/قنادی", "match": ["نانوایی", "قنادی"] },
+        { "label": "رستوران/فست‌فود", "match": ["رستوران", "فست"] },
+        { "label": "صنایع غذایی (خط تولید)", "match": ["صنایع"] },
+        { "label": "توزیع/پخش", "match": ["پخش", "توزیع"] }
+      ]
+    },
+    {
+      "key": "packtype",
+      "label": "نوع بستهٔ عمده",
+      "options": [
+        { "label": "کیسه/گونی (۲۵-۵۰کیلو)", "match": ["گونی", "کیسه"] },
+        { "label": "جعبه", "match": ["جعبه"] },
+        { "label": "فله/تانکر", "match": ["فله", "تانکر"] }
       ]
     }
   ],
@@ -3517,6 +3655,24 @@ export const FOOD_ATTRS: Record<string, TaxonomyAttr[]> = {
             "فرون"
           ]
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "هوف/سوپرمارکت", "match": ["سوپرمارکت", "هوف"] },
+        { "label": "رستوران/کاترینگ", "match": ["رستوران", "کاترینگ"] },
+        { "label": "عمومی", "match": ["عمومی"] }
+      ]
+    },
+    {
+      "key": "packtype",
+      "label": "نوع قوطی",
+      "options": [
+        { "label": "قوطی فلزی", "match": ["قوطی"] },
+        { "label": "شیشه (رب)", "match": ["شیشه"] },
+        { "label": "پاکت استند-آپ", "match": ["استند", "پاکت"] }
       ]
     }
   ],

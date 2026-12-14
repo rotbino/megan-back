@@ -9,8 +9,38 @@
  */
 
 import type { TaxonomyAttr } from '../taxonomy-v2';
+import { TAXONOMY_UNIVERSAL_ATTRS } from './universal';
 
 export const LIVESTOCK_ATTRS: Record<string, TaxonomyAttr[]> = {
+  "livestock": [
+    ...TAXONOMY_UNIVERSAL_ATTRS,
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "دام زنده / کشتار", "match": ["کشتار", "دام زنده"] },
+        { "label": "تولیدی / شیر", "match": ["تولیدی", "شیر"] },
+        { "label": "پرورش (دفتری)", "match": ["پرورش"] }
+      ]
+    }
+,    {
+      "key": "health",
+      "label": "وضعیت سلامت",
+      "options": [
+        { "label": "سالم / واکسینه", "match": ["سالم", "واکسینه"] },
+        { "label": "نیازمند درمان", "match": ["درمان"] }
+      ]
+    },
+    {
+      "key": "age",
+      "label": "ردهٔ سن",
+      "options": [
+        { "label": "سالی/جوان", "match": ["سالی", "جوان"] },
+        { "label": "پرورش (میان‌سال)", "match": ["پرورش"] },
+        { "label": "تولیدی / پیر", "match": ["تولیدی", "پیر"] }
+      ]
+    }
+  ],
   "livestock.live": [
     {
       "key": "gender",

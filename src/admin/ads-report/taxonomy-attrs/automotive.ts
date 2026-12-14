@@ -9,8 +9,39 @@
  */
 
 import type { TaxonomyAttr } from '../taxonomy-v2';
+import { TAXONOMY_UNIVERSAL_ATTRS } from './universal';
 
 export const AUTOMOTIVE_ATTRS: Record<string, TaxonomyAttr[]> = {
+  "automotive": [
+    ...TAXONOMY_UNIVERSAL_ATTRS,
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "باربری / حمل‌ونقل", "match": ["باربری", "حمل"] },
+        { "label": "ساختمانی (سنگین)", "match": ["سنگین"] },
+        { "label": "خدماتی (تاکسی)", "match": ["خدماتی", "تاکسی"] }
+      ]
+    }
+,    {
+      "key": "fuel",
+      "label": "سوخت",
+      "options": [
+        { "label": "دیزل", "match": ["دیزل"] },
+        { "label": "بنزینی", "match": ["بنزینی"] },
+        { "label": "دوگانه (CNG)", "match": ["دوگانه", "cng"] }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "باربری", "match": ["باربری"] },
+        { "label": "مسافری", "match": ["مسافری"] },
+        { "label": "ساختمانی", "match": ["ساختمانی"] }
+      ]
+    }
+  ],
   "automotive.vehicles": [
     {
       "key": "state",
@@ -81,6 +112,23 @@ export const AUTOMOTIVE_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "بالای ۵۰۰ هزار کیلومتر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "بار/حمل‌ونقل", "match": ["بار", "حمل"] },
+        { "label": "کشاورزی", "match": ["کشاورزی"] },
+        { "label": "ساخت‌وساز (سنگین)", "match": ["سنگین", "ساخت"] }
+      ]
+    },
+    {
+      "key": "gearbox",
+      "label": "گیربکس",
+      "options": [
+        { "label": "دستی", "match": ["دستی"] },
+        { "label": "اتوماتیک", "match": ["اتوماتیک", "اتومات"] }
       ]
     }
   ],
@@ -609,6 +657,16 @@ export const AUTOMOTIVE_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "موتور (مکانیکی)", "match": ["موتور"] },
+        { "label": "جلوپنجره/بدنه", "match": ["بدنه"] },
+        { "label": "برقی/سنسور", "match": ["برقی", "سنسور"] },
+        { "label": "قطعات مصرفی (سرویس)", "match": ["مصرفی", "سرویس"] }
+      ]
     }
   ],
   "automotive.parts.spare": [
@@ -1107,6 +1165,15 @@ export const AUTOMOTIVE_ATTRS: Record<string, TaxonomyAttr[]> = {
             "توپر"
           ]
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "بار/سنگین", "match": ["بار", "سنگین"] },
+        { "label": "سواری/اسپرت", "match": ["سواری", "اسپرت"] },
+        { "label": "کشاورزی/بزرگ", "match": ["کشاورزی"] }
       ]
     }
   ],

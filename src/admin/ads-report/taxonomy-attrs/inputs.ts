@@ -9,8 +9,39 @@
  */
 
 import type { TaxonomyAttr } from '../taxonomy-v2';
+import { TAXONOMY_UNIVERSAL_ATTRS } from './universal';
 
 export const INPUTS_ATTRS: Record<string, TaxonomyAttr[]> = {
+  "inputs": [
+    ...TAXONOMY_UNIVERSAL_ATTRS,
+    {
+      "key": "season",
+      "label": "فصل کاربرد",
+      "options": [
+        { "label": "بهار", "match": ["بهار"] },
+        { "label": "تابستان", "match": ["تابستان"] },
+        { "label": "پاییز", "match": ["پاییز"] },
+        { "label": "زمستان", "match": ["زمستان"] }
+      ]
+    }
+,    {
+      "key": "cert",
+      "label": "مجوز / استاندارد",
+      "options": [
+        { "label": "دارد (رسمی)", "match": ["رسمی", "مجوز"] },
+        { "label": "نامشخص", "match": [] }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "مرحلهٔ کاربرد",
+      "options": [
+        { "label": "پیش‌کشت", "match": ["پیش کشت"] },
+        { "label": "در حین رشد", "match": ["حین رشد", "در رشد"] },
+        { "label": "پس از برداشت", "match": ["پس از برداشت"] }
+      ]
+    }
+  ],
   "inputs.fertilizer": [
     {
       "key": "pack",
@@ -125,6 +156,15 @@ export const INPUTS_ATTRS: Record<string, TaxonomyAttr[]> = {
             "مایع"
           ]
         }
+      ]
+    },
+    {
+      "key": "packtype",
+      "label": "بستهٔ عمده",
+      "options": [
+        { "label": "گونی ۲۵-۵۰ کیلو", "match": ["گونی"] },
+        { "label": "جامد/سبک ۱ کیلو", "match": ["جامد", "سبک"] },
+        { "label": "مایع (گالن)", "match": ["گالن", "مایع"] }
       ]
     }
   ],
@@ -595,6 +635,25 @@ export const INPUTS_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         }
       ]
+    },
+    {
+      "key": "target",
+      "label": "هدف مصرف",
+      "options": [
+        { "label": "حشره‌کش", "match": ["حشره کش", "حشرهکش"] },
+        { "label": "کنه‌کش", "match": ["کنه کش", "کنهکش"] },
+        { "label": "قارچ‌کش", "match": ["قارچ کش", "قارچکش"] },
+        { "label": "علف‌کش", "match": ["علف کش", "علفکش"] }
+      ]
+    },
+    {
+      "key": "packtype",
+      "label": "بستهٔ عمده",
+      "options": [
+        { "label": "لیتر ۱ تا ۲۰", "match": ["لیتر", "20 لیتر"] },
+        { "label": "گالن/بیدون", "match": ["گالن", "بیدون"] },
+        { "label": "جامد (کیلو)", "match": ["کیلو", "جامد"] }
+      ]
     }
   ],
   "inputs.pesticide.insecticide": [
@@ -978,6 +1037,14 @@ export const INPUTS_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "نوع کشت",
+      "options": [
+        { "label": "گلخانه‌ای", "match": ["گلخانه"] },
+        { "label": "کرت باز", "match": ["کرت باز", "دشتی"] }
+      ]
     }
   ],
   "inputs.seed.seed": [
@@ -1288,6 +1355,15 @@ export const INPUTS_ATTRS: Record<string, TaxonomyAttr[]> = {
             "فله"
           ]
         }
+      ]
+    },
+    {
+      "key": "packtype",
+      "label": "بستهٔ عمده",
+      "options": [
+        { "label": "کیلویی/گونی", "match": ["گونی", "کیلویی"] },
+        { "label": "تن/فله", "match": ["تن", "فله"] },
+        { "label": "یونقه/دانه", "match": ["یونقه"] }
       ]
     }
   ],
@@ -1686,6 +1762,14 @@ export const INPUTS_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         }
       ]
+    },
+    {
+      "key": "packtype",
+      "label": "بستهٔ عمده",
+      "options": [
+        { "label": "رول/بستهٔ صنعتی", "match": ["رول", "صنعتی"] },
+        { "label": "کیلویی", "match": ["کیلویی"] }
+      ]
     }
   ],
   "inputs.supplies.agri-plastic": [
@@ -2074,6 +2158,14 @@ export const INPUTS_ATTRS: Record<string, TaxonomyAttr[]> = {
             "12 عددی"
           ]
         }
+      ]
+    },
+    {
+      "key": "packtype",
+      "label": "بستهٔ عمده",
+      "options": [
+        { "label": "کیلو ۱ تا ۵", "match": ["کیلو"] },
+        { "label": "گونی ۱۵-۲۵ کیلو", "match": ["گونی", "15", "20"] }
       ]
     }
   ],

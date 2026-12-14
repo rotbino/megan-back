@@ -9,8 +9,39 @@
  */
 
 import type { TaxonomyAttr } from '../taxonomy-v2';
+import { TAXONOMY_UNIVERSAL_ATTRS } from './universal';
 
 export const APPAREL_ATTRS: Record<string, TaxonomyAttr[]> = {
+  "apparel": [
+    ...TAXONOMY_UNIVERSAL_ATTRS,
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "عمده / بستهٔ داکی", "match": ["عمده", "داکی"] },
+        { "label": "مغازه / برند", "match": ["مغازه", "برند"] },
+        { "label": "صادراتی", "match": ["صادرات"] }
+      ]
+    }
+,    {
+      "key": "size",
+      "label": "سایز بندی",
+      "options": [
+        { "label": "سایز ایرانی (رایج)", "match": ["ایرانی"] },
+        { "label": "سایز اروپایی", "match": ["اروپایی"] },
+        { "label": "فری‌سایز", "match": ["فری سایز"] }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "عمده", "match": ["عمده"] },
+        { "label": "مغازه", "match": ["مغازه"] },
+        { "label": "صادرات", "match": ["صادرات"] }
+      ]
+    }
+  ],
   "apparel.fabric": [
     {
       "key": "material",
@@ -526,6 +557,15 @@ export const APPAREL_ATTRS: Record<string, TaxonomyAttr[]> = {
             "چهارفصل"
           ]
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "عمده‌فروشی بازار", "match": ["عمده"] },
+        { "label": "صادراتی", "match": ["صادرات"] },
+        { "label": "مغازه/برند", "match": ["مغازه", "برند"] }
       ]
     }
   ],
@@ -1446,6 +1486,15 @@ export const APPAREL_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         }
       ]
+    },
+    {
+      "key": "size",
+      "label": "سایز بندی",
+      "options": [
+        { "label": "فری‌سایز", "match": ["فری سایز"] },
+        { "label": "۳۵-۴۱ (خانم)", "match": ["35", "40"] },
+        { "label": "۴۱-۴۶ (مرد)", "match": ["41", "46"] }
+      ]
     }
   ],
   "apparel.bags-shoes.bag": [
@@ -2114,6 +2163,14 @@ export const APPAREL_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "عمده/مغازه", "match": ["عمده"] },
+        { "label": "صادراتی", "match": ["صادرات"] }
       ]
     }
   ],

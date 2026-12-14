@@ -9,8 +9,38 @@
  */
 
 import type { TaxonomyAttr } from '../taxonomy-v2';
+import { TAXONOMY_UNIVERSAL_ATTRS } from './universal';
 
 export const HEALTH_ATTRS: Record<string, TaxonomyAttr[]> = {
+  "health": [
+    ...TAXONOMY_UNIVERSAL_ATTRS,
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "داروخانه", "match": ["داروخانه"] },
+        { "label": "کلینیک / بیمارستان", "match": ["کلینیک", "بیمارستان"] },
+        { "label": "سالن زیبایی", "match": ["سالن"] }
+      ]
+    }
+,    {
+      "key": "cert",
+      "label": "مجوز IMPS",
+      "options": [
+        { "label": "دارد", "match": ["imps", "مجوز"] },
+        { "label": "نامشخص", "match": [] }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "داروخانه", "match": ["داروخانه"] },
+        { "label": "کلینیک", "match": ["کلینیک"] },
+        { "label": "سالن", "match": ["سالن"] }
+      ]
+    }
+  ],
   "health.cosmetics": [
     {
       "key": "mfg",
@@ -75,6 +105,15 @@ export const HEALTH_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "داروخانه", "match": ["داروخانه"] },
+        { "label": "فروشگاه آرایشی", "match": ["آرایشی", "فروشگاه"] },
+        { "label": "سالن زیبایی", "match": ["سالن"] }
       ]
     }
   ],
@@ -698,6 +737,15 @@ export const HEALTH_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "بیمارستان/کلینیک", "match": ["بیمارستان", "کلینیک"] },
+        { "label": "آزمایشگاه", "match": ["آزمایشگاه"] },
+        { "label": "مطب/دمedical", "match": ["مطب"] }
+      ]
     }
   ],
   "health.medical.consumable": [
@@ -1256,6 +1304,14 @@ export const HEALTH_ATTRS: Record<string, TaxonomyAttr[]> = {
             "استفاده شده"
           ]
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "سالن مردانه", "match": ["مردانه"] },
+        { "label": "سالن زنانه", "match": ["زنانه"] }
       ]
     }
   ],

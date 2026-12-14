@@ -9,8 +9,39 @@
  */
 
 import type { TaxonomyAttr } from '../taxonomy-v2';
+import { TAXONOMY_UNIVERSAL_ATTRS } from './universal';
 
 export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
+  "machinery": [
+    ...TAXONOMY_UNIVERSAL_ATTRS,
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "تولیدی / خط تولید", "match": ["تولیدی", "خط"] },
+        { "label": "کارگاهی", "match": ["کارگاه"] },
+        { "label": "اجاره / خدمات", "match": ["اجاره"] }
+      ]
+    }
+,    {
+      "key": "power",
+      "label": "نوع انرژی",
+      "options": [
+        { "label": "برقی", "match": ["برقی"] },
+        { "label": "بنزینی / دیزلی", "match": ["بنزین", "دیزل"] },
+        { "label": "Pto (میان‌گیر)", "match": ["pto", "میان گیر"] }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "تولیدی", "match": ["تولیدی"] },
+        { "label": "کارگاهی", "match": ["کارگاه"] },
+        { "label": "اجاره", "match": ["اجاره"] }
+      ]
+    }
+  ],
   "machinery.agri": [
     {
       "key": "state",
@@ -96,6 +127,16 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "گلخانه", "match": ["گلخانه"] },
+        { "label": "مزرعه/دشت", "match": ["مزرعه", "دشت"] },
+        { "label": "باغ", "match": ["باغ"] },
+        { "label": "دامداری/مرغداری", "match": ["دامداری", "مرغداری"] }
       ]
     }
   ],
@@ -731,6 +772,24 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "دیش / شخم‌زنی", "match": ["دیش", "شخم"] },
+        { "label": "محرک (کشش)", "match": ["محرک", "کشش", "گاوآهن"] },
+        { "label": "برداشت", "match": ["برداشت", "درو"] }
+      ]
+    },
+    {
+      "key": "width",
+      "label": "عرض کار (سانتیمتر)",
+      "options": [
+        { "label": "کمتر از ۲۰۰", "match": ["200"] },
+        { "label": "۲۰۰ تا ۳۰۰", "match": ["250", "300"] },
+        { "label": "بیش از ۳۰۰", "match": ["350", "400"] }
+      ]
     }
   ],
   "machinery.agri.irrigation": [
@@ -831,6 +890,25 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "system",
+      "label": "نوع سیستم",
+      "options": [
+        { "label": "اسپرینکلر / مه‌پاش", "match": ["اسپرینکلر", "مه پاش"] },
+        { "label": "قطره‌ای", "match": ["قطره ای", "قطره"] },
+        { "label": "هیدروپونیک", "match": ["هیدروپونیک"] },
+        { "label": "سردکن / کولر", "match": ["سردکن", "کولر"] }
+      ]
+    },
+    {
+      "key": "coverage",
+      "label": "مساحت پوشش (متر مربع)",
+      "options": [
+        { "label": "کمتر از ۵۰۰", "match": ["100", "200"] },
+        { "label": "۵۰۰ تا ۲۰۰۰", "match": ["1000"] },
+        { "label": "بیش از ۲۰۰۰", "match": ["3000", "5000"] }
+      ]
     }
   ],
   "machinery.agri.livestock-tools": [
@@ -857,6 +935,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "دوششی / شیردوشی", "match": ["دوششی", "شیردوشی"] },
+        { "label": "خوراک‌دهی", "match": ["خوراک دهی"] },
+        { "label": "پاکیزگی / تخلیه", "match": ["تخلیه", "پاک"] }
       ]
     }
   ],
@@ -889,6 +976,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "power",
+      "label": "نوع موتور",
+      "options": [
+        { "label": "بنزینی", "match": ["بنزینی", "بنزین"] },
+        { "label": "برقی (شارژی)", "match": ["برقی", "شارژی"] },
+        { "label": "دستی", "match": ["دستی"] }
       ]
     }
   ],
@@ -1017,6 +1113,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "capacity",
+      "label": "ظرفیت تولید",
+      "options": [
+        { "label": "کوچک (زیر ۱ تن/ساعت)", "match": ["500", "کوچک"] },
+        { "label": "میانه (۱ تا ۵ تن/ساعت)", "match": ["1 تن", "2 تن", "5 تن"] },
+        { "label": "صنعتی (بالای ۵ تن)", "match": ["10 تن", "صنعتی"] }
+      ]
     }
   ],
   "machinery.agri.milker": [
@@ -1090,6 +1195,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "capacity",
+      "label": "ظرفیت بوجاری",
+      "options": [
+        { "label": "زیر ۲ تن/ساعت", "match": ["1", "2"] },
+        { "label": "۲ تا ۵ تن", "match": ["3", "5"] },
+        { "label": "بالای ۵ تن", "match": ["10", "صنعتی"] }
       ]
     }
   ],
@@ -1174,6 +1288,14 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "cert",
+      "label": "استاندارد بهداشتی",
+      "options": [
+        { "label": "دارد (سازگار غذایی)", "match": ["سازگار غذایی", "استاندارد"] },
+        { "label": "نامشخص", "match": [] }
       ]
     }
   ],
@@ -1648,6 +1770,25 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "system",
+      "label": "نوع خط",
+      "options": [
+        { "label": "شست‌وشو / سورتینگ", "match": ["شست وشو", "سورتینگ"] },
+        { "label": "آبگیری / کنسانتره", "match": ["آبگیری", "کنسانتره"] },
+        { "label": "خشک‌کن", "match": ["خشک کن", "خشکبار"] },
+        { "label": "پرکن / بسته‌بندی", "match": ["پرکن", "بسته بندی"] }
+      ]
+    },
+    {
+      "key": "capacity",
+      "label": "ظرفیت (کیلوگرم بر ساعت)",
+      "options": [
+        { "label": "زیر ۱۰۰۰", "match": ["500", "700"] },
+        { "label": "۱۰۰۰ تا ۵۰۰۰", "match": ["1000", "2000", "3000"] },
+        { "label": "بالای ۵۰۰۰", "match": ["10000", "صنعتی"] }
+      ]
     }
   ],
   "machinery.food.grain": [
@@ -1694,6 +1835,25 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "system",
+      "label": "نوع خط",
+      "options": [
+        { "label": "آرد / گندم‌کشی", "match": ["آرد", "گندم کشی"] },
+        { "label": "برنج‌شالی", "match": ["برنج", "شالی"] },
+        { "label": "پولبر / نخودچی", "match": ["پولبر", "نخودچی"] },
+        { "label": "داک / حبوبات", "match": ["داک"] }
+      ]
+    },
+    {
+      "key": "capacity",
+      "label": "ظرفیت (تن بر شبانه‌روز)",
+      "options": [
+        { "label": "زیر ۱۰", "match": ["5", "10"] },
+        { "label": "۱۰ تا ۵۰", "match": ["20", "30", "50"] },
+        { "label": "بالای ۵۰", "match": ["100", "200"] }
       ]
     }
   ],
@@ -1773,6 +1933,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "capacity",
+      "label": "ظرفیت",
+      "options": [
+        { "label": "زیر ۱۰۰ کیلو/روز", "match": ["50", "100"] },
+        { "label": "۱۰۰ تا ۵۰۰", "match": ["200", "300"] },
+        { "label": "بالای ۵۰۰", "match": ["1000", "صنعتی"] }
       ]
     }
   ],
@@ -1869,6 +2038,14 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "automation",
+      "label": "سطح اتوماسیون",
+      "options": [
+        { "label": "دستی/نیمه", "match": ["دستی", "نیمه"] },
+        { "label": "CNC/کامل", "match": ["cnc", "اتومات"] }
       ]
     }
   ],
@@ -1977,6 +2154,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "output",
+      "label": "عرض خروجی (متر)",
+      "options": [
+        { "label": "زیر ۱ متر", "match": ["50", "70"] },
+        { "label": "۱ تا ۲ متر", "match": ["100", "120"] },
+        { "label": "بالای ۲ متر", "match": ["200", "250"] }
       ]
     }
   ],
@@ -2216,6 +2402,25 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "system",
+      "label": "نوع برش",
+      "options": [
+        { "label": "دیسکی / اره", "match": ["دیسک", "اره"] },
+        { "label": "لیزر", "match": ["لیزر"] },
+        { "label": "پلاسما", "match": ["پلاسما"] },
+        { "label": "آب‌جت", "match": ["آب جت"] }
+      ]
+    },
+    {
+      "key": "table",
+      "label": "طاول (متر)",
+      "options": [
+        { "label": "زیر ۱.۵", "match": ["1.5", "125"] },
+        { "label": "۱.۵ تا ۳", "match": ["2", "2.5", "3"] },
+        { "label": "بالای ۳ (صنعتی)", "match": ["4", "6"] }
+      ]
     }
   ],
   "machinery.workshop.mill": [
@@ -2250,6 +2455,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "capacity",
+      "label": "ظرفیت آسیاب",
+      "options": [
+        { "label": "زیر ۲۰۰ کیلو/ساعت", "match": ["100", "150", "200"] },
+        { "label": "۲۰۰ تا ۵۰۰", "match": ["300", "400"] },
+        { "label": "بالای ۵۰۰", "match": ["800", "1000"] }
       ]
     }
   ],
@@ -2676,6 +2890,23 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "size",
+      "label": "قد کار (میلمتر)",
+      "options": [
+        { "label": "زیر ۱۰۰۰", "match": ["600", "750"] },
+        { "label": "۱۰۰۰ تا ۲۰۰۰", "match": ["1250", "1500", "2000"] },
+        { "label": "بالای ۲۰۰۰", "match": ["2500", "3000"] }
+      ]
+    },
+    {
+      "key": "control",
+      "label": "کنترل",
+      "options": [
+        { "label": "دستی / پیچ معمولی", "match": ["دستی", "معمولی"] },
+        { "label": "CNC", "match": ["cnc", "سی ان سی"] }
+      ]
     }
   ],
   "machinery.workshop.plating": [
@@ -2710,6 +2941,24 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "system",
+      "label": "نوع آبکاری",
+      "options": [
+        { "label": "کروم سخت", "match": ["کروم", "سخت"] },
+        { "label": "نیکل / روی", "match": ["نیکل", "روی"] },
+        { "label": "آنودایزینگ", "match": ["آنودایز"] }
+      ]
+    },
+    {
+      "key": "tank",
+      "label": "حجم وان (لیتر)",
+      "options": [
+        { "label": "زیر ۵۰۰", "match": ["100", "300"] },
+        { "label": "۵۰۰ تا ۲۰۰۰", "match": ["500", "1000"] },
+        { "label": "بالای ۲۰۰۰", "match": ["3000", "5000"] }
+      ]
     }
   ],
   "machinery.workshop.guillotine": [
@@ -2743,6 +2992,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "طول برش (میلمتر)",
+      "options": [
+        { "label": "زیر ۱۳۰۰", "match": ["1150", "1300"] },
+        { "label": "۱۳۰۰ تا ۱۵۵۰", "match": ["1400", "1500", "1550"] },
+        { "label": "بالای ۱۵۵۰", "match": ["1600", "2000"] }
       ]
     }
   ],
@@ -2780,6 +3038,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "profile",
+      "label": "نوع پروفیل",
+      "options": [
+        { "label": "پنجره / درب", "match": ["پنجره", "درب"] },
+        { "label": "کابل / لوله", "match": ["کابل", "لوله"] },
+        { "label": "تزریقی", "match": ["تزریقی"] }
+      ]
     }
   ],
   "machinery.workshop.rolling": [
@@ -2806,6 +3073,24 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "system",
+      "label": "نوع نورد",
+      "options": [
+        { "label": "سرد", "match": ["سرد"] },
+        { "label": "گرم", "match": ["گرم"] },
+        { "label": "تسمه‌ای (رول‌فرم)", "match": ["رول فرم", "تسمه"] }
+      ]
+    },
+    {
+      "key": "width",
+      "label": "عرض تسمه (میلمتر)",
+      "options": [
+        { "label": "زیر ۳۰۰", "match": ["200", "250", "300"] },
+        { "label": "۳۰۰ تا ۶۰۰", "match": ["400", "500", "600"] },
+        { "label": "بالای ۶۰۰", "match": ["800", "1000"] }
       ]
     }
   ],
@@ -2841,6 +3126,16 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "system",
+      "label": "نوع دستگاه",
+      "options": [
+        { "label": "فلیکسو (چاپ دار)", "match": ["فلیکسو"] },
+        { "label": "روتاری (برش/شیار)", "match": ["روتاری"] },
+        { "label": "لیجرو (تصفیه لبه)", "match": ["لیجرو"] },
+        { "label": "پرس گرم", "match": ["پرس گرم"] }
       ]
     }
   ],
@@ -2937,6 +3232,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "مسکونی/تجاری", "match": ["مسکونی", "تجاری"] },
+        { "label": "صنعتی (هال)", "match": ["صنعتی", "هال"] },
+        { "label": "گلخانه", "match": ["گلخانه"] }
       ]
     }
   ],
@@ -3465,6 +3769,17 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "قطعهٔ",
+      "options": [
+        { "label": "کمپرسور", "match": ["کمپرسور"] },
+        { "label": "کندانسور / اواپراتور", "match": ["کندانسور", "اواپراتور"] },
+        { "label": "فن / بلوور", "match": ["فن", "بلوور"] },
+        { "label": "ترموستات / کنترل", "match": ["ترموستات", "کنترل"] },
+        { "label": "گاز مبرد (R404/R134)", "match": ["r404", "r134", "گاز مبرد"] }
+      ]
     }
   ],
   "machinery.printing": [
@@ -3560,6 +3875,16 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "system",
+      "label": "نوع",
+      "options": [
+        { "label": "افست", "match": ["افست"] },
+        { "label": "فلیکسو", "match": ["فلیکسو"] },
+        { "label": "دیجیتال", "match": ["دیجیتال"] },
+        { "label": "سایلک اسکرین", "match": ["سایلک", "اسکرین"] }
       ]
     }
   ],
@@ -3949,6 +4274,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "compat",
+      "label": "سازگار با",
+      "options": [
+        { "label": "هیدلبرگ", "match": ["هیدلبرگ", "heidberg"] },
+        { "label": "ریوه / کامکس", "match": ["ریوه", "کامکس"] },
+        { "label": "سایر برندهای چاپ", "match": [] }
+      ]
     }
   ],
   "machinery.sewing": [
@@ -4045,6 +4379,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "تولیدی/صنعتی", "match": ["تولیدی", "صنعتی"] },
+        { "label": "کارگاه کوچک", "match": ["کارگاه"] },
+        { "label": "خانه/متخصص", "match": ["خانگی", "متخصص"] }
+      ]
     }
   ],
   "machinery.sewing.machine": [
@@ -4119,6 +4462,23 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "نوع کار",
+      "options": [
+        { "label": "خانگی / متخصص", "match": ["خانگی", "متخصص"] },
+        { "label": "صنعتی (تولیدی)", "match": ["صنعتی", "تولیدی"] }
+      ]
+    },
+    {
+      "key": "stitch",
+      "label": "امکانات",
+      "options": [
+        { "label": "ساده (راست‌دوز)", "match": ["راست دوزی"] },
+        { "label": "زیگ‌زاگ", "match": ["زیگزاگ", "زیگ زاگ"] },
+        { "label": "کلاس / چندسوزنه", "match": ["کلاس", "سوزنه"] }
+      ]
     }
   ],
   "machinery.sewing.flatseam": [
@@ -4155,6 +4515,14 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "stitch",
+      "label": "نوع دوخت",
+      "options": [
+        { "label": "زنجیره‌ای", "match": ["زنجیره ای", "سردوز"] },
+        { "label": "اورلاک", "match": ["اورلاک", "اور"] }
+      ]
     }
   ],
   "machinery.sewing.knitting": [
@@ -4186,6 +4554,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "gauge",
+      "label": "گج / فینیس",
+      "options": [
+        { "label": "فاین (۱۴-۱۸)", "match": ["فاین", "14", "16"] },
+        { "label": "مدیوم (۷-۱۲)", "match": ["مدیوم", "8", "10"] },
+        { "label": "کورس (۳-۶)", "match": ["کورس", "5", "3"] }
       ]
     }
   ],
@@ -4227,6 +4604,16 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "system",
+      "label": "نوع بافت",
+      "options": [
+        { "label": "راپیر", "match": ["راپیر"] },
+        { "label": "جاکارد", "match": ["جاکارد"] },
+        { "label": "ایرجت", "match": ["ایرجت", "air jet"] },
+        { "label": "داسی (سنتور)", "match": ["داسی", "سنتور"] }
+      ]
     }
   ],
   "machinery.sewing.cutter": [
@@ -4263,6 +4650,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "system",
+      "label": "نوع برش",
+      "options": [
+        { "label": "چاقویی (دایره‌ای)", "match": ["چاقو", "دایره ای"] },
+        { "label": "لیزر", "match": ["لیزر"] },
+        { "label": "دست برش", "match": ["دست برش"] }
+      ]
     }
   ],
   "machinery.sewing.shoemaking": [
@@ -4296,6 +4692,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "stage",
+      "label": "مرحلهٔ تولید",
+      "options": [
+        { "label": "چرم‌دوزی", "match": ["چرم دوزی"] },
+        { "label": "لبه / کف‌دوزی", "match": ["کف دوزی", "لبه"] },
+        { "label": "پرس / چسب", "match": ["پرس", "چسب"] }
       ]
     }
   ],
@@ -4415,6 +4820,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
             "380"
           ]
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "غذایی (فود-گرید)", "match": ["غذایی", "فود"] },
+        { "label": "دارویی (فارما)", "match": ["دارویی"] },
+        { "label": "عمومی", "match": ["عمومی"] }
       ]
     }
   ],
@@ -5926,6 +6340,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "صنعتی/کارخانه", "match": ["صنعتی", "کارخانه"] },
+        { "label": "بیمارستان/هتل", "match": ["بیمارستان", "هتل"] },
+        { "label": "مunicipal (شهرداری)", "match": ["شهرداری"] }
+      ]
     }
   ],
   "machinery.cleaning.water-treatment": [
@@ -6556,6 +6979,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         }
       ]
+    },
+    {
+      "key": "system",
+      "label": "نوع",
+      "options": [
+        { "label": "سولار/خورشیدی", "match": ["سولار", "خورشیدی"] },
+        { "label": "UPS/باتری", "match": ["ups", "باتری"] },
+        { "label": "دیزل/ژنراتور", "match": ["دیزل", "ژنراتور"] }
+      ]
     }
   ],
   "machinery.energy.generator": [
@@ -7160,6 +7592,15 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "انبار/لجستیکی", "match": ["انبار", "لجستیکی"] },
+        { "label": "کارخانه (خط)", "match": ["کارخانه", "خط"] },
+        { "label": "پالت/بارگیری", "match": ["پالت", "بارگیری"] }
+      ]
     }
   ],
   "machinery.handling.forklift": [
@@ -7448,6 +7889,24 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "سایر",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "load",
+      "label": "بار مجاز (کیلوگرم)",
+      "options": [
+        { "label": "زیر ۵۰۰ / طبقه", "match": ["100", "200", "300"] },
+        { "label": "۵۰۰ تا ۲۰۰۰", "match": ["500", "1000", "2000"] },
+        { "label": "بالای ۲۰۰۰ (پالت-جک)", "match": ["3000", "5000"] }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "نوع",
+      "options": [
+        { "label": "قفسهٔ سبک / انبار", "match": ["سبک"] },
+        { "label": "قفسهٔ پالت (صنعتی)", "match": ["پالت"] },
+        { "label": "مبلی / مغازه‌ای", "match": ["مغازه"] }
       ]
     }
   ]

@@ -9,8 +9,39 @@
  */
 
 import type { TaxonomyAttr } from '../taxonomy-v2';
+import { TAXONOMY_UNIVERSAL_ATTRS } from './universal';
 
 export const SPORTS_ATTRS: Record<string, TaxonomyAttr[]> = {
+  "sports": [
+    ...TAXONOMY_UNIVERSAL_ATTRS,
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "باشگاه / تیم", "match": ["باشگاه", "تیم"] },
+        { "label": "مغازه / عمده", "match": ["مغازه", "عمده"] },
+        { "label": "مدرسه / آموزش", "match": ["مدرسه", "آموزش"] }
+      ]
+    }
+,    {
+      "key": "level",
+      "label": "سطح",
+      "options": [
+        { "label": "آماتوری", "match": ["آماتور"] },
+        { "label": "نیمه‌حرفه‌ای", "match": ["نیمه"] },
+        { "label": "حرفه‌ای / مسابقه", "match": ["حرفهای", "مسابقه"] }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "باشگاه", "match": ["باشگاه"] },
+        { "label": "مغازه", "match": ["مغازه"] },
+        { "label": "آموزش", "match": ["آموزش"] }
+      ]
+    }
+  ],
   "sports.sport": [
     {
       "key": "usage",
@@ -917,6 +948,14 @@ export const SPORTS_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "عمده/پیش‌فروش", "match": ["عمده", "پیش فروش"] },
+        { "label": "مدرسه/مهدکودک", "match": ["مدرسه", "مهدکودک"] }
+      ]
     }
   ],
   "sports.toys.toy": [
@@ -1394,6 +1433,14 @@ export const SPORTS_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         }
       ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "عمده/مغازه", "match": ["عمده"] },
+        { "label": "پیش‌فروش", "match": ["پیش فروش"] }
+      ]
     }
   ],
   "sports.baby.stroller": [
@@ -1584,6 +1631,15 @@ export const SPORTS_ATTRS: Record<string, TaxonomyAttr[]> = {
             "اجرا"
           ]
         }
+      ]
+    },
+    {
+      "key": "brand",
+      "label": "برندهای رایج",
+      "options": [
+        { "label": "یاماها", "match": ["یاماها"] },
+        { "label": "کاسکو", "match": ["کاسکو"] },
+        { "label": "سایر", "match": [] }
       ]
     }
   ],
@@ -1949,6 +2005,14 @@ export const SPORTS_ATTRS: Record<string, TaxonomyAttr[]> = {
           "label": "بدون مناسبت خاص",
           "match": []
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "عمده/فروشگاه", "match": ["عمده"] },
+        { "label": "صادراتی/سوغات", "match": ["صادرات", "سوغات"] }
       ]
     }
   ],

@@ -9,8 +9,38 @@
  */
 
 import type { TaxonomyAttr } from '../taxonomy-v2';
+import { TAXONOMY_UNIVERSAL_ATTRS } from './universal';
 
 export const CONSTRUCTION_ATTRS: Record<string, TaxonomyAttr[]> = {
+  "construction": [
+    ...TAXONOMY_UNIVERSAL_ATTRS,
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "ملکی / مسکونی", "match": ["مسکونی", "ملکی"] },
+        { "label": "پیمانکاری / ساختمانی", "match": ["پیمانکار", "ساختمانی"] },
+        { "label": "صنعتی", "match": ["صنعتی"] }
+      ]
+    }
+,    {
+      "key": "standard",
+      "label": "استاندارد ملی",
+      "options": [
+        { "label": "دارد (INSO)", "match": ["استاندارد ملی", "inso"] },
+        { "label": "نامشخص", "match": [] }
+      ]
+    },
+    {
+      "key": "scale",
+      "label": "مقیاس پروژه",
+      "options": [
+        { "label": "مسکونی", "match": ["مسکونی"] },
+        { "label": "تجاری", "match": ["تجاری"] },
+        { "label": "صنعتی", "match": ["صنعتی"] }
+      ]
+    }
+  ],
   "construction.materials": [
     {
       "key": "pack",
@@ -76,6 +106,15 @@ export const CONSTRUCTION_ATTRS: Record<string, TaxonomyAttr[]> = {
             "پرکننده"
           ]
         }
+      ]
+    },
+    {
+      "key": "bagtype",
+      "label": "نوع بسته",
+      "options": [
+        { "label": "گونی ۲۵/۵۰ کیلو", "match": ["گونی", "25", "50"] },
+        { "label": "جامد/سilo", "match": ["silو", "سilo"] },
+        { "label": "فله/تناژ", "match": ["فله"] }
       ]
     }
   ],
@@ -179,6 +218,16 @@ export const CONSTRUCTION_ATTRS: Record<string, TaxonomyAttr[]> = {
           "match": []
         }
       ]
+    },
+    {
+      "key": "standard",
+      "label": "نوع سیمان",
+      "options": [
+        { "label": "پوزولانی (۴۲۵)", "match": ["پوزولانی"] },
+        { "label": "تیپ ۱ (اوپک)", "match": ["تیپ 1", "opс"] },
+        { "label": "تیپ ۲ (متوسط)", "match": ["تیپ 2"] },
+        { "label": "تیپ ۵ (ضدسولفات)", "match": ["تیپ 5"] }
+      ]
     }
   ],
   "construction.materials.gypsum": [
@@ -200,6 +249,15 @@ export const CONSTRUCTION_ATTRS: Record<string, TaxonomyAttr[]> = {
             "سفید براق"
           ]
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "نازک‌کاری (سفید)", "match": ["سفید"] },
+        { "label": "ساختمانی (معمولی)", "match": ["معمولی", "ساختمانی"] },
+        { "label": "مدیکال/دندان", "match": ["دندان", "مدیکال"] }
       ]
     }
   ],
@@ -436,6 +494,14 @@ export const CONSTRUCTION_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         }
       ]
+    },
+    {
+      "key": "proc",
+      "label": "شست‌وشو",
+      "options": [
+        { "label": "شسته", "match": ["شسته"] },
+        { "label": "ناشسته (بادی)", "match": ["ناشسته", "بادی"] }
+      ]
     }
   ],
   "construction.materials.joist-block": [
@@ -622,6 +688,15 @@ export const CONSTRUCTION_ATTRS: Record<string, TaxonomyAttr[]> = {
             "دیوار گچی"
           ]
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "دیوار/پیرامون", "match": ["دیوار"] },
+        { "label": "کف/پارکینگ", "match": ["کف", "پارکینگ"] },
+        { "label": "سازه/ستون", "match": ["سازه", "ستون"] }
       ]
     }
   ],
@@ -1030,6 +1105,15 @@ export const CONSTRUCTION_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         }
       ]
+    },
+    {
+      "key": "packtype",
+      "label": "نوع عرضه",
+      "options": [
+        { "label": "شاخه/چوب خام", "match": ["شاخه", "خام"] },
+        { "label": "بریده (متری)", "match": ["برش", "متری"] },
+        { "label": "پالت/صندوق", "match": ["پالت", "صندوق"] }
+      ]
     }
   ],
   "construction.wood.timber": [
@@ -1244,6 +1328,15 @@ export const CONSTRUCTION_ATTRS: Record<string, TaxonomyAttr[]> = {
             "صنعتی"
           ]
         }
+      ]
+    },
+    {
+      "key": "standard",
+      "label": "پروفیل",
+      "options": [
+        { "label": "وکی‌کی", "match": ["وکیکی"] },
+        { "label": "یوروپروفیل", "match": ["یوروپروفیل"] },
+        { "label": "ایرانی", "match": ["ایرانی"] }
       ]
     }
   ],
@@ -1506,6 +1599,15 @@ export const CONSTRUCTION_ATTRS: Record<string, TaxonomyAttr[]> = {
             "فله"
           ]
         }
+      ]
+    },
+    {
+      "key": "standard",
+      "label": "خاصیت",
+      "options": [
+        { "label": "نسوز", "match": ["نسوز"] },
+        { "label": "ضدرطوبت", "match": ["ضدرطوبت", "رطوبت"] },
+        { "label": "آکوستیک", "match": ["آکوستیک"] }
       ]
     }
   ],
@@ -1773,6 +1875,14 @@ export const CONSTRUCTION_ATTRS: Record<string, TaxonomyAttr[]> = {
             "کارگاه"
           ]
         }
+      ]
+    },
+    {
+      "key": "standard",
+      "label": "رده",
+      "options": [
+        { "label": "گرید A", "match": ["گرید a", "a"] },
+        { "label": "گرید معمولی", "match": ["معمولی"] }
       ]
     }
   ],
@@ -2734,6 +2844,14 @@ export const CONSTRUCTION_ATTRS: Record<string, TaxonomyAttr[]> = {
             "رنگی"
           ]
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "کاربرد",
+      "options": [
+        { "label": "اجاره/پیمانکار", "match": ["اجاره", "پیمانکار"] },
+        { "label": "فروش (دست دوم)", "match": ["فروش"] }
       ]
     }
   ],

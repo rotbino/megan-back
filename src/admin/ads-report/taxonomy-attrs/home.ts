@@ -9,8 +9,39 @@
  */
 
 import type { TaxonomyAttr } from '../taxonomy-v2';
+import { TAXONOMY_UNIVERSAL_ATTRS } from './universal';
 
 export const HOME_ATTRS: Record<string, TaxonomyAttr[]> = {
+  "home": [
+    ...TAXONOMY_UNIVERSAL_ATTRS,
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "هوف / سوپرمارکت", "match": ["هوف", "سوپرمارکت"] },
+        { "label": "فروشگاه زنجیره", "match": ["زنجیره"] },
+        { "label": "عمومی", "match": ["عمومی"] }
+      ]
+    }
+,    {
+      "key": "warranty",
+      "label": "گارانتی",
+      "options": [
+        { "label": "رسمی (شرکتی)", "match": ["رسمی", "شرکتی"] },
+        { "label": "فروشنده", "match": ["فروشنده"] },
+        { "label": "بدون گارانتی", "match": ["بدون"] }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "بازار مصرف",
+      "options": [
+        { "label": "هوف/سوپرمارکت", "match": ["هوف"] },
+        { "label": "زنجیره", "match": ["زنجیره"] },
+        { "label": "عمومی", "match": ["عمومی"] }
+      ]
+    }
+  ],
   "home.appliances": [
     {
       "key": "state",
@@ -1212,6 +1243,14 @@ export const HOME_ATTRS: Record<string, TaxonomyAttr[]> = {
             "بدون گارانتی"
           ]
         }
+      ]
+    },
+    {
+      "key": "usage",
+      "label": "وضعیت بازار",
+      "options": [
+        { "label": "عمده/توزیع", "match": ["عمده", "توزیع"] },
+        { "label": "مغازه/پیش‌فروش", "match": ["مغازه"] }
       ]
     }
   ],
@@ -3859,6 +3898,15 @@ export const HOME_ATTRS: Record<string, TaxonomyAttr[]> = {
           ]
         }
       ]
+    },
+    {
+      "key": "packtype",
+      "label": "بستهٔ عمده",
+      "options": [
+        { "label": "جعبهٔ ۶/۱۲", "match": ["جعبه", "12"] },
+        { "label": "گالن / ۵لیتری", "match": ["گالن", "لیتری"] },
+        { "label": "فله / تناژ", "match": ["فله"] }
+      ]
     }
   ],
   "home.cleaning.detergent": [
@@ -4273,6 +4321,14 @@ export const HOME_ATTRS: Record<string, TaxonomyAttr[]> = {
             "ظرف غذا"
           ]
         }
+      ]
+    },
+    {
+      "key": "packtype",
+      "label": "بستهٔ عمده",
+      "options": [
+        { "label": "کیلو ۱ تا ۵", "match": ["کیلو"] },
+        { "label": "گونی/کارتن ۲۵+", "match": ["گونی", "کارتن"] }
       ]
     }
   ],
