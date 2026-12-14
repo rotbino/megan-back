@@ -31,15 +31,6 @@ export const APPAREL_ATTRS: Record<string, TaxonomyAttr[]> = {
         { "label": "سایز اروپایی", "match": ["اروپایی"] },
         { "label": "فری‌سایز", "match": ["فری سایز"] }
       ]
-    },
-    {
-      "key": "usage",
-      "label": "بازار مصرف",
-      "options": [
-        { "label": "عمده", "match": ["عمده"] },
-        { "label": "مغازه", "match": ["مغازه"] },
-        { "label": "صادرات", "match": ["صادرات"] }
-      ]
     }
   ],
   "apparel.fabric": [

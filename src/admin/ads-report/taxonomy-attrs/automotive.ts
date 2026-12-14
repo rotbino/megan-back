@@ -31,15 +31,6 @@ export const AUTOMOTIVE_ATTRS: Record<string, TaxonomyAttr[]> = {
         { "label": "بنزینی", "match": ["بنزینی"] },
         { "label": "دوگانه (CNG)", "match": ["دوگانه", "cng"] }
       ]
-    },
-    {
-      "key": "usage",
-      "label": "کاربرد",
-      "options": [
-        { "label": "باربری", "match": ["باربری"] },
-        { "label": "مسافری", "match": ["مسافری"] },
-        { "label": "ساختمانی", "match": ["ساختمانی"] }
-      ]
     }
   ],
   "automotive.vehicles": [

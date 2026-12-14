@@ -31,15 +31,6 @@ export const MACHINERY_ATTRS: Record<string, TaxonomyAttr[]> = {
         { "label": "بنزینی / دیزلی", "match": ["بنزین", "دیزل"] },
         { "label": "Pto (میان‌گیر)", "match": ["pto", "میان گیر"] }
       ]
-    },
-    {
-      "key": "usage",
-      "label": "کاربرد",
-      "options": [
-        { "label": "تولیدی", "match": ["تولیدی"] },
-        { "label": "کارگاهی", "match": ["کارگاه"] },
-        { "label": "اجاره", "match": ["اجاره"] }
-      ]
     }
   ],
   "machinery.agri": [

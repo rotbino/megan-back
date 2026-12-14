@@ -31,15 +31,6 @@ export const HOME_ATTRS: Record<string, TaxonomyAttr[]> = {
         { "label": "فروشنده", "match": ["فروشنده"] },
         { "label": "بدون گارانتی", "match": ["بدون"] }
       ]
-    },
-    {
-      "key": "usage",
-      "label": "بازار مصرف",
-      "options": [
-        { "label": "هوف/سوپرمارکت", "match": ["هوف"] },
-        { "label": "زنجیره", "match": ["زنجیره"] },
-        { "label": "عمومی", "match": ["عمومی"] }
-      ]
     }
   ],
   "home.appliances": [

@@ -30,15 +30,6 @@ export const HEALTH_ATTRS: Record<string, TaxonomyAttr[]> = {
         { "label": "دارد", "match": ["imps", "مجوز"] },
         { "label": "نامشخص", "match": [] }
       ]
-    },
-    {
-      "key": "usage",
-      "label": "بازار مصرف",
-      "options": [
-        { "label": "داروخانه", "match": ["داروخانه"] },
-        { "label": "کلینیک", "match": ["کلینیک"] },
-        { "label": "سالن", "match": ["سالن"] }
-      ]
     }
   ],
   "health.cosmetics": [

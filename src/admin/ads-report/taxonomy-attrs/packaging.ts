@@ -30,15 +30,6 @@ export const PACKAGING_ATTRS: Record<string, TaxonomyAttr[]> = {
         { "label": "استاندارد (رایج بازار)", "match": ["استاندارد"] },
         { "label": "سفارشی (چاپ-دار)", "match": ["سفارشی", "چاپ دار"] }
       ]
-    },
-    {
-      "key": "size",
-      "label": "حجم سفارش",
-      "options": [
-        { "label": "کمتر از ۱۰۰۰", "match": ["1000"] },
-        { "label": "۱۰۰۰ تا ۱۰هزار", "match": ["5000", "10000"] },
-        { "label": "بالای ۱۰هزار", "match": ["50000"] }
-      ]
     }
   ],
   "packaging.materials": [

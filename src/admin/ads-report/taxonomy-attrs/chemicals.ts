@@ -31,15 +31,6 @@ export const CHEMICALS_ATTRS: Record<string, TaxonomyAttr[]> = {
         { "label": "بشکه (IBC)", "match": ["بشکه", "ibc"] },
         { "label": "گونی / کیسه", "match": ["گونی", "کیسه"] }
       ]
-    },
-    {
-      "key": "grade",
-      "label": "خلوص / درجه",
-      "options": [
-        { "label": "تکنیکال", "match": ["تکنیکال"] },
-        { "label": "فود-گرید", "match": ["فود", "غذایی"] },
-        { "label": "AR (آزمایشگاهی)", "match": ["آزمایشگاهی", "ar"] }
-      ]
     }
   ],
   "chemicals.paint": [

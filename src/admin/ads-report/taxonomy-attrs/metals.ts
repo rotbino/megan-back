@@ -31,15 +31,6 @@ export const METALS_ATTRS: Record<string, TaxonomyAttr[]> = {
         { "label": "متوسط", "match": ["متوسط"] },
         { "label": "سنگین / صنعتی", "match": ["سنگین", "صنعتی"] }
       ]
-    },
-    {
-      "key": "size",
-      "label": "ردهٔ ابعاد",
-      "options": [
-        { "label": "سبک", "match": ["سبک"] },
-        { "label": "متوسط", "match": ["متوسط"] },
-        { "label": "سنگین", "match": ["سنگین"] }
-      ]
     }
   ],
   "metals.steel": [

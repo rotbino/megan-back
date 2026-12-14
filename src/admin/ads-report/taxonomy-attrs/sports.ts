@@ -31,15 +31,6 @@ export const SPORTS_ATTRS: Record<string, TaxonomyAttr[]> = {
         { "label": "نیمه‌حرفه‌ای", "match": ["نیمه"] },
         { "label": "حرفه‌ای / مسابقه", "match": ["حرفهای", "مسابقه"] }
       ]
-    },
-    {
-      "key": "usage",
-      "label": "بازار مصرف",
-      "options": [
-        { "label": "باشگاه", "match": ["باشگاه"] },
-        { "label": "مغازه", "match": ["مغازه"] },
-        { "label": "آموزش", "match": ["آموزش"] }
-      ]
     }
   ],
   "sports.sport": [

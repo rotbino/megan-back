@@ -32,15 +32,6 @@ export const TOOLS_ATTRS: Record<string, TaxonomyAttr[]> = {
         { "label": "نیمه‌حرفه‌ای", "match": ["نیمه"] },
         { "label": "خانگی", "match": ["خانگی"] }
       ]
-    },
-    {
-      "key": "usage",
-      "label": "کاربرد",
-      "options": [
-        { "label": "کارگاهی", "match": ["کارگاه"] },
-        { "label": "صنعتی", "match": ["صنعتی"] },
-        { "label": "ساختمانی", "match": ["ساختمان"] }
-      ]
     }
   ],
   "tools.hand": [
