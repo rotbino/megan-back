@@ -18,6 +18,7 @@ import {
   type TaxonomyAttrPublic,
   type TaxonomyNode,
 } from './taxonomy-v2';
+import { TAXONOMY_UNIT_BY_KEY } from './taxonomy-units.generated';
 import type { GetAdsReportDto, GetCatalogListDto } from './dto';
 import { CHEQUE_LABEL, PAYMENT_OPTIONS, SELLER_TYPE_ALIASES, SELLER_TYPE_OPTIONS } from './dto';
 
@@ -109,6 +110,9 @@ export interface TaxonomyCountNode {
   icon?: string;
   /** مثال «نوع کالا» — فقط برگ‌ها (۲۷-۱۱)؛ پلیس‌هولدر فرم‌های فرانت */
   example?: string;
+  /** (۱۴-۱۲) واحد فروش غالب گره — فرم ثبت/ویرایش آگهیِ فرانت نشانش می‌دهد
+   *  (مثل «میزان موجودی (کیلوگرم)»)؛ منبع taxonomy-units.generated */
+  unit?: string;
   count: number;
   /** (۲۹-۱۱) اتریبیوت‌های عمومی — بدون match (مترادف‌های نام فقط
    *  سمت سرور لازم‌اند؛ حذفش حجم پاسخ درخت را نصف می‌کند) */
@@ -422,6 +426,7 @@ export class AdsReportService {
               count: counts.get(n.key) ?? 0,
               ...(n.icon ? { icon: n.icon } : {}),
               ...(n.example ? { example: n.example } : {}),
+              ...(TAXONOMY_UNIT_BY_KEY[n.key] ? { unit: TAXONOMY_UNIT_BY_KEY[n.key] } : {}),
               ...(attrs.length ? { attrs } : {}),
             };
             if (n.children?.length) out.children = build(n.children);
