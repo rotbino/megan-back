@@ -59,10 +59,10 @@ export interface WalletTransactionDto {
   title: string;
   amount: number;
   incoming: boolean;
-  /** نوع تراکنش — «card» واریز کارت‌به‌کارت تأییدشده؛ «ladder» نردبان؛ «adjust» اصلاح ادمین؛
-   * «offer» هزینهٔ ارسال گروهی پیشنهاد تامین.
-   * آینده: «online» درگاه آنلاین — همین قرارداد، فقط مقدار جدید. */
-  type: 'card' | 'ladder' | 'adjust' | 'offer';
+  /** نوع تراکنش — «card» واریز کارت‌به‌کارت تأییدشده؛ «online» شارژ آنلاین زیبال
+   * (۱۷-۱۲ — درگاه پیش‌فرض سایت)؛ «ladder» نردبان؛ «adjust» اصلاح ادمین؛
+   * «offer» هزینهٔ ارسال گروهی پیشنهاد تامین. */
+  type: 'card' | 'online' | 'ladder' | 'adjust' | 'offer';
   at: Date;
 }
 
@@ -214,12 +214,19 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
    *    محل زندگی آنهاست تا کاربر وضعیت فیش خود را با دلیل رد پیگیری کند.
    *  (خواسته مالک TEST-D6 — کیف پول مرتب: تراکنش = واقعی، کارت‌به‌کارت = صف فیش‌ها) */
   async getWalletTransactions(userId: string): Promise<{ items: WalletTransactionDto[] }> {
-    const [charges, ladders, adjustments, offers] = await Promise.all([
+    const [charges, onlines, ladders, adjustments, offers] = await Promise.all([
       this.prisma.chargeOrder.findMany({
         where: { userId, status: 'approved' },
         orderBy: { createdAt: 'desc' },
         take: TRANSACTIONS_LIMIT,
         select: { id: true, charge: true, reviewedAt: true, createdAt: true },
+      }),
+      // شارژهای آنلاین زیبال (۱۷-۱۲) — بلافاصله پس از پرداخت موفق قطعی می‌شوند
+      this.prisma.onlinePayment.findMany({
+        where: { userId, purpose: 'wallet', status: 'paid' },
+        orderBy: { createdAt: 'desc' },
+        take: TRANSACTIONS_LIMIT,
+        select: { id: true, amount: true, charge: true, paidAt: true, createdAt: true },
       }),
       this.prisma.ladderOrder.findMany({
         where: { userId },
@@ -259,6 +266,14 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
         incoming: true,
         type: 'card' as const,
         at: c.reviewedAt ?? c.createdAt,
+      })),
+      ...onlines.map((o) => ({
+        id: `online:${o.id}`,
+        title: 'شارژ کیف پول — پرداخت آنلاین (زیبال)',
+        amount: o.charge ?? o.amount,
+        incoming: true,
+        type: 'online' as const,
+        at: o.paidAt ?? o.createdAt,
       })),
       ...ladders.map((l) => ({
         id: `ladder:${l.id}`,

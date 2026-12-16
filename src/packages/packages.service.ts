@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { Prisma } from '@prisma/client';
+import type { Plan } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.module';
 import { CacheService } from '../common/cache/cache.module';
 import { AppError } from '../common/errors/app-error';
@@ -239,6 +240,28 @@ export function resolveNewUserWindow(
     maxPurchases,
     purchasesLeft,
     eligible: windowOpen && purchasesLeft > 0,
+  };
+}
+
+/** ورودی اعمال بستهٔ خریداری‌شده با پرداخت آنلاین (زیبال) — snapshot لحظه درخواست */
+export interface ApplyPaidPackageInput {
+  userId: string;
+  /** پلن از DB (یا ساخت SEED برای پلن حذف‌شده بین درخواست و پرداخت) */
+  plan: Pick<Plan, 'id' | 'key' | 'title' | 'months' | 'pakageType'>;
+  amount: number;
+  baseAmount: number;
+  discountPercent: number;
+  campaignId: string | null;
+  campaignTitle: string | null;
+  trackId: string;
+  paidAt: Date;
+  /** سند OnlinePayment همزمان در همان تراکنش علامت می‌خورد (گارد یک‌بارمصرف) */
+  zibal: {
+    paymentId: string;
+    zibalStatus: number | null;
+    result: number;
+    refNumber: string | null;
+    cardNumber: string | null;
   };
 }
 
@@ -672,6 +695,8 @@ export class PackagesService {
           baseAmount: r.baseAmount,
           discountPercent: r.discountPercent,
           campaignTitle: r.campaignTitle,
+          /** روش پرداخت (۱۷-۱۲) — card = فیش؛ zibal = آنلاین (بج UI «پرداخت آنلاین») */
+          method: r.method,
           rejectionReason: r.status === 'rejected' ? r.rejectionReason : null,
           reviewedAt: r.reviewedAt,
           startsAt: r.startsAt,
@@ -839,6 +864,110 @@ export class PackagesService {
       data: { status: 'rejected', rejectionReason: reason, reviewedBy: admin.id, reviewedAt: new Date() },
     });
     return { id: updated.id, status: updated.status };
+  }
+
+  /**
+   * اعمال «بلافاصله» بستهٔ خریداری‌شده با پرداخت آنلاین زیبال (۱۷-۱۲) — همان
+   * اثر تأیید ادمین در reviewPackageOrder، بدون فیش و بدون بازبینی:
+   *  • رزرو/تمدید: شروع از انقضای زندهٔ فعلی (اگر بستهٔ فعال دارد) وگرنه الان؛
+   *  • ردیف PackageOrder تازهٔ approved با method='zibal' — «سفارش‌های بستهٔ من»
+   *    و سهمیهٔ کمپین کاربران جدید همان شمارش قبلی را می‌بینند؛
+   *  • آگهی‌های تأییدشدهٔ مالک elevated + کش products باطل؛
+   *  • شمارنده‌های soldCount/purchaseCount کمپین بالا می‌روند (updateMany تا
+   *    حذف پلن/کمپین در فاصلهٔ پرداخت، اعمال را نشکند)؛
+   *  • پورسانت کارشناس معرف (rewardReferrer) عین تأیید ادمین ثبت می‌شود.
+   * گارد یک‌بارمصرف: آپدیت شرطی OnlinePayment (فقط سند pending) در همین تراکنش —
+   * P2025 یعنی درخواست موازی همین پرداخت را اعمال کرده؛ کل تراکنش غلتش می‌خورد.
+   */
+  async applyPaidPackageOrder(
+    input: ApplyPaidPackageInput,
+  ): Promise<{ orderId: string; startsAt: Date; expiresAt: Date }> {
+    const now = input.paidAt;
+
+    // مبنا: انقضای زندهٔ فعلی (رزرو/تمدید) یا اکنون — عین reviewPackageOrder
+    const buyer = await this.prisma.user.findUnique({
+      where: { id: input.userId },
+      select: { packageExpiresAt: true },
+    });
+    const base =
+      buyer?.packageExpiresAt && buyer.packageExpiresAt > now ? buyer.packageExpiresAt : now;
+    const expiresAt = new Date(base.getTime() + input.plan.months * MONTH_MS);
+    const z = input.zibal;
+
+    const [, order] = await this.prisma.$transaction([
+      // ۱) سند پرداخت — فقط اگر هنوز pending است (گارد یک‌بارمصرف؛ P2025 → rollback)
+      this.prisma.onlinePayment.update({
+        where: { id: z.paymentId, status: 'pending' },
+        data: {
+          status: 'paid',
+          zibalStatus: z.zibalStatus ?? null,
+          result: z.result,
+          refNumber: z.refNumber,
+          cardNumber: z.cardNumber,
+          paidAt: now,
+          verifiedAt: now,
+          appliedAt: now,
+        },
+      }),
+      // ۲) ردیف سفارش تازه — مستقیم approved (پرداخت آنلاین = تأیید فوری)
+      this.prisma.packageOrder.create({
+        data: {
+          userId: input.userId,
+          planKey: input.plan.key,
+          months: input.plan.months,
+          amount: input.amount,
+          baseAmount: input.baseAmount,
+          discountPercent: input.discountPercent,
+          campaignId: input.campaignId,
+          campaignTitle: input.discountPercent > 0 ? input.campaignTitle : null,
+          status: 'approved',
+          reviewedAt: now,
+          startsAt: base,
+          expiresAt,
+          method: 'zibal',
+          trackId: input.trackId,
+        },
+      }),
+      // ۳) فعال‌سازی/تمدید بسته روی کاربر
+      this.prisma.user.update({
+        where: { id: input.userId },
+        data: {
+          activePakageType: input.plan.pakageType,
+          packageExpiresAt: expiresAt,
+          packageStartedAt: base,
+        },
+      }),
+      // ۴) فروشنده ویژه شد — آگهی‌های تأییدشده elevated (عین تأیید ادمین)
+      this.prisma.product.updateMany({
+        where: { userId: input.userId, status: 'confirmed' },
+        data: { isElevated: true },
+      }),
+      // ۵) شمارنده‌ها — updateMany: حذف پلن/کمپین وسط پرداخت crash نمی‌دهد
+      this.prisma.plan.updateMany({
+        where: { id: input.plan.id },
+        data: { soldCount: { increment: 1 } },
+      }),
+      ...(input.campaignId
+        ? [
+            this.prisma.salesCampaign.updateMany({
+              where: { id: input.campaignId },
+              data: { purchaseCount: { increment: 1 } },
+            }),
+          ]
+        : []),
+    ]);
+
+    // سورت «مرتبط‌ترین» elevated تازه را باید ببیند
+    this.cache.invalidateTag('products');
+
+    // سهم کارشناس فروشِ معرف — عین تأیید ادمین؛ خطا اعمال را نمی‌شکند
+    await this.rewardReferrer(
+      input.userId,
+      input.amount,
+      `${input.plan.title ?? 'بسته'} — ${input.plan.months} ماهه`,
+    ).catch((err) => this.logger?.error?.('referrer reward failed', err));
+
+    return { orderId: order.id, startsAt: base, expiresAt };
   }
 
   /** سهم کارشناس فروشِ معرفِ خریدار بسته — CrmEarning + اطلاع‌رسانی */

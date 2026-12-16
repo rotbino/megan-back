@@ -197,6 +197,8 @@ model User {
   bComments       BComment[]      @relation("BCommentSeller")
   /// سفارش‌های خرید بسته اشتراک این کاربر (کارت‌به‌کارت + فیش)
   packageOrders  PackageOrder[] @relation("PackageOrderOwner")
+  /// پرداخت‌های آنلاین زیبال این کاربر (شارژ کیف + خرید بسته — ۱۷-۱۲)
+  onlinePayments OnlinePayment[] @relation("OnlinePaymentOwner")
   /// بازخورد و نیازهای این کاربر در نظرسنجی (چندتایی — /panel/survey)
   feedbackItems   FeedbackItem[]  @relation("FeedbackAuthor")
   /// موافقت‌های این کاربر با بازخورد دیگران («من هم همین را دارم»)
@@ -1042,11 +1044,74 @@ model PackageOrder {
   startsAt  DateTime? @map("starts_at")
   expiresAt DateTime? @map("expires_at")
 
+  /// روش پرداخت: card = فیش کارت‌به‌کارت (تأیید ادمین)؛ zibal = پرداخت آنلاین
+  /// (فوری approved می‌شود — بدون فیش و بدون بازبینی ادمین) — ۱۷-۱۲
+  method  String  @default("card") @map("method")
+  /// trackId زیبال — فقط method=zibal
+  trackId String? @map("track_id")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@index([status, createdAt(sort: Desc)])
   @@index([userId, createdAt(sort: Desc)])
+}
+
+/// پرداخت آنلاین زیبال (IPG — ۱۷-۱۲): شارژ کیف پول یا خرید بسته اشتراک.
+/// جریان: POST /payment/createZibalPayment (سند pending، هنوز بدون trackId) →
+/// درخواست به زیبال → ذخیره trackId → کاربر به درگاه می‌رود → بازگشت مرورگر به
+/// /payment/zibalCallback (عمومی) → وریفای سمت سرور → اعمال «بلافاصله» (شارژ
+/// کیف یا فعال‌سازی/تمدید بسته) → ریدایرکت به صفحهٔ نتیجه.
+/// کارت‌به‌کارت به‌عنوان «روش دوم» پرداخت همان ChargeOrder/PackageOrder قدیمی
+/// را نگه می‌دارد؛ این کالکشن فقط تراکنش‌های آنلاین است. اعمال یک‌بارمصرف است:
+/// آپدیت شرطی «فقط سند pending» داخل همان تراکنش اعمال (گارد P2025).
+model OnlinePayment {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @map("user_id") @db.ObjectId
+  user      User     @relation("OnlinePaymentOwner", fields: [userId], references: [id], onDelete: Cascade)
+
+  /// هدف پرداخت: wallet = شارژ کیف پول؛ package = خرید/رزرو بسته اشتراک
+  purpose  String
+  /// مبلغ قابل پرداخت (تومان) — به زیبال ×۱۰ (ریال) ارسال می‌شود؛
+  /// پاسخ وریفای باید دقیقاً همین ×۱۰ باشد وگرنه اعمال نمی‌شود
+  amount   Int
+
+  /// فقط purpose=wallet (عین ChargeOrder): کلید پکیج یا custom + شارژ اضافه
+  packageKey   String? @map("package_key")
+  bonusPercent Int?    @map("bonus_percent")
+  charge       Int?
+  /// فقط purpose=package (عین PackageOrder): snapshot پلن و کمپین لحظه درخواست
+  planKey         String? @map("plan_key")
+  months          Int?
+  baseAmount      Int?    @map("base_amount")
+  discountPercent Int?    @map("discount_percent")
+  campaignId      String? @map("campaign_id")
+  campaignTitle   String? @map("campaign_title")
+
+  /// trackId زیبال — بعد از پاسخ موفق request ذخیره می‌شود
+  trackId   String?  @unique @map("track_id")
+
+  /// pending | paid | failed | canceled | amount_mismatch
+  status      String    @default("pending")
+  /// کد وضعیت زیبال در بازگشت از درگاه (۲=پرداخت شده، ۳=لغو توسط کاربر، …)
+  zibalStatus Int?      @map("zibal_status")
+  /// کد نتیجه وریفای (۱۰۰=موفق، ۲۰۱=قبلاً تایید‌شده، ۲۰۲=ناموفق، ۲۰۳=نامعتبر)
+  result      Int?
+  /// شماره پیگیری بانکی زیبال (به‌صورت متن — از بازهٔ Int فراتر می‌رود)
+  refNumber   String?   @map("ref_number")
+  /// شماره کارت ماسک‌شده پرداخت‌کننده
+  cardNumber  String?   @map("card_number")
+  paidAt      DateTime? @map("paid_at")
+  verifiedAt  DateTime? @map("verified_at")
+  /// مهر اعمال خواستهٔ کاربر (شارژ/بسته) — همراه همان تراکنش اعمال پر می‌شود
+  appliedAt   DateTime? @map("applied_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status, createdAt(sort: Desc)])
+  @@map("online_payment")
 }
 
 /// اصلاح دستی کیف پول توسط ادمین (فاز A3) — شارژ یا کسر با دلیل.

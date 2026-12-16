@@ -24,6 +24,7 @@ import { SupportModule } from './support/support.module';
 import { CallsModule } from './calls/calls.module';
 import { WalletModule } from './wallet/wallet.module';
 import { PackagesModule } from './packages/packages.module';
+import { PaymentModule } from './payment/payment.module';
 import { SiteSettingsModule } from './site-settings/site-settings.module';
 import { BuyersModule } from './buyers/buyers.module';
 import { PushModule } from './push/push.module';
@@ -68,6 +69,7 @@ import { MarketingModule } from './marketing/marketing.module';
     CallsModule,
     WalletModule,
     PackagesModule, // بسته‌های اشتراک — خرید کارت‌به‌کارت + گیت‌ها
+    PaymentModule, // درگاه پرداخت آنلاین زیبال — شارژ کیف + خرید بسته (۱۷-۱۲)
     SiteSettingsModule, // تنظیمات پویای صورتحساب — Global (سند واحد SiteSetting)
     BuyersModule, // خریداران — دفتر خرید + دایرکتوری + پیشنهاد تامین (۳۱-۱۰)
     PushModule,

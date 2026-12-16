@@ -196,3 +196,14 @@ export const wallet = Object.freeze({
   CARD_NUMBER: process.env.WALLET_CARD_NUMBER || '6037-9975-1234-5678',
   CARD_OWNER: process.env.WALLET_CARD_OWNER || 'سعید یوسفی',
 });
+
+// ─── درگاه پرداخت آنلاین زیبال (IPG — پرداخت‌یار) ────────────────────────────
+// روش اصلی پرداخت سایت (۱۷-۱۲): شارژ کیف پول + خرید بسته اشتراک.
+// سندباکس: ZIBAL_SANDBOX=1 → مرچنت آزمایشی «zibal» (درگاه شبیه‌سازی).
+// کد مرچنت از .env هم بازنویسی‌پذیر است تا تعویض درگاه بدون تغییر کد ممکن باشد.
+export const zibal = Object.freeze({
+  MERCHANT: process.env.ZIBAL_MERCHANT || '6b219e3455436f0c848c4cf3',
+  SANDBOX: bool(process.env.ZIBAL_SANDBOX, false),
+  /** دامنهٔ عمومی سایت — callbackUrl و ریدایرکت به صفحهٔ نتیجه */
+  WEB_URL: (process.env.PUBLIC_WEB_URL ?? 'https://imach.ir').replace(/\/+$/, ''),
+});
