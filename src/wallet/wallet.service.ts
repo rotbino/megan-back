@@ -269,7 +269,7 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
       })),
       ...onlines.map((o) => ({
         id: `online:${o.id}`,
-        title: 'شارژ کیف پول — پرداخت آنلاین (زیبال)',
+        title: 'شارژ کیف پول — پرداخت آنلاین',
         amount: o.charge ?? o.amount,
         incoming: true,
         type: 'online' as const,
