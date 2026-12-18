@@ -221,7 +221,7 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
         take: TRANSACTIONS_LIMIT,
         select: { id: true, charge: true, reviewedAt: true, createdAt: true },
       }),
-      // شارژهای آنلاین زیبال (۱۷-۱۲) — بلافاصله پس از پرداخت موفق قطعی می‌شوند
+      // شارژهای آنلاین زیبال (۱۷-۱۲) — بلافاصله پس از پرداخت موفق قطعی می‌شوند [redeploy ۱۸-۱۲]
       this.prisma.onlinePayment.findMany({
         where: { userId, purpose: 'wallet', status: 'paid' },
         orderBy: { createdAt: 'desc' },
