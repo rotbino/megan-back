@@ -24,6 +24,7 @@ import { AdminActivitiesModule } from './admin-activities/admin-activities.modul
 import { AdminSettingsModule } from './admin-settings/admin-settings.module';
 import { AdsReportModule } from './ads-report/ads-report.module';
 import { AdminBackupModule } from './admin-backup/admin-backup.module';
+import { AtlasTransferModule } from './atlas-transfer/atlas-transfer.module';
 
 /**
  * ریشه پنل ادمین — تمام کد ادمین بک‌اند فقط در همین فولدر زندگی می‌کند
@@ -58,6 +59,7 @@ import { AdminBackupModule } from './admin-backup/admin-backup.module';
     AdminSettingsModule, // تنظیمات کیف شارژ و مصرف شارژ (پویا — ۳۱-۱۰)
     AdsReportModule, // گزارش آگهی‌ها روی تاکسونومی v2 — صفحهٔ مهاجرت موازی (۱۶-۱۱)
     AdminBackupModule, // بک‌آپ دیتابیس — انتقال کامل Atlas به مونگوی لوکال (۲۱-۱۱)
+    AtlasTransferModule, // انتقال تدریجی اطلس→پارس‌پک per-user + تصاویر باسکول (۱۹-۱۲)
   ],
   providers: [
     // ثبت خودکار لاگ عملیات ادمین — سراسری ولی فقط برای درخواست‌های ادمین
