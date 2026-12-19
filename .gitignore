@@ -17,7 +17,7 @@ logs/
 # فایل‌های آپلودشده درایور local (APP_PROFILE=local / STORAGE_DRIVER=local)
 # — بایت‌های کاربر، جایی در گیت ندارند
 # (لنگر ریشه: قبلا «uploads/» بود و src/uploads ماژول را هم می‌گرفت)
-/uploads/
+#/uploads/
 
 # فایل‌های پشتیبان/دامپ محلی
 *.tar.gz
