@@ -1,11 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { MongoClient, ObjectId, type Db, type Document } from 'mongodb';
 import { AppError } from '../../common/errors/app-error';
 import { cleanPascalWatermark } from '../../importer/pascal-wm-clean';
+import { isNetworkError, waitForOnline } from '../../importer/net-watch';
 
 /**
  * انتقال تدریجی اطلس → مونگوی پارس‌پک (خواستهٔ مالک ۱۹-۱۲ — پس از حذف
@@ -115,6 +116,9 @@ export interface AtlasTransferJob {
   imagesDone: number;
   imagesFailed: number;
   imagesSkipped: number;
+  /** «در انتظار شبکه» — قطعی اینترنت؛ خودکار با بازگشت اینترنت ادامه می‌یابد */
+  waitingForNet: boolean;
+  netWaitSince: string | null;
   error?: string;
   log: TransferLogLine[];
 }
@@ -189,6 +193,8 @@ export class AtlasTransferService {
       let transferred = 0;
       let failedUsers = 0;
       let imagesDone = 0;
+      let imagesFailed = 0;
+      let failedList: { userId: string; userName: string; error: string }[] = [];
       if (src.client) {
         srcUsers = await src.client.db().collection('User').countDocuments().catch(() => 0);
       }
@@ -198,10 +204,25 @@ export class AtlasTransferService {
         failedUsers = await db.collection(PROGRESS_COLL).countDocuments({ status: 'failed' }).catch(() => 0);
         const agg = await db
           .collection(PROGRESS_COLL)
-          .aggregate([{ $group: { _id: null, images: { $sum: '$imagesDone' } } }])
+          .aggregate([{ $group: { _id: null, images: { $sum: '$imagesDone' }, imgFailed: { $sum: '$imagesFailed' } } }])
           .toArray()
           .catch(() => []);
         imagesDone = Number(agg[0]?.images ?? 0);
+        imagesFailed = Number(agg[0]?.imgFailed ?? 0);
+        failedList = await db
+          .collection(PROGRESS_COLL)
+          .find({ status: 'failed' }, { projection: { userName: 1, error: 1 } })
+          .sort({ finishedAt: -1 })
+          .limit(30)
+          .toArray()
+          .then((rows) =>
+            rows.map((r) => ({
+              userId: String(r._id),
+              userName: String(r.userName ?? ''),
+              error: String(r.error ?? '').slice(0, 180),
+            })),
+          )
+          .catch(() => []);
       }
       return {
         server: {
@@ -224,7 +245,9 @@ export class AtlasTransferService {
           failed: failedUsers,
           remaining: Math.max(0, srcUsers - transferred - failedUsers),
           imagesDone,
+          imagesFailed,
         },
+        failedList,
         currentJobId: this.current?.status === 'running' ? this.current.id : null,
       };
     } finally {
@@ -256,6 +279,8 @@ export class AtlasTransferService {
       imagesDone: 0,
       imagesFailed: 0,
       imagesSkipped: 0,
+      waitingForNet: false,
+      netWaitSince: null,
       log: [logLine('جاب انتقال اطلس شروع شد')],
     };
     this.current = job;
@@ -306,6 +331,43 @@ export class AtlasTransferService {
 
   // ─── اجرا ────────────────────────────────────────────────────────────────
 
+  /**
+   * بایست تا شبکه برگردد (net-watch ایمپورتر) — با به‌روزرسانی زندهٔ جاب تا
+   * پنل «در انتظار شبکه» را نشان دهد. قطعی اینترنت = توقف موقتِ جاب، نه شکست:
+   * به محض وصل شدن، از همان کاربر ادامه می‌یابد.
+   */
+  private async waitOnline(job: AtlasTransferJob): Promise<void> {
+    const probe = async (): Promise<boolean> => {
+      try {
+        await fetch('https://www.buskool.com/', {
+          method: 'HEAD',
+          signal: AbortSignal.timeout(8_000),
+          headers: { 'User-Agent': 'megan-transfer-netwatch' },
+        });
+        return true; // هر پاسخ HTTP یعنی مسیر شبکه باز است
+      } catch {
+        return false;
+      }
+    };
+    if (await probe()) return;
+    job.waitingForNet = true;
+    job.netWaitSince = new Date().toISOString();
+    job.log.push(logLine('⚠ اینترنت قطع شد — جاب موقتاً در انتظار است؛ با وصل شدن خودکار ادامه می‌یابد', 'warn'));
+    for (;;) {
+      if (this.stopRequested) throw new Error('JOB_STOPPED');
+      await new Promise((r) => setTimeout(r, 5_000));
+      if (await probe()) break;
+    }
+    job.waitingForNet = false;
+    job.netWaitSince = null;
+    job.log.push(logLine('✓ شبکه برگشت — ادامهٔ انتقال از همان‌جا', 'success'));
+  }
+
+  /** بستن خطاهای شبکه‌ای — قطعی اینترنت شکستِ کاربر حساب نمی‌شود */
+  private isNetWait(err: unknown): boolean {
+    return isNetworkError(err) && !this.stopRequested;
+  }
+
   private async connect(url: string, timeoutMs: number) {
     if (!url) return { client: null, error: 'آدرس اتصال خالی است.' };
     const client = new MongoClient(url, { serverSelectionTimeoutMS: timeoutMs, maxPoolSize: 10 });
@@ -320,15 +382,36 @@ export class AtlasTransferService {
   }
 
   private async run(job: AtlasTransferJob, srcUrl: string, dstUrl: string, images: boolean) {
-    const src = new MongoClient(srcUrl, { serverSelectionTimeoutMS: 10_000, maxPoolSize: 20 });
-    const dst = new MongoClient(dstUrl, { serverSelectionTimeoutMS: 8_000, maxPoolSize: 20 });
+    // اتصالهای مقصد/مبدأ با net-watch — اگر وسط راه اینترنت رفت، اینجا صبر
+    // می‌کنیم نه اینکه کل جاب فیل بشود.
+    const connectWithRetry = async (url: string, ms: number): Promise<MongoClient> => {
+      for (;;) {
+        try {
+          const c = new MongoClient(url, { serverSelectionTimeoutMS: ms, maxPoolSize: 20 });
+          await c.connect();
+          await c.db('admin').command({ ping: 1 });
+          return c;
+        } catch (err) {
+          if ((err as Error).message === 'JOB_STOPPED') throw err;
+          if (!this.isNetWait(err)) throw err;
+          await this.waitOnline(job);
+        }
+      }
+    };
+    const src = await connectWithRetry(srcUrl, 10_000);
+    const dst = await connectWithRetry(dstUrl, 8_000);
     try {
-      await src.connect();
-      await dst.connect();
       const sdb = src.db();
       const ddb = dst.db(parsMongoDb());
 
-      await this.syncGlobals(job, sdb, ddb);
+      try {
+        await this.syncGlobals(job, sdb, ddb);
+      } catch (err) {
+        if ((err as Error).message === 'JOB_STOPPED' || !this.isNetWait(err)) throw err;
+        await this.waitOnline(job);
+        // سراسری‌ها یک‌بار دیگر — idempotent است
+        await this.syncGlobals(job, sdb, ddb);
+      }
 
       let cursor = job.offset;
       let processed = 0;
@@ -374,30 +457,54 @@ export class AtlasTransferService {
             imagesSkipped: 0,
             startedAt: new Date().toISOString(),
           };
-          try {
-            const docs = await this.transferUserDocs(sdb, ddb, user);
-            let img = { done: 0, failed: 0, skipped: 0 };
-            if (images) {
-              img = await this.transferUserImages(sdb, user);
+          // خواندن وضعیت قبلاً شکست‌خورده — retried می‌شود (نه skip دائمی)
+          const prevFailed = existing?.status === 'failed';
+          if (prevFailed) {
+            job.log.push(logLine(`↻ ${userName} قبلاً شکست خورده بود — تلاش مجدد`, 'info'));
+          }
+          // تلاش با تحمل قطعی شبکه: خطای شبکه‌ای = انتظار تا وصل شدن و ادامهٔ
+          // همان کاربر؛ فقط خطای منطقی شکست واقعی حساب می‌شود.
+          const attemptUser = async (): Promise<void> => {
+            for (;;) {
+              try {
+                const docs = await this.transferUserDocs(sdb, ddb, user);
+                let img = { done: 0, failed: 0, skipped: 0 };
+                if (images) {
+                  img = await this.transferUserImages(sdb, user);
+                }
+                await progColl.updateOne(
+                  { _id: uid as never },
+                  { $set: { ...base, status: 'done', docs, ...img, finishedAt: new Date().toISOString() } },
+                  { upsert: true },
+                );
+                job.usersDone++;
+                job.docsCopied += docs;
+                job.imagesDone += img.done;
+                job.imagesFailed += img.failed;
+                job.imagesSkipped += img.skipped;
+                consecutiveFails = 0;
+                job.log.push(
+                  logLine(
+                    `✔ ${userName}${bUserName ? ` (@${bUserName})` : ''} — ${docs} سند` +
+                      (images
+                        ? `، ${img.done} تصویر${img.failed ? ` (${img.failed} خطا)` : ''}`
+                        : ''),
+                    'success',
+                  ),
+                );
+                return;
+              } catch (err) {
+                if ((err as Error).message === 'JOB_STOPPED') throw err;
+                if (this.isNetWait(err)) {
+                  await this.waitOnline(job);
+                  continue; // همان کاربر از نو — upsertها idempotentاند
+                }
+                throw err;
+              }
             }
-            await progColl.updateOne(
-              { _id: uid as never },
-              { $set: { ...base, status: 'done', docs, ...img, finishedAt: new Date().toISOString() } },
-              { upsert: true },
-            );
-            job.usersDone++;
-            job.docsCopied += docs;
-            job.imagesDone += img.done;
-            job.imagesFailed += img.failed;
-            job.imagesSkipped += img.skipped;
-            consecutiveFails = 0;
-            job.log.push(
-              logLine(
-                `✔ ${userName}${bUserName ? ` (@${bUserName})` : ''} — ${docs} سند` +
-                  (images ? `، ${img.done} تصویر${img.failed ? ` (${img.failed} خطا)` : ''}` : ''),
-                'success',
-              ),
-            );
+          };
+          try {
+            await attemptUser();
           } catch (err) {
             if ((err as Error).message === 'JOB_STOPPED') throw err;
             const reason = String((err as Error).message ?? err).slice(0, 300);
@@ -619,8 +726,10 @@ export class AtlasTransferService {
   }
 
   /**
-   * تصاویر کاربر — دانلود از سرچشمهٔ باسکول + حذف واترمارک پاسکال + ذخیره روی
-   * دیسک سرور با همان storage_key (عین پایپ‌لاین بازسازی). فایل موجود = رد.
+   * تصاویر کاربر — دانلود از سرچشمهٔ باسکول + حذف واترمارک پاسکال + ریسایز
+   * (اصلی ۱۲۰۰px + تامبنیل ۵۰۰px — عین پایپ‌لاین reimport-buskool-images) و
+   * ذخیره روی دیسک سرور با همان storage_key/thumb_storage_key. فایل موجود = رد.
+   * قطعی اینترنت وسط دانلود: با net-watch صبر و تلاش مجددِ همان فایل.
    */
   private async transferUserImages(sdb: Db, user: Document) {
     const uid = user._id;
@@ -643,19 +752,24 @@ export class AtlasTransferService {
     let skipped = 0;
 
     for (const f of files) {
+      if (this.stopRequested) throw new Error('JOB_STOPPED');
+      await this.waitWhilePaused();
       const key = f.storage_key as string | null;
+      const thumbKey = (f.thumb_storage_key as string | null) ?? null;
       const originalUrl = (f.metadata as { originalUrl?: string } | null)?.originalUrl;
       if (!key || !originalUrl) {
         skipped++;
         continue;
       }
       const abs = join(process.cwd(), uploadRoot, key);
-      if (existsSync(abs)) {
+      const thumbAbs = thumbKey ? join(process.cwd(), uploadRoot, thumbKey) : null;
+      if (existsSync(abs) && (!thumbAbs || existsSync(thumbAbs))) {
         skipped++;
         continue;
       }
       try {
-        const buf = await this.fetchImage(originalUrl);
+        // دانلود با تحمل قطعی شبکه — همان فایل پس از وصل شدن دوباره
+        const buf = await this.fetchImageNet(originalUrl);
         if (!buf) {
           failed++;
           continue;
@@ -669,14 +783,70 @@ export class AtlasTransferService {
           const wm = await cleanPascalWatermark(buf);
           if (wm.status === 'removed') out = wm.buf;
         }
+        // ریسایز عین پایپ‌لاین بازسازی: اصلی + تامبنیل — اگر تامبنیل کلیدش
+        // موجود است وگرنه از همان اصلی کوچک می‌شود (جدول‌های قدیمی)
+        const built = await this.buildImageVariants(out, thumbAbs !== null);
         await mkdir(dirname(abs), { recursive: true });
-        await writeFile(abs, out);
+        await this.atomicWrite(abs, built.main);
+        if (thumbAbs && built.thumb) {
+          await mkdir(dirname(thumbAbs), { recursive: true });
+          await this.atomicWrite(thumbAbs, built.thumb);
+        }
         done++;
-      } catch {
+      } catch (err) {
+        if ((err as Error).message === 'JOB_STOPPED') throw err;
         failed++;
       }
     }
     return { done, failed, skipped };
+  }
+
+  /** ریسایز اصلی/تامبنیل — عین encodeMain/encodeThumb اسکریپت بازسازی */
+  private async buildImageVariants(buf: Buffer, withThumb: boolean): Promise<{ main: Buffer; thumb: Buffer | null }> {
+    try {
+      const sharp = (await import('sharp')).default;
+      const main = await sharp(buf)
+        .rotate()
+        .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true })
+        .toFormat('jpeg', { quality: 84, mozjpeg: true })
+        .toBuffer();
+      let thumb: Buffer | null = null;
+      if (withThumb) {
+        thumb = await sharp(buf)
+          .rotate()
+          .resize(500, 500, { fit: 'inside', withoutEnlargement: true })
+          .toFormat('jpeg', { quality: 78, mozjpeg: true })
+          .toBuffer();
+      }
+      return { main, thumb };
+    } catch {
+      // sharp روی این تصویر خطا داد (فرمت عجیب؟) — عین خودش بنشیند
+      return { main: buf, thumb: null };
+    }
+  }
+
+  /** نوشتن اتمیک — فایل نیمه‌کاره هرگز «موجود» دیده نمی‌شود (resume سالم) */
+  private async atomicWrite(abs: string, data: Buffer): Promise<void> {
+    const part = `${abs}.part`;
+    await writeFile(part, data);
+    await rename(part, abs);
+  }
+
+  /**
+   * دانلود تصویر با هدر مرورگر — با net-watch: قطعی اینترنت یعنی صبر تا
+   * وصل شدن و ادامهٔ همان دانلود؛ خطای محتوایی (۴۰۴/HTML/بزرگ‌تر از سقف) بعد
+   * از تلاش سبک، شکست همان فایل است و جاب ادامه می‌یابد.
+   */
+  private async fetchImageNet(url: string): Promise<Buffer | null> {
+    for (;;) {
+      try {
+        return await this.fetchImage(url);
+      } catch (err) {
+        if ((err as Error).message === 'JOB_STOPPED') throw err;
+        if (!this.isNetWait(err)) throw err;
+        await this.waitOnline(this.current as AtlasTransferJob);
+      }
+    }
   }
 
   /** دانلود تصویر با هدر مرورگر — تکرار سبک روی خطای شبکه */
