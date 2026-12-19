@@ -266,12 +266,30 @@ export class AtlasTransferService {
     const dstUrl = parsMongoUrl();
     if (!srcUrl) throw AppError.badRequest('DATABASE_URL تنظیم نشده است.', 'ATLAS_NO_SOURCE');
 
+    // محاسبهٔ offset: اگر dto.offset داده نشده، از پیشرفت ذخیره‌شده در مقصد
+    // (تعداد کاربران done + failed) شروع می‌کنیم تا از اول لیست تکرار نشود.
+    let offset = Math.max(0, Number(dto.offset) || 0);
+    if (dto.offset == null) {
+      try {
+        const dst = await this.connect(dstUrl, 5000);
+        if (dst.client) {
+          const ddb = dst.client.db(parsMongoDb());
+          offset = await ddb
+              .collection(PROGRESS_COLL)
+              .countDocuments({ status: { $in: ['done', 'failed'] } });
+          await dst.client.close().catch(() => {});
+        }
+      } catch {
+        // اگر مقصد در دسترس نبود، از ۰ شروع می‌کنیم — run() خودش خطا را مدیریت می‌کند
+      }
+    }
+
     const job: AtlasTransferJob = {
       id: randomUUID(),
       status: 'running',
       startedAt: new Date().toISOString(),
       limit: Math.max(1, Math.min(Number(dto.limit) || 10, 100000)),
-      offset: Math.max(0, Number(dto.offset) || 0),
+      offset,
       usersDone: 0,
       usersFailed: 0,
       usersSkipped: 0,
@@ -281,7 +299,7 @@ export class AtlasTransferService {
       imagesSkipped: 0,
       waitingForNet: false,
       netWaitSince: null,
-      log: [logLine('جاب انتقال اطلس شروع شد')],
+      log: [logLine(`جاب انتقال اطلس شروع شد — از ردیف ${offset}`)],
     };
     this.current = job;
     this.stopRequested = false;
@@ -382,8 +400,6 @@ export class AtlasTransferService {
   }
 
   private async run(job: AtlasTransferJob, srcUrl: string, dstUrl: string, images: boolean) {
-    // اتصالهای مقصد/مبدأ با net-watch — اگر وسط راه اینترنت رفت، اینجا صبر
-    // می‌کنیم نه اینکه کل جاب فیل بشود.
     const connectWithRetry = async (url: string, ms: number): Promise<MongoClient> => {
       for (;;) {
         try {
@@ -409,42 +425,46 @@ export class AtlasTransferService {
       } catch (err) {
         if ((err as Error).message === 'JOB_STOPPED' || !this.isNetWait(err)) throw err;
         await this.waitOnline(job);
-        // سراسری‌ها یک‌بار دیگر — idempotent است
         await this.syncGlobals(job, sdb, ddb);
       }
 
       let cursor = job.offset;
       let processed = 0;
       let consecutiveFails = 0;
+      const progColl = ddb.collection(PROGRESS_COLL);
 
       while (processed < job.limit) {
         if (this.stopRequested) throw new Error('JOB_STOPPED');
         await this.waitWhilePaused();
 
         const batch = await sdb
-          .collection('User')
-          .find({})
-          .sort({ _id: 1 })
-          .skip(cursor)
-          .limit(Math.min(50, job.limit - processed))
-          .toArray();
+            .collection('User')
+            .find({})
+            .sort({ _id: 1 })
+            .skip(cursor)
+            .limit(Math.min(50, job.limit - processed))
+            .toArray();
         if (!batch.length) {
           job.log.push(logLine('به انتهای لیست کاربران اطلس رسیدیم ✓', 'success'));
           break;
         }
 
         for (const user of batch) {
+          if (processed >= job.limit) break;
           if (this.stopRequested) break;
           await this.waitWhilePaused();
+
           const uid = user._id;
           const userName = String(user.user_name ?? '');
           const bUserName = (user.b_user_name as string) ?? null;
-          const progColl = ddb.collection(PROGRESS_COLL);
 
-          // قبلاً کامل انجام شده — رد
+          // قبلاً کامل انجام شده — رد، اما cursor/processed جلو می‌روند
           const existing = await progColl.findOne({ _id: uid as never });
           if (existing?.status === 'done') {
             job.usersSkipped++;
+            processed++;
+            cursor++;
+            job.offset = cursor;
             continue;
           }
 
@@ -457,13 +477,10 @@ export class AtlasTransferService {
             imagesSkipped: 0,
             startedAt: new Date().toISOString(),
           };
-          // خواندن وضعیت قبلاً شکست‌خورده — retried می‌شود (نه skip دائمی)
-          const prevFailed = existing?.status === 'failed';
-          if (prevFailed) {
+          if (existing?.status === 'failed') {
             job.log.push(logLine(`↻ ${userName} قبلاً شکست خورده بود — تلاش مجدد`, 'info'));
           }
-          // تلاش با تحمل قطعی شبکه: خطای شبکه‌ای = انتظار تا وصل شدن و ادامهٔ
-          // همان کاربر؛ فقط خطای منطقی شکست واقعی حساب می‌شود.
+
           const attemptUser = async (): Promise<void> => {
             for (;;) {
               try {
@@ -473,9 +490,9 @@ export class AtlasTransferService {
                   img = await this.transferUserImages(sdb, user);
                 }
                 await progColl.updateOne(
-                  { _id: uid as never },
-                  { $set: { ...base, status: 'done', docs, ...img, finishedAt: new Date().toISOString() } },
-                  { upsert: true },
+                    { _id: uid as never },
+                    { $set: { ...base, status: 'done', docs, ...img, finishedAt: new Date().toISOString() } },
+                    { upsert: true },
                 );
                 job.usersDone++;
                 job.docsCopied += docs;
@@ -484,46 +501,48 @@ export class AtlasTransferService {
                 job.imagesSkipped += img.skipped;
                 consecutiveFails = 0;
                 job.log.push(
-                  logLine(
-                    `✔ ${userName}${bUserName ? ` (@${bUserName})` : ''} — ${docs} سند` +
-                      (images
-                        ? `، ${img.done} تصویر${img.failed ? ` (${img.failed} خطا)` : ''}`
-                        : ''),
-                    'success',
-                  ),
+                    logLine(
+                        `✔ ${userName}${bUserName ? ` (@${bUserName})` : ''} — ${docs} سند` +
+                        (images
+                            ? `، ${img.done} تصویر${img.failed ? ` (${img.failed} خطا)` : ''}`
+                            : ''),
+                        'success',
+                    ),
                 );
                 return;
               } catch (err) {
                 if ((err as Error).message === 'JOB_STOPPED') throw err;
                 if (this.isNetWait(err)) {
                   await this.waitOnline(job);
-                  continue; // همان کاربر از نو — upsertها idempotentاند
+                  continue;
                 }
                 throw err;
               }
             }
           };
+
           try {
             await attemptUser();
           } catch (err) {
             if ((err as Error).message === 'JOB_STOPPED') throw err;
             const reason = String((err as Error).message ?? err).slice(0, 300);
             await progColl
-              .updateOne(
-                { _id: uid as never },
-                { $set: { ...base, status: 'failed', error: reason, finishedAt: new Date().toISOString() } },
-                { upsert: true },
-              )
-              .catch(() => {});
+                .updateOne(
+                    { _id: uid as never },
+                    { $set: { ...base, status: 'failed', error: reason, finishedAt: new Date().toISOString() } },
+                    { upsert: true },
+                )
+                .catch(() => {});
             job.usersFailed++;
             consecutiveFails++;
             job.log.push(logLine(`✖ ${userName}: ${reason} — ذخیره شد، ادامه با کاربر بعدی`, 'error'));
             if (consecutiveFails >= 10) {
               throw new Error(
-                `${consecutiveFails} شکست پیاپی — احتمالاً مشکل سیستمی؛ جاب متوقف شد. خطاها ذخیره‌اند؛ پس از رفع مشکل دوباره start کنید.`,
+                  `${consecutiveFails} شکست پیاپی — احتمالاً مشکل سیستمی؛ جاب متوقف شد. خطاها ذخیره‌اند؛ پس از رفع مشکل دوباره start کنید.`,
               );
             }
           }
+
           processed++;
           cursor++;
           job.offset = cursor;
