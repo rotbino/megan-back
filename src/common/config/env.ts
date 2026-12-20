@@ -79,11 +79,25 @@ function resolveDatabaseUrl(): string {
   return required('DATABASE_URL', process.env.DATABASE_URL);
 }
 
-/** آدرس مونگوی لوکال پارس‌پک — PARS_MONGO_URL + PARS_MONGO_DB */
+/** آدرس مونگوی لوکال پارس‌پک — PARS_MONGO_URL + PARS_MONGO_DB
+ *  (با URL parse، نه regex — نسخهٔ regex می‌برید hostname را هم و آدرس
+ *  غلط «mongodb://megan_online_db» می‌ساخت → Prisma هیچ‌وقت وصل نمی‌شد
+ *  و لاگین ادمین در لودینگ می‌ماند؛ ۲۰-۱۲) */
 function localDbUrl(): string {
-  const url = process.env.PARS_MONGO_URL || 'mongodb://127.0.0.1:27017';
   const db = process.env.PARS_MONGO_DB || 'megan_online_db';
-  return `${url.replace(/\/+$/, '').replace(/\/[^/]+$/, '')}/${db}`;
+  const raw = (process.env.PARS_MONGO_URL || 'mongodb://127.0.0.1:27017').trim();
+  try {
+    const u = new URL(raw);
+    // بدون مسیر (یا فقط /) → نام دیتابیس را اضافه کن؛ مسیر هست → همان
+    if (!u.pathname || u.pathname === '/') {
+      u.pathname = `/${db}`;
+      return u.toString().replace(/\/$/, '');
+    }
+    return raw.replace(/\/+$/, '');
+  } catch {
+    // آدرس غیراستاندارد — ساده بچسبان
+    return `${raw.replace(/\/+$/, '')}/${db}`;
+  }
 }
 
 const DATABASE_URL = resolveDatabaseUrl();
