@@ -375,7 +375,16 @@ export class AdsReportService {
 
   /** POST /admin/ads-report/getTree — درخت v2 با شمار آگهی هر گره
    *  (۱۴-۱۲ — کندی لود اول صفحهٔ فیلتر: ۶۰ث → ۵دقیقه؛ ابطال همان‌گونه
-   *  با تگ products روی هر mutation آگهی فوری است) */
+   *  با تگ products روی هر mutation آگهی فوری است)
+   *  (۲۱-۱۲ — بگ شمارش سایدبار /product-list خواستهٔ مالک: «اعداد با تعداد
+   *  آگهی‌های واقعی تناسب ندارد») قبلاً فقط groupBy(subCategoryId) بدون
+   *  فیلتر وضعیت بود؛ دو عیب: ۱) آگهی‌هایی که فقط category_id دارند (سند
+   *  خامِ منتقل‌شده از اطلس، بی sub_category_id) از شمارش می‌افتادند در
+   *  حالی که لیستِ همان گره با OR(sub, cat) آنها را نشان می‌داد (درخت ۶۴
+   *  می‌گفت، لیست واقعی ۸۶!) ۲) وضعیت‌های غیر confirmed هم شمرده می‌شدند.
+   *  حالت شمارش = عین منطق resolveKey لیست عمومی: هر آگهی یک‌بار با کلید
+   *  اثربخش resolveKey(sub) ?? resolveKey(cat) و فقط confirmed — عدد هر
+   *  گره از این پس دقیقاً همان چیزی است که کاربر با کلیک می‌بیند. */
   async getTree() {
     return this.cache.wrap(
       'ads-report:tree:v2',
@@ -386,24 +395,24 @@ export class AdsReportService {
         unmapped: number;
         roots: TaxonomyCountNode[];
       }> => {
-        const bySub = await this.prisma.product.groupBy({
-          by: ['subCategoryId'],
-          _count: { _all: true },
+        // select خام — findMany مثل mapRows لیست، سندهای بی‌فیلد را هم
+        // برمی‌گرداند (groupBy اسنادِ فاقد فیلد را می‌انداخت = ریشهٔ بگ)
+        const rows = await this.prisma.product.findMany({
+          where: { status: 'confirmed' },
+          select: { subCategoryId: true, categoryId: true },
         });
 
         const counts = new Map<string, number>();
         let mapped = 0;
-        let total = 0;
-        for (const g of bySub) {
-          const c = g._count._all;
-          total += c;
-          const key = this.resolveKey(g.subCategoryId);
+        const total = rows.length;
+        for (const p of rows) {
+          const key = this.resolveKey(p.subCategoryId) ?? this.resolveKey(p.categoryId);
           if (!key) continue;
-          mapped += c;
+          mapped++;
           const chain = key.split('.');
           for (let i = 1; i <= chain.length; i++) {
             const k = chain.slice(0, i).join('.');
-            counts.set(k, (counts.get(k) ?? 0) + c);
+            counts.set(k, (counts.get(k) ?? 0) + 1);
           }
         }
 
