@@ -103,6 +103,30 @@ export interface TransferLogLine {
   level: 'info' | 'warn' | 'success' | 'error';
 }
 
+/** اطلاعات یک تصویر ناکام — در سند پیشرفت کاربر می‌ماند تا جاب‌های بعدی بدانند چند بار تلاش شده */
+export interface FailedImageInfo {
+  key: string;
+  /** related_id رشته‌ای — برای لاگ (#آگهی) */
+  relId?: string;
+  /** دلیل آخرین شکست (۴۰۴، not-image، …) */
+  reason?: string;
+  /** چند بار تا حالا از سرچشمه نیامده — ۳ یعنی «مرده» و دیگر تلاش نمی‌شود */
+  tries: number;
+  url?: string;
+}
+
+/** نتیجهٔ انتقال تصاویر یک کاربر */
+export interface TransferImagesResult {
+  done: number;
+  /** شکست گذرا — جاب بعدی دوباره تلاش می‌کند */
+  failed: number;
+  skipped: number;
+  /** تصاویر «مرده» — سرچشمه پس از تلاش‌های مکرر جواب نمی‌دهد؛ رها شده‌اند */
+  dead: number;
+  /** همهٔ شکست‌های باز (برای جاب‌های بعدی در سند پیشرفت ذخیره می‌شود) */
+  failedImages: FailedImageInfo[];
+}
+
 export interface AtlasTransferJob {
   id: string;
   status: 'running' | 'done' | 'failed' | 'stopped';
@@ -117,6 +141,10 @@ export interface AtlasTransferJob {
   imagesDone: number;
   imagesFailed: number;
   imagesSkipped: number;
+  /** تصاویر «مرده» — پس از ۳ تلاش از سرچشمه رها شده‌اند (آگهی تصویر پیش‌فرض نشان می‌دهد) */
+  imagesDead: number;
+  /** کاربران ناقص/شکست‌خوردهٔ بازتلاش‌شدهٔ ابتدای همین جاب — جدا از سهمیهٔ limit */
+  retriedUsers: number;
   /** «در انتظار شبکه» — قطعی اینترنت؛ خودکار با بازگشت اینترنت ادامه می‌یابد */
   waitingForNet: boolean;
   netWaitSince: string | null;
@@ -217,6 +245,7 @@ export class AtlasTransferService {
       let partialUsers = 0;
       let imagesDone = 0;
       let imagesFailed = 0;
+      let imagesDead = 0;
       let failedList: { userId: string; userName: string; error: string }[] = [];
       if (src.client) {
         srcUsers = await src.client.db().collection('User').countDocuments().catch(() => 0);
@@ -229,11 +258,21 @@ export class AtlasTransferService {
         partialUsers = await db.collection(PROGRESS_COLL).countDocuments({ status: 'partialImages' }).catch(() => 0);
         const agg = await db
             .collection(PROGRESS_COLL)
-            .aggregate([{ $group: { _id: null, images: { $sum: '$imagesDone' }, imgFailed: { $sum: '$imagesFailed' } } }])
+            .aggregate([
+              {
+                $group: {
+                  _id: null,
+                  images: { $sum: '$imagesDone' },
+                  imgFailed: { $sum: '$imagesFailed' },
+                  imgDead: { $sum: '$imagesDead' },
+                },
+              },
+            ])
             .toArray()
             .catch(() => []);
         imagesDone = Number(agg[0]?.images ?? 0);
         imagesFailed = Number(agg[0]?.imgFailed ?? 0);
+        imagesDead = Number(agg[0]?.imgDead ?? 0);
         failedList = await db
             .collection(PROGRESS_COLL)
             .find({ status: 'failed' }, { projection: { userName: 1, error: 1 } })
@@ -272,6 +311,7 @@ export class AtlasTransferService {
           remaining: Math.max(0, srcUsers - transferred - failedUsers - partialUsers),
           imagesDone,
           imagesFailed,
+          imagesDead,
         },
         failedList,
         currentJobId: this.current?.status === 'running' ? this.current.id : null,
@@ -333,6 +373,8 @@ export class AtlasTransferService {
       imagesDone: 0,
       imagesFailed: 0,
       imagesSkipped: 0,
+      imagesDead: 0,
+      retriedUsers: 0,
       waitingForNet: false,
       netWaitSince: null,
       log: [logLine('جاب انتقال اطلس شروع شد')],
@@ -369,6 +411,7 @@ export class AtlasTransferService {
   pause(jobId: string) {
     if (this.current?.id === jobId) {
       this.pauseRequested = true;
+      this.paused = true;
       return { paused: true, status: this.current.status };
     }
     return { paused: false, status: 'unknown' };
@@ -391,9 +434,10 @@ export class AtlasTransferService {
    * به محض وصل شدن، از همان کاربر ادامه می‌یابد.
    */
   private async waitOnline(job: AtlasTransferJob): Promise<void> {
+    const probeUrl = process.env.NET_PROBE_URL?.trim() || 'https://www.buskool.com/';
     const probe = async (): Promise<boolean> => {
       try {
-        await fetch('https://www.buskool.com/', {
+        await fetch(probeUrl, {
           method: 'HEAD',
           signal: AbortSignal.timeout(8_000),
           headers: { 'User-Agent': 'megan-transfer-netwatch' },
@@ -474,39 +518,66 @@ export class AtlasTransferService {
       // کاربر جدیدی منتقل نمی‌شد («هیچ کاربری ایمپورت نمی‌شود»).
       let lastSeenId: ObjectId | null = await this.readBookmark(ddb);
       if (job.offset > 0) {
-        job.log.push(logLine(`offset=${job.offset} داده شده — bookmark نادیده گرفته شد`, 'warn'));
-      } else if (!lastSeenId) {
+        // خواستهٔ صریح «از اول» — bookmark نادیده گرفته می‌شود؛ کاربران done
+        // به‌سریع skip می‌شوند (به سهمیه نمی‌خورند) تا به نخستین کاربر تازه برسیم
+        lastSeenId = null;
+        job.log.push(logLine(`offset=${job.offset} داده شد — bookmark نادیده گرفته شد؛ از ابتدای لیست`, 'warn'));
+      } else if (lastSeenId) {
+        job.log.push(logLine('ادامه از bookmark ذخیره‌شده (آخرین کاربر دیده‌شدهٔ جاب قبل)', 'info'));
+      } else {
         job.log.push(logLine('bookmark یافت نشد — از ابتدای لیست شروع می‌کنیم', 'info'));
       }
       let processed = 0; // فقط کاربران واقعاً تلاش‌شده — skip به limit نمی‌خورد
       let consecutiveFails = 0;
       const progColl = ddb.collection(PROGRESS_COLL);
 
-      // Sweep ابتدای جاب: کاربران partialImages/failedِ «جاافتاده از
-      // bookmark» (مثلاً وقتی جاب قبلی بعد از شکست تصویر bookmark را جلو
-      // برده) — بدون این، جاب جدید فقط _id > bookmark می‌بیند و کاربرِ
-      // ناقصِ پشتِ bookmark هرگز retry نمی‌شد (بگ آگهی‌های بی‌تصویر ۲۰-۱۲).
+      // Sweep ابتدای جاب: بازتلاش کاربران ناقص/شکست‌خورده — «جدا از سهمیهٔ
+      // اصلی» (بگ ۲۰-۱۲ شب: sweep به همان limit می‌خورد و یک کاربرِ ناقصِ
+      // همیشه-ناکام می‌توانست هر جاب را ببلعد؛ در نتیجه هیچ کاربر جدیدی
+      // منتقل نمی‌شد). اسناد ناقص‌ها upsert سریع است و فقط تصاویر جاافتاده
+      // (روی دیسک نیستند و «مرده» هم اعلام نشده‌اند) دوباره دانلود می‌شوند.
+      const SWEEP_BUDGET = 200;
       const sweep = await progColl
           .find({ status: { $in: ['partialImages', 'failed'] } }, { projection: { _id: 1, userName: 1 } })
-          .limit(1000)
+          .limit(SWEEP_BUDGET)
           .toArray()
           .catch(() => []);
       if (sweep.length) {
-        job.log.push(logLine(`جویای کاربران ناقص/شکست‌خورده: ${sweep.length} نفر — تلاش مجدد قبل از ادامه`, 'info'));
+        job.log.push(logLine(`بازتلاش ${sweep.length} کاربر ناقص/شکست‌خورده — جدا از سهمیهٔ اصلی`, 'info'));
         const retryUsers = await sdb
             .collection('User')
             .find({ _id: { $in: sweep.map((r) => r._id as never) } })
-            .toArray();
-        for (const user of retryUsers) {
-          if (processed >= job.limit || this.stopRequested) break;
-          await this.waitWhilePaused();
-          // همان مسیر عادیِ یک کاربر — docsCopy سریع (upsert)، فقط تصاویرِ
-          // ناکام (روی دیسک نیستند) دوباره دانلود می‌شوند؛ bookmark جلو
-          // نمی‌رود چون کاربر پشت bookmark است.
-          await this.transferOneUser(job, user, sdb, ddb, progColl, images, ddb);
-          processed++;
+            .toArray()
+            .catch(() => [] as Document[]);
+        if (retryUsers.length < sweep.length) {
+          // کاربر پیشرفت‌دار که در مبدأ دیگر نیست — «gone» تا هر جاب سراغش نیاید
+          const present = new Set(retryUsers.map((u) => String(u._id)));
+          for (const row of sweep) {
+            const sid = String(row._id);
+            if (present.has(sid) || !/^[0-9a-f]{24}$/i.test(sid)) continue;
+            await progColl
+                .updateOne(
+                    { _id: new ObjectId(sid) as never },
+                    { $set: { status: 'gone', finishedAt: new Date().toISOString() } },
+                )
+                .catch(() => {});
+            job.log.push(
+                logLine(
+                    `کاربر «${String((row as { userName?: string }).userName ?? sid)}» در مبدأ نیست — از بازتلاش‌ها حذف شد`,
+                    'warn',
+                ),
+            );
+          }
         }
-        job.log.push(logLine('جویای ناقص‌ها تمام شد — ادامهٔ مسیر عادی', 'info'));
+        for (const user of retryUsers) {
+          if (this.stopRequested) break;
+          await this.waitWhilePaused();
+          // همان مسیر عادیِ یک کاربر — docs سریع (upsert)، فقط تصاویر ناکام
+          // دوباره دانلود می‌شوند؛ bookmark جلو نمی‌رود (کاربر پشت bookmark است)
+          const outcome = await this.transferOneUser(job, user, sdb, ddb, progColl, images, ddb);
+          if (outcome !== 'skipped') job.retriedUsers++;
+        }
+        job.log.push(logLine('بازتلاش ناقص‌ها تمام شد — ادامهٔ مسیر عادی', 'info'));
       }
 
       while (processed < job.limit) {
@@ -540,14 +611,32 @@ export class AtlasTransferService {
           lastSeenId = uid;
           await this.saveBookmark(ddb, lastSeenId).catch(() => {});
 
-          await this.transferOneUser(job, user, sdb, ddb, progColl, images, ddb);
+          const outcome = await this.transferOneUser(job, user, sdb, ddb, progColl, images, ddb);
+          if (outcome === 'skipped') {
+            // قبلاً کامل شده — به سهمیهٔ جاب کسر نمی‌شود (خواستهٔ مالک:
+            // limit=۱۰۰۰ یعنی ۱۰۰۰ کاربر «جدید»)
+            if (job.usersSkipped > 0 && job.usersSkipped % 1000 === 0) {
+              job.log.push(logLine(`… ${job.usersSkipped.toLocaleString('fa-IR')} کاربر قبلاً کامل شده و رد شد`, 'info'));
+            }
+            continue;
+          }
           processed++;
+          job.usersDone++;
         }
         if (this.stopRequested) throw new Error('JOB_STOPPED');
       }
 
       job.status = 'done';
-      job.log.push(logLine('جاب انتقال به پایان رسید ✓', 'success'));
+      job.log.push(
+          logLine(
+              `جاب انتقال به پایان رسید ✓ — ${job.usersDone} کاربر جدید` +
+              (job.retriedUsers ? ` + ${job.retriedUsers} بازتلاش ناقص‌ها` : '') +
+              `، ${job.docsCopied.toLocaleString('fa-IR')} سند، ${job.imagesDone} تصویر` +
+              (job.imagesFailed ? `، ${job.imagesFailed} ناکام` : '') +
+              (job.imagesDead ? `، ${job.imagesDead} مردهٔ سرچشمه` : ''),
+              'success',
+          ),
+      );
     } catch (err) {
       if ((err as Error).message === 'JOB_STOPPED') {
         job.status = 'stopped';
@@ -568,7 +657,8 @@ export class AtlasTransferService {
   /**
    * انتقال کامل یک کاربر — مسیر مشترکِ حلقهٔ عادی و sweep ناقص‌ها:
    * skip نسخه‌های done، تلاش با تحمل قطعی شبکه، ثبت done/partialImages/
-   * failed در کالکشن پیشرفت و لاگ زندهٔ هر مرحله.
+   * failed در کالکشن پیشرفت و لاگ زندهٔ هر مرحله. خروجی «skipped» یعنی
+   * کاربر قبلاً کامل شده و به سهمیهٔ جاب حساب نمی‌شود.
    */
   private async transferOneUser(
       job: AtlasTransferJob,
@@ -578,18 +668,18 @@ export class AtlasTransferService {
       progColl: ReturnType<Db['collection']>,
       images: boolean,
       ddbForBookmark: Db,
-  ): Promise<void> {
+  ): Promise<'skipped' | 'processed'> {
     const uid = user._id;
     const userName = String(user.user_name ?? '');
     const bUserName = (user.b_user_name as string) ?? null;
 
-    // قبلاً کامل انجام شده — رد؛ به limit کسر نمی‌شود (بگ ۲۰-۱۲:
-    // جاب limit=10 با ۱۰ کاربر done فقط skip می‌کرد و می‌بُوخت).
-    // partialImages = اسناد آمده ولی تصویری ناکام مانده — تلاش مجدد.
+    // قبلاً کامل انجام شده — رد؛ به limit کسر نمی‌شود (خواستهٔ مالک ۲۰-۱۲:
+    // جاب limit=۱۰۰۰ یعنی ۱۰۰۰ کاربر جدید). partialImages = اسناد آمده
+    // ولی تصویرِ گذراً ناکام مانده — تلاش مجدد.
     const existing = await progColl.findOne({ _id: uid as never });
     if (existing?.status === 'done') {
       job.usersSkipped++;
-      return;
+      return 'skipped';
     }
     if (existing?.status === 'partialImages') {
       job.log.push(logLine(`↻ ${userName}: تصاویر ناکام دارد — تلاش مجدد دانلود`, 'info'));
@@ -597,6 +687,21 @@ export class AtlasTransferService {
       job.log.push(
           logLine(`⏳ در حال ایمپورت کاربر «${userName}»${bUserName ? ` (@${bUserName})` : ''}…`, 'info'),
       );
+    }
+    if (existing?.status === 'failed') {
+      job.log.push(logLine(`↻ ${userName} قبلاً شکست خورده بود — تلاش مجدد`, 'info'));
+    }
+
+    // سوابق تصاویر ناکام این کاربر از جاب‌های قبل — تصویری که ۳ بار از
+    // سرچشمه نیامده «مرده» اعلام می‌شود و دیگر دانلودش تلاش نمی‌شود؛ کاربر
+    // با تصاویرِ صرفاً مرده «done» حساب می‌شود (آگهی بدون عکس، تصویر
+    // پیش‌فرض تمیز سایت را نشان می‌دهد).
+    const prevFails = new Map<string, { tries: number; reason?: string }>();
+    const prevList = Array.isArray((existing as { failedImages?: FailedImageInfo[] } | null)?.failedImages)
+        ? ((existing as { failedImages?: FailedImageInfo[] }).failedImages ?? [])
+        : [];
+    for (const fi of prevList) {
+      if (fi?.key) prevFails.set(String(fi.key), { tries: Number(fi.tries) || 0, reason: fi.reason });
     }
 
     const base = {
@@ -606,24 +711,30 @@ export class AtlasTransferService {
       imagesDone: 0,
       imagesFailed: 0,
       imagesSkipped: 0,
+      imagesDead: 0,
       startedAt: new Date().toISOString(),
     };
-    if (existing?.status === 'failed') {
-      job.log.push(logLine(`↻ ${userName} قبلاً شکست خورده بود — تلاش مجدد`, 'info'));
-    }
 
     const attemptUser = async (): Promise<void> => {
       for (;;) {
         try {
-          const docs = await this.transferUserDocs(sdb, ddb, user);
-          let img = { done: 0, failed: 0, skipped: 0 };
-          if (images) {
-            img = await this.transferUserImages(sdb, user, ddb, job);
+          const docsRes = await this.transferUserDocs(sdb, ddb, user);
+          if (docsRes.productIds.length) {
+            job.log.push(
+                logLine(
+                    `آگهی‌های «${userName}»: ${docsRes.productIds.length} عدد — #${docsRes.productIds.slice(0, 6).join('، #')}` +
+                    (docsRes.productIds.length > 6 ? '، …' : ''),
+                    'info',
+                ),
+            );
           }
-          // اسناد کامل منتقل شد؛ اگر تصویری ناکام ماند، کاربر «ناقص»
-          // علامت می‌خورد (partialImages) نه done — جاب بعدی از نو
-          // تلاش می‌کند: اسناد upsert سریع رد می‌شوند و فقط تصاویر
-          // ناکام (روی دیسک نیستند) دوباره دانلود می‌شوند.
+          let img: TransferImagesResult = { done: 0, failed: 0, skipped: 0, dead: 0, failedImages: [] };
+          if (images) {
+            img = await this.transferUserImages(sdb, user, ddb, job, prevFails);
+          }
+          // اسناد کامل منتقل شد؛ فقط شکست‌های «گذرا» کاربر را ناقص
+          // (partialImages) می‌کنند — تصاویر مردهٔ سرچشمه مانعِ «done»
+          // نیستند؛ جاب بعدی هم فقط شکست‌های گذرا را دوباره می‌گیرد.
           const complete = img.failed === 0;
           await progColl.updateOne(
               { _id: uid as never },
@@ -631,25 +742,35 @@ export class AtlasTransferService {
                 $set: {
                   ...base,
                   status: complete ? 'done' : 'partialImages',
-                  docs,
-                  ...img,
+                  docs: docsRes.count,
+                  imagesDone: img.done,
+                  imagesFailed: img.failed,
+                  imagesSkipped: img.skipped,
+                  imagesDead: img.dead,
+                  failedImages: img.failedImages.slice(0, 100),
                   finishedAt: new Date().toISOString(),
                 },
               },
               { upsert: true },
           );
-          job.usersDone++;
-          job.docsCopied += docs;
+          job.docsCopied += docsRes.count;
           job.imagesDone += img.done;
           job.imagesFailed += img.failed;
           job.imagesSkipped += img.skipped;
+          job.imagesDead += img.dead;
           this.consecutiveFailsVal = 0;
+          const parts = [`${docsRes.count} سند`];
+          if (docsRes.productIds.length) parts.push(`${docsRes.productIds.length} آگهی`);
+          if (images) {
+            parts.push(`${img.done} تصویر`);
+            if (img.skipped) parts.push(`${img.skipped} از-قبل`);
+            if (img.dead) parts.push(`${img.dead} مرده`);
+            if (img.failed) parts.push(`${img.failed} ناکام`);
+          }
           job.log.push(
               logLine(
-                  `${complete ? '✔' : '⚠'} ${userName}${bUserName ? ` (@${bUserName})` : ''} — ${docs} سند` +
-                  (images
-                      ? `، ${img.done} تصویر${img.failed ? ` (${img.failed} ناکام — جاب بعدی دوباره تلاش می‌کند)` : ''}`
-                      : ''),
+                  `${complete ? '✔' : '⚠'} ${userName}${bUserName ? ` (@${bUserName})` : ''} — ${parts.join('، ')}` +
+                  (img.failed ? ' (ناکام‌ها با جاب بعدی دوباره تلاش می‌شوند)' : ''),
                   complete ? 'success' : 'warn',
               ),
           );
@@ -686,6 +807,7 @@ export class AtlasTransferService {
         );
       }
     }
+    return 'processed';
   }
 
   /** مجموعه‌های سراسری — کپی کامل در ابتدای هر جاب (idempotent با upsert) */
@@ -706,6 +828,7 @@ export class AtlasTransferService {
         }));
         await ddb.collection(name).bulkWrite(ops as never, { ordered: false });
         total += docs.length;
+        job.log.push(logLine(`   ${name}: ${docs.length.toLocaleString('fa-IR')} سند`, 'info'));
 
         const indexes = await sdb.collection(name).indexes().catch(() => []);
         for (const ix of indexes) {
@@ -728,7 +851,7 @@ export class AtlasTransferService {
   }
 
   /** انتقال همهٔ اسناد وابستهٔ یک کاربر — عین مبدأ با همان _id */
-  private async transferUserDocs(sdb: Db, ddb: Db, user: Document): Promise<number> {
+  private async transferUserDocs(sdb: Db, ddb: Db, user: Document): Promise<{ count: number; productIds: number[] }> {
     const uid = user._id;
     let count = 0;
 
@@ -850,7 +973,7 @@ export class AtlasTransferService {
       }
     }
 
-    return count;
+    return { count, productIds: productNumericIds };
   }
 
   /**
@@ -916,17 +1039,24 @@ export class AtlasTransferService {
   /**
    * تصاویر کاربر — دانلود از سرچشمهٔ باسکول + حذف واترمارک پاسکال + ریسایز
    * (اصلی ۱۲۰۰px + تامبنیل ۵۰۰px — عین پایپ‌لاین reimport-buskool-images) و
-   * ذخیره در «فولدر uploads واقعی پروژه» (resolve از ریشهٔ ریپو، نه dist) با
-   * همان storage_key/thumb_storage_key. فایل موجود = رد. URLهای سند File هم
-   * همان‌جا به مسیر عمومی <BASE>/uploads/<key> بازنویسی می‌شوند (فایل فقط
-   * وقتی «روی دیسک هست» بازنویسی می‌شود). قطعی اینترنت وسط دانلود: با
-   * net-watch صبر و تلاش مجددِ همان فایل.
+   * ذخیره در «فولدر uploads واقعی پروژه» با همان storage_key/thumb_storage_key.
+   * فایل موجود روی دیسک = رد (فقط URL بازنویسی می‌شود). تصویری که ۳ بار از
+   * سرچشمه نیامده «مرده» اعلام می‌شود و دیگر تلاش نمی‌شود. URLهای سند File
+   * فقط وقتی بایت‌ها واقعاً روی دیسک‌اند به مسیر عمومی <BASE>/uploads/<key>
+   * بازنویسی می‌شوند. قطعی اینترنت وسط دانلود: با net-watch صبر و تلاش
+   * مجددِ همان فایل.
    */
-  private async transferUserImages(sdb: Db, user: Document, ddb?: Db, job?: AtlasTransferJob) {
+  private async transferUserImages(
+      sdb: Db,
+      user: Document,
+      ddb?: Db,
+      job?: AtlasTransferJob,
+      prevFails: Map<string, { tries: number; reason?: string }> = new Map(),
+  ): Promise<TransferImagesResult> {
     const uid = user._id;
-    // ریشهٔ آپلود همیشه از ریشهٔ ریپو حل می‌شود ( UPLOAD_PATH می‌تواند
-    // مطلق یا نسبی باشد) — نه از cwd پروسه که روی سرور dist است و تصاویر
-    // وسط build پاک می‌شوند (خواستهٔ مالک ۲۰-۱۲: «به هیچ عنوان نه در dist»).
+    // ریشهٔ آپلود همیشه از ریشهٔ ریپو حل می‌شود (UPLOAD_PATH می‌تواند مطلق
+    // یا نسبی باشد) — نه از cwd پروسه که روی سرور dist است و تصاویر وسط
+    // build پاک می‌شوند (خواستهٔ مالک ۲۰-۱۲: «به هیچ عنوان نه در dist»).
     const uploadRoot = resolveUploadRoot();
     const userName = String(user.user_name ?? '');
 
@@ -935,11 +1065,6 @@ export class AtlasTransferService {
         .find({ user_id: uid }, { projection: { _id: 1 } })
         .map((p) => String(p._id))
         .toArray();
-    if (job && productIds.length) {
-      job.log.push(
-          logLine(`در حال ایمپورت آگهی‌های «${userName}» — ${productIds.length} آگهی`, 'info'),
-      );
-    }
     // مدارک احراز: File.related_id = ObjectId رشتهٔ VerificationOrder
     const vOrderIds = await sdb
         .collection('VerificationOrder')
@@ -954,14 +1079,15 @@ export class AtlasTransferService {
         })
         .toArray();
     if (job && files.length) {
-      job.log.push(
-          logLine(`در حال دانلود ${files.length} تصویر ${userName}…`, 'info'),
-      );
+      job.log.push(logLine(`در حال دانلود ${files.length} تصویر «${userName}»…`, 'info'));
     }
 
     let done = 0;
     let failed = 0;
     let skipped = 0;
+    let dead = 0;
+    let noSource = 0;
+    const failedImages: FailedImageInfo[] = [];
 
     for (const f of files) {
       if (this.stopRequested) throw new Error('JOB_STOPPED');
@@ -969,49 +1095,83 @@ export class AtlasTransferService {
       const key = f.storage_key as string | null;
       const thumbKey = (f.thumb_storage_key as string | null) ?? null;
       const originalUrl = (f.metadata as { originalUrl?: string } | null)?.originalUrl;
+      const relId = String(f.related_id ?? '');
+      const isProduct = f.related_model === 'Product';
       if (!key || !originalUrl) {
         skipped++;
-        continue;
+        noSource++;
+        continue; // فایل قدیمی بدون کلید/سرچشمه — بازسازی‌ناپذیر
       }
-      // لاگ زندهٔ هر تصویر — آگهی #<id> (related_id عددی آگهی است)
-      const relId = String(f.related_id ?? '');
-      if (job && f.related_model === 'Product') {
-        job.log.push(logLine(`⬇ دانلود تصویر آگهی #${relId} — ${key.split('/').pop()}`, 'info'));
-      }
+      const fileLabel = key.split('/').pop() ?? key;
       const abs = join(uploadRoot, key);
       const thumbAbs = thumbKey ? join(uploadRoot, thumbKey) : null;
+      // موجود روی دیسک = همان کافی است (فقط URL بازنویسی شود) — حتی اگر
+      // قبلاً در فهرست شکست‌ها بوده؛ اولویت با دیسک است.
       if (existsSync(abs) && (!thumbAbs || existsSync(thumbAbs))) {
         skipped++;
-        // موجود است ولی URL قدیمی (آروان مرده) — بازنویسی به مسیر لوکال
         await this.rewriteFileUrls(ddb, f, key, thumbKey, thumbAbs).catch(() => {});
         continue;
       }
+      // پیش‌تر «مرده» اعلام شده — دیگر دانلودش تلاش نمی‌شود
+      const prev = prevFails.get(key);
+      if (prev && prev.tries >= 3) {
+        dead++;
+        failedImages.push({ key, relId, reason: prev.reason, tries: prev.tries, url: originalUrl });
+        continue;
+      }
+      if (job) {
+        if (isProduct) job.log.push(logLine(`⬇ دانلود تصویر آگهی #${relId} — ${fileLabel}`, 'info'));
+        else if (f.related_model === 'User')
+          job.log.push(logLine(`⬇ دانلود تصویر کاربری «${userName}» — ${fileLabel}`, 'info'));
+        else job.log.push(logLine(`⬇ دانلود تصویر ${String(f.related_model ?? '')} — ${fileLabel}`, 'info'));
+      }
       try {
-        // دانلود با تحمل قطعی شبکه — همان فایل پس از وصل شدن دوباره
-        const buf = await this.fetchImageNet(originalUrl);
-        if (!buf) {
-          failed++;
-          if (job && f.related_model === 'Product') {
-            job.log.push(logLine(`✗ تصویر آگهی #${relId} از سرچشمه نیامد (${originalUrl})`, 'warn'));
+        const res = await this.fetchImageNet(originalUrl);
+        if ('dead' in res) {
+          // ۴۰۴/۴۱۰ «مردهٔ قطعی» است؛ بقیهٔ شکست‌ها تا ۳ جاب تلاش می‌شوند
+          const tries = res.final ? 3 : (prev?.tries ?? 0) + 1;
+          failedImages.push({ key, relId, reason: res.dead, tries, url: originalUrl });
+          if (tries >= 3) {
+            dead++;
+            if (job) {
+              job.log.push(
+                  logLine(
+                      `☠ تصویر ${isProduct ? `آگهی #${relId}` : String(f.related_model ?? '')} پس از ${tries} تلاش رها شد (${res.dead}) — ` +
+                      'سرچشمه جواب نمی‌دهد؛ آگهی تصویر پیش‌فرض نشان می‌دهد',
+                      'warn',
+                  ),
+              );
+            }
+          } else {
+            failed++;
+            if (job) {
+              job.log.push(
+                  logLine(
+                      `✗ تصویر ${isProduct ? `آگهی #${relId}` : String(f.related_model ?? '')} از سرچشمه نیامد (${res.dead}) — ` +
+                      `تلاش ${tries} از ۳؛ جاب بعدی دوباره می‌گیرد`,
+                      'warn',
+                  ),
+              );
+            }
           }
           continue;
         }
         // حذف واترمارک باسکول — فقط تصاویر آگهیِ سرچشمهٔ باسکول
-        const isProduct = f.related_model === 'Product';
         const importedFrom = (f.metadata as { importedFrom?: string } | null)?.importedFrom;
         const isBuskool = importedFrom === 'buskool' || /buskool/i.test(originalUrl);
-        let out = buf;
+        let out = res.buf;
         if (isProduct && isBuskool) {
-          const wm = await cleanPascalWatermark(buf);
+          const wm = await cleanPascalWatermark(res.buf);
           if (wm.status === 'removed') out = wm.buf;
         }
+        // واترمارک ایمچ (خواستهٔ مالک ۲۰-۱۲): عکس باسکول بعد از پاک‌شدن
+        // نشان پاسکال، نشانِ خودمان را می‌گیرد — عین آپلود عادی سایت.
+        // TRANSFER_WATERMARK_ENABLED پیش‌فرض روشن؛ فقط تصاویر آگهی
+        // (آواتار/مدارک نه).
+        const wmOn = String(process.env.TRANSFER_WATERMARK_ENABLED ?? 'true').toLowerCase() !== 'false';
+        const applyWm = wmOn && isProduct;
         // ریسایز عین پایپ‌لاین بازسازی: اصلی + تامبنیل — اگر تامبنیل کلیدش
         // موجود است وگرنه از همان اصلی کوچک می‌شود (جدول‌های قدیمی)
-        // واترمارک ایمچ (خواستهٔ مالک ۲۰-۱۲): عکس باسکول بعد از پاک‌شدن
-        // واترمارک پاسکال، نشانِ خودمان را می‌گیرد — عین آپلود عادی
-        // (WATERMARK_ENABLED؛ فقط تصاویر Product، آواتار/مدارک نه).
-        const wmOn = String(process.env.WATERMARK_ENABLED ?? '').toLowerCase() === 'true';
-        const applyWm = wmOn && f.related_model === 'Product';
         const built = await this.buildImageVariants(out, thumbAbs !== null, applyWm);
         await mkdir(dirname(abs), { recursive: true });
         await this.atomicWrite(abs, built.main);
@@ -1020,15 +1180,24 @@ export class AtlasTransferService {
           await this.atomicWrite(thumbAbs, built.thumb);
         }
         // بایت‌ها نشستند — URL سند File به مسیر عمومی سرور بازنویسی می‌شود
-        // (همان کاری که switch-restored-to-local.mjs می‌کرد؛ اینجا درجا)
         await this.rewriteFileUrls(ddb, f, key, thumbKey, thumbAbs).catch(() => {});
         done++;
       } catch (err) {
         if ((err as Error).message === 'JOB_STOPPED') throw err;
         failed++;
+        failedImages.push({
+          key,
+          relId,
+          reason: String((err as Error).message ?? err).slice(0, 80),
+          tries: (prev?.tries ?? 0) + 1,
+          url: originalUrl,
+        });
       }
     }
-    return { done, failed, skipped };
+    if (job && noSource) {
+      job.log.push(logLine(`${noSource} فایل بدون کلید/سرچشمه — بازسازی‌ناپذیر، رد شد`, 'info'));
+    }
+    return { done, failed, skipped, dead, failedImages };
   }
 
   /**
@@ -1075,50 +1244,76 @@ export class AtlasTransferService {
   }
 
   /**
-   * دانلود تصویر با هدر مرورگر — با net-watch: قطعی اینترنت یعنی صبر تا
-   * وصل شدن و ادامهٔ همان دانلود؛ خطای محتوایی (۴۰۴/HTML/بزرگ‌تر از سقف) بعد
-   * از تلاش سبک، شکست همان فایل است و جاب ادامه می‌یابد.
+   * دانلود تصویر با تحمل قطعی شبکه — خطای شبکه‌ای یعنی صبر تا وصل شدن و
+   * تلاش دوبارهٔ همان فایل؛ پاسخ «مرده» (۴۰۴/محتوای غیرتصویر/…) شکستِ
+   * همان فایل است و جاب ادامه می‌یابد.
    */
-  private async fetchImageNet(url: string): Promise<Buffer | null> {
+  private async fetchImageNet(url: string): Promise<{ buf: Buffer } | { dead: string; final?: boolean }> {
+    let hardFails = 0;
     for (;;) {
       try {
         return await this.fetchImage(url);
       } catch (err) {
         if ((err as Error).message === 'JOB_STOPPED') throw err;
-        if (!this.isNetWait(err)) throw err;
-        await this.waitOnline(this.current as AtlasTransferJob);
+        if (this.isNetWait(err)) {
+          await this.waitOnline(this.current as AtlasTransferJob);
+          await new Promise((r) => setTimeout(r, 1_500));
+          continue;
+        }
+        // خطای غیرشبکه‌ایِ عجیب — چند تلاش، بعد مرده
+        if (++hardFails >= 3) return { dead: String((err as Error).message ?? err).slice(0, 60) };
+        await new Promise((r) => setTimeout(r, 2_000));
       }
     }
   }
 
-  /** دانلود تصویر با هدر مرورگر — تکرار سبک روی خطای شبکه */
-  private async fetchImage(url: string): Promise<Buffer | null> {
+  /**
+   * دانلود یک تصویر با هدر مرورگر. Content-Type آروان برای عکس‌های باسکول
+   * «binary/octet-stream» است — اعتماد به آن هدر همهٔ دانلودها را می‌کشت
+   * (بگ ۲۰-۱۲: هر تصویر «از سرچشمه نیامد»!)؛ به‌جایش با بویای جادویی خود
+   * بافر تشخیص می‌دهیم. ۴۰۴/۴۱۰ = مردهٔ قطعی؛ ۴۰۳/۴۲۹/۵xx سه تلاش سبک و
+   * بعد «مردهٔ این نوبت» (جاب‌های بعدی تا سقف ۳ بازتلاش می‌کنند). خطای
+   * شبکه‌ای پرتاب می‌شود تا net-watch منتظر بازگشت اینترنت بماند.
+   */
+  private async fetchImage(url: string): Promise<{ buf: Buffer } | { dead: string; final?: boolean }> {
     let contentFails = 0;
     for (;;) {
-      try {
-        const res = await fetch(url, {
-          signal: AbortSignal.timeout(20_000),
-          headers: BROWSER_HEADERS,
-          redirect: 'follow',
-        });
-        if (!res.ok) {
-          if (res.status === 429 || res.status === 403) {
-            await new Promise((r) => setTimeout(r, 3_000));
-            if (++contentFails >= 3) return null;
-            continue;
-          }
-          return null;
-        }
-        const mime = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-        if (!mime.startsWith('image/')) return null;
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (buf.length === 0 || buf.length > 8 * 1024 * 1024) return null;
-        return buf;
-      } catch {
-        if (++contentFails >= 3) return null;
-        await new Promise((r) => setTimeout(r, 2_000));
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(20_000),
+        headers: BROWSER_HEADERS,
+        redirect: 'follow',
+      });
+      const status = res.status;
+      if (status === 404 || status === 410) return { dead: String(status), final: true };
+      if (status === 403 || status === 429 || status === 408 || status >= 500) {
+        await new Promise((r) => setTimeout(r, status === 429 ? 3_000 : 2_000));
+        if (++contentFails >= 3) return { dead: String(status) };
+        continue;
       }
+      if (!res.ok) return { dead: String(status) }; // ۴۰۰/۴۰۱/… — سرچشمه نمی‌دهد
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length === 0 || buf.length > 8 * 1024 * 1024) {
+        return { dead: buf.length ? 'too-large' : 'empty' };
+      }
+      if (!this.looksLikeImage(buf)) {
+        return { dead: 'not-image' }; // صفحهٔ HTML خطا / محتوای غیرتصویر
+      }
+      return { buf };
     }
+  }
+
+  /** بویای جادویی فرمت‌های تصویری رایج — JPEG/PNG/WebP/GIF/BMP/HEIC/TIFF */
+  private looksLikeImage(buf: Buffer): boolean {
+    if (buf.length < 12) return false;
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true; // JPEG
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true; // PNG
+    const head4 = buf.subarray(0, 4).toString('latin1');
+    if (head4 === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP') return true;
+    if (buf.subarray(0, 3).toString('latin1') === 'GIF') return true;
+    if (buf[0] === 0x42 && buf[1] === 0x4d) return true; // BMP
+    if (buf.subarray(4, 8).toString('latin1') === 'ftyp') return true; // HEIC/AVIF
+    if (head4 === 'II*\u0000' || head4 === 'MM\u0000*') return true; // TIFF
+    return false;
   }
 
   private async waitWhilePaused(): Promise<void> {
