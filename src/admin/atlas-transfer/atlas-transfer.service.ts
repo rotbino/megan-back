@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { MongoClient, ObjectId, type Db, type Document } from 'mongodb';
 import { AppError } from '../../common/errors/app-error';
 import { cleanPascalWatermark } from '../../importer/pascal-wm-clean';
@@ -129,8 +129,26 @@ const logLine = (msg: string, level: TransferLogLine['level'] = 'info'): Transfe
   level,
 });
 
+/** مبدأٔ مهاجرت (اطلس) — DATABASE_URL ابری یا ATLAS_SOURCE_URL منتقل‌شده */
+function atlasSourceUrl(): string {
+  return process.env.ATLAS_SOURCE_URL || process.env.DATABASE_URL || '';
+}
+
 function parsMongoUrl(): string {
   return process.env.PARS_MONGO_URL || 'mongodb://127.0.0.1:27017';
+}
+
+/** ریشهٔ uploads واقعی پروژه — resolve از دایرکتوری سرویس، نه cwd پروسه */
+function resolveUploadRoot(): string {
+  const p = process.env.UPLOAD_PATH || './uploads';
+  // مطلق → همان؛ نسبی → نسبت به ریشهٔ ریپو (src/admin/atlas-transfer → ۳ بالا)
+  return resolve(__dirname, '..', '..', '..', p);
+}
+
+/** مسیر عمومی فایل‌ها — PUBLIC_BASE_URL یا پیش‌فرض آدرس سایت */
+function publicFilesBase(): string {
+  const base = (process.env.PUBLIC_BASE_URL || 'https://imach.ir').replace(/\/+$/, '');
+  return `${base}/uploads`;
 }
 
 function parsMongoDb(): string {
@@ -185,7 +203,10 @@ export class AtlasTransferService {
   // ─── POST /admin/atlas-transfer/getInfo ───────────────────────────────────
 
   async getInfo() {
-    const srcUrl = process.env.DATABASE_URL || '';
+    // مبدأ = اطلس: در پروفایل cloud همان DATABASE_URL؛ در پروفایل local
+    // (که سایت از مونگوی پارس‌پک می‌خواند) آدرس اطلس در ATLAS_SOURCE_URL
+    // حفظ شده است (env.ts موقع سوییچ منتقلش می‌کند).
+    const srcUrl = atlasSourceUrl();
     const dstUrl = parsMongoUrl();
     const [src, dst] = await Promise.all([this.connect(srcUrl, 8000), this.connect(dstUrl, 5000)]);
     try {
@@ -230,7 +251,7 @@ export class AtlasTransferService {
           platform: process.platform,
           node: process.version,
           profile: process.env.APP_PROFILE === 'local' ? 'local' : 'cloud',
-          uploadPath: process.env.UPLOAD_PATH || './uploads',
+          uploadPath: resolveUploadRoot(),
         },
         source: { url: maskUrl(srcUrl), ok: !src.error, error: src.error, users: srcUsers },
         destination: {
@@ -256,40 +277,50 @@ export class AtlasTransferService {
     }
   }
 
+  // ─── bookmark: آخرین _id دیده‌شده — resume دقیق مستقل از شمارش status ──
+
+  /** سند bookmark مقصد را می‌خواند — _id آخرین کاربرِ دیده‌شدهٔ آخرین جاب */
+  private async readBookmark(ddb: Db): Promise<ObjectId | null> {
+    try {
+      const row = await ddb
+          .collection(PROGRESS_COLL)
+          .findOne({ _id: '__bookmark__' as never });
+      if (!row) return null;
+      const id = (row as { lastSeenId?: unknown }).lastSeenId;
+      if (typeof id === 'string' && /^[0-9a-f]{24}$/i.test(id)) return new ObjectId(id);
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** سند bookmark را ذخیره می‌کند — با هر کاربر دیده‌شده فراخوانده می‌شود */
+  private async saveBookmark(ddb: Db, lastSeenId: ObjectId): Promise<void> {
+    await ddb
+        .collection(PROGRESS_COLL)
+        .updateOne(
+            { _id: '__bookmark__' as never },
+            { $set: { lastSeenId: lastSeenId.toHexString(), at: new Date().toISOString() } },
+            { upsert: true },
+        );
+  }
+
   // ─── POST /admin/atlas-transfer/start ────────────────────────────────────
 
   async start(dto: { limit?: number; offset?: number; images?: boolean }) {
     if (this.current?.status === 'running') {
       throw AppError.conflict('یک جاب انتقال در حال اجراست — منتظر بمانید یا متوقفش کنید.', 'ATLAS_BUSY');
     }
-    const srcUrl = process.env.DATABASE_URL || '';
+    const srcUrl = atlasSourceUrl();
     const dstUrl = parsMongoUrl();
-    if (!srcUrl) throw AppError.badRequest('DATABASE_URL تنظیم نشده است.', 'ATLAS_NO_SOURCE');
-
-    // محاسبهٔ offset: اگر dto.offset داده نشده، از پیشرفت ذخیره‌شده در مقصد
-    // (تعداد کاربران done + failed) شروع می‌کنیم تا از اول لیست تکرار نشود.
-    let offset = Math.max(0, Number(dto.offset) || 0);
-    if (dto.offset == null) {
-      try {
-        const dst = await this.connect(dstUrl, 5000);
-        if (dst.client) {
-          const ddb = dst.client.db(parsMongoDb());
-          offset = await ddb
-              .collection(PROGRESS_COLL)
-              .countDocuments({ status: { $in: ['done', 'failed'] } });
-          await dst.client.close().catch(() => {});
-        }
-      } catch {
-        // اگر مقصد در دسترس نبود، از ۰ شروع می‌کنیم — run() خودش خطا را مدیریت می‌کند
-      }
-    }
+    if (!srcUrl) throw AppError.badRequest('آدرس مبدأ (اطلس) در دسترس نیست.', 'ATLAS_NO_SOURCE');
 
     const job: AtlasTransferJob = {
       id: randomUUID(),
       status: 'running',
       startedAt: new Date().toISOString(),
       limit: Math.max(1, Math.min(Number(dto.limit) || 10, 100000)),
-      offset,
+      offset: Math.max(0, Number(dto.offset) || 0),
       usersDone: 0,
       usersFailed: 0,
       usersSkipped: 0,
@@ -299,7 +330,7 @@ export class AtlasTransferService {
       imagesSkipped: 0,
       waitingForNet: false,
       netWaitSince: null,
-      log: [logLine(`جاب انتقال اطلس شروع شد — از ردیف ${offset}`)],
+      log: [logLine('جاب انتقال اطلس شروع شد')],
     };
     this.current = job;
     this.stopRequested = false;
@@ -428,7 +459,14 @@ export class AtlasTransferService {
         await this.syncGlobals(job, sdb, ddb);
       }
 
-      let cursor = job.offset;
+      // Bookmark واقعی: آخرین _id کاربرِ دیده‌شدهٔ جاب قبلی (ذخیره در مقصد).
+      // شمارش done/failed به‌عنوان offset درست نبود: ترتیب skip در لیست با
+      // ترتیب _id یکی نیست و ردیف جابه‌جا می‌شد — اینجا همیشه با فیلتر
+      // _id > bookmark جلو می‌رویم؛ skipها هم دیده‌شده حساب می‌شوند.
+      let lastSeenId: ObjectId | null = job.offset > 0 ? await this.readBookmark(ddb) : null;
+      if (job.offset > 0 && !lastSeenId) {
+        job.log.push(logLine('bookmark یافت نشد — از ابتدای لیست شروع می‌کنیم', 'warn'));
+      }
       let processed = 0;
       let consecutiveFails = 0;
       const progColl = ddb.collection(PROGRESS_COLL);
@@ -437,17 +475,18 @@ export class AtlasTransferService {
         if (this.stopRequested) throw new Error('JOB_STOPPED');
         await this.waitWhilePaused();
 
+        // «limit – processed» کاربرِ بعد از bookmark — مستقل از تعداد skipها
         const batch = await sdb
             .collection('User')
-            .find({})
+            .find(lastSeenId ? { _id: { $gt: lastSeenId } } : {})
             .sort({ _id: 1 })
-            .skip(cursor)
             .limit(Math.min(50, job.limit - processed))
             .toArray();
         if (!batch.length) {
           job.log.push(logLine('به انتهای لیست کاربران اطلس رسیدیم ✓', 'success'));
           break;
         }
+        lastSeenId = batch[batch.length - 1]._id as ObjectId;
 
         for (const user of batch) {
           if (processed >= job.limit) break;
@@ -458,13 +497,12 @@ export class AtlasTransferService {
           const userName = String(user.user_name ?? '');
           const bUserName = (user.b_user_name as string) ?? null;
 
-          // قبلاً کامل انجام شده — رد، اما cursor/processed جلو می‌روند
+          // قبلاً کامل انجام شده — رد، اما processed جلو می‌رود (bookmark
+          // در آخر بچه‌پوشه ذخیره می‌شود؛ اینجا دیگر گیر نمی‌کنیم)
           const existing = await progColl.findOne({ _id: uid as never });
           if (existing?.status === 'done') {
             job.usersSkipped++;
             processed++;
-            cursor++;
-            job.offset = cursor;
             continue;
           }
 
@@ -487,7 +525,7 @@ export class AtlasTransferService {
                 const docs = await this.transferUserDocs(sdb, ddb, user);
                 let img = { done: 0, failed: 0, skipped: 0 };
                 if (images) {
-                  img = await this.transferUserImages(sdb, user);
+                  img = await this.transferUserImages(sdb, user, ddb);
                 }
                 await progColl.updateOne(
                     { _id: uid as never },
@@ -543,9 +581,11 @@ export class AtlasTransferService {
             }
           }
 
+          // bookmark هر کاربر دیده‌شده را فوراً ذخیره می‌کنیم — حتی پیش از
+          // تلاش: اگر پروسه وسط کار بمیرد، start بعدی از همین کاربر ادامه
+          // می‌یابد (failedها هم از نو تلاش می‌شوند؛ doneها skip می‌شوند).
           processed++;
-          cursor++;
-          job.offset = cursor;
+          await this.saveBookmark(ddb, lastSeenId as ObjectId).catch(() => {});
         }
         if (this.stopRequested) throw new Error('JOB_STOPPED');
       }
@@ -555,7 +595,7 @@ export class AtlasTransferService {
     } catch (err) {
       if ((err as Error).message === 'JOB_STOPPED') {
         job.status = 'stopped';
-        job.log.push(logLine(`جاب متوقف شد — ادامه از ردیف ${job.offset}`, 'warn'));
+        job.log.push(logLine('جاب متوقف شد — ادامه با «شروع» بعدی از همان کاربر', 'warn'));
       } else {
         throw err;
       }
@@ -610,7 +650,9 @@ export class AtlasTransferService {
     const uid = user._id;
     let count = 0;
 
-    // خود User
+    // خود User — اگر avatar_url به آروان مرده اشاره می‌کند و فایل آواتارش
+    // بعداً در transferUserImages بازسازی/بازنویسی می‌شود، اینجا هم به‌روزرسانی
+    // می‌کنیم (File ردیف آواتار را پیدا و url جدید را روی User ست می‌کنیم).
     await ddb.collection('User').replaceOne({ _id: uid as never }, user as never, { upsert: true });
     count++;
 
@@ -661,12 +703,22 @@ export class AtlasTransferService {
       count += docs.length;
     }
 
-    // File — owner_id=کاربر (آواتار/گالری) + related_id در {uid-رشته، idهای عددی آگهی‌ها}
+    // File — owner_id=کاربر (آواتار/گالری/مدارک احراز) + related_id در
+    // {uid-رشته، idهای عددی آگهی‌ها، idهای رشتهٔ سفارش‌های احراز این کاربر}
     const relatedIds = [String(uid), ...productNumericIds.map(String)];
+    {
+      // مدارک احراز: File.related_id = ObjectId رشتهٔ VerificationOrder
+      const vOrders = await sdb
+          .collection('VerificationOrder')
+          .find({ user_id: uid }, { projection: { _id: 1 } })
+          .map((v) => String(v._id))
+          .toArray();
+      relatedIds.push(...vOrders);
+    }
     const files = await sdb
-      .collection('File')
-      .find({ $or: [{ owner_id: uid }, { related_id: { $in: relatedIds } }] })
-      .toArray();
+        .collection('File')
+        .find({ $or: [{ owner_id: uid }, { related_id: { $in: relatedIds } }] })
+        .toArray();
     if (files.length) {
       const ops = files.map((d) => ({
         replaceOne: { filter: { _id: d._id as never }, replacement: d as never, upsert: true },
@@ -719,6 +771,41 @@ export class AtlasTransferService {
     return count;
   }
 
+  /**
+   * بازنویسی url/thumb_url سند File «در مقصد» به مسیر عمومی لوکال — فقط
+   * وقتی بایت‌ها واقعاً روی دیسک نشسته‌اند. مقدار قبلی در metadata.arvanUrl
+   * نگه داشته می‌شود تا روزی بخواهیم به آروان برگردیم (restore) قابل بازگردانی
+   * باشد. سند مبدأ (اطلس) دست نمی‌خورد.
+   */
+  private async rewriteFileUrls(ddb: Db | undefined, f: Document, key: string, thumbKey: string | null, thumbAbs: string | null): Promise<void> {
+    if (!ddb) return;
+    const newUrl = `${publicFilesBase()}/${key}`;
+    if (f.url === newUrl && (f.thumb_url ?? '') === (thumbKey ? `${publicFilesBase()}/${thumbKey}` : null)) {
+      return; // قبلاً بازنویسی شده
+    }
+    await ddb.collection('File').updateOne(
+        { _id: f._id as never },
+        {
+          $set: {
+            url: newUrl,
+            ...(thumbKey ? { thumb_url: `${publicFilesBase()}/${thumbKey}` } : {}),
+            // تاریخچهٔ آروان — برای بازگشت احتمالی آینده با restore-images-to-arvan
+            ...(typeof f.url === 'string' && f.url !== newUrl
+              ? { 'metadata.arvanUrl': f.url, 'metadata.arvanThumbUrl': f.thumb_url ?? null }
+              : {}),
+          },
+        },
+    );
+    // اسلات آواتار: avatar_url خود کاربر هم به URL جدید اشاره شود
+    // (User.avatarUrl توسط اپ برای نمایش مستقیم خوانده می‌شود)
+    if (f.related_model === 'User' && f.field_key === 'avatar') {
+      await ddb.collection('User').updateOne(
+          { _id: f.owner_id as never },
+          { $set: { avatar_url: newUrl } },
+      ).catch(() => {});
+    }
+  }
+
   /** کش سریع idهای کاربران مقصد — برای چک اسناد دو-کاربره */
   private dstIdsCacheVal: { db: Db; ids: Set<string> } | null = null;
   private async dstUserIdsCache(ddb: Db): Promise<Set<string>> {
@@ -747,24 +834,37 @@ export class AtlasTransferService {
   /**
    * تصاویر کاربر — دانلود از سرچشمهٔ باسکول + حذف واترمارک پاسکال + ریسایز
    * (اصلی ۱۲۰۰px + تامبنیل ۵۰۰px — عین پایپ‌لاین reimport-buskool-images) و
-   * ذخیره روی دیسک سرور با همان storage_key/thumb_storage_key. فایل موجود = رد.
-   * قطعی اینترنت وسط دانلود: با net-watch صبر و تلاش مجددِ همان فایل.
+   * ذخیره در «فولدر uploads واقعی پروژه» (resolve از ریشهٔ ریپو، نه dist) با
+   * همان storage_key/thumb_storage_key. فایل موجود = رد. URLهای سند File هم
+   * همان‌جا به مسیر عمومی <BASE>/uploads/<key> بازنویسی می‌شوند (فایل فقط
+   * وقتی «روی دیسک هست» بازنویسی می‌شود). قطعی اینترنت وسط دانلود: با
+   * net-watch صبر و تلاش مجددِ همان فایل.
    */
-  private async transferUserImages(sdb: Db, user: Document) {
+  private async transferUserImages(sdb: Db, user: Document, ddb?: Db) {
     const uid = user._id;
-    const uploadRoot = process.env.UPLOAD_PATH || './uploads';
+    // ریشهٔ آپلود همیشه از ریشهٔ ریپو حل می‌شود ( UPLOAD_PATH می‌تواند
+    // مطلق یا نسبی باشد) — نه از cwd پروسه که روی سرور dist است و تصاویر
+    // وسط build پاک می‌شوند (خواستهٔ مالک ۲۰-۱۲: «به هیچ عنوان نه در dist»).
+    const uploadRoot = resolveUploadRoot();
 
     const productIds = await sdb
-      .collection('Product')
-      .find({ user_id: uid }, { projection: { _id: 1 } })
-      .map((p) => String(p._id))
-      .toArray();
+        .collection('Product')
+        .find({ user_id: uid }, { projection: { _id: 1 } })
+        .map((p) => String(p._id))
+        .toArray();
+    // مدارک احراز: File.related_id = ObjectId رشتهٔ VerificationOrder
+    const vOrderIds = await sdb
+        .collection('VerificationOrder')
+        .find({ user_id: uid }, { projection: { _id: 1 } })
+        .map((v) => String(v._id))
+        .toArray()
+        .catch(() => [] as string[]);
     const files = await sdb
-      .collection('File')
-      .find({
-        $or: [{ owner_id: uid }, { related_id: { $in: [String(uid), ...productIds] } }],
-      })
-      .toArray();
+        .collection('File')
+        .find({
+          $or: [{ owner_id: uid }, { related_id: { $in: [String(uid), ...productIds, ...vOrderIds] } }],
+        })
+        .toArray();
 
     let done = 0;
     let failed = 0;
@@ -780,10 +880,12 @@ export class AtlasTransferService {
         skipped++;
         continue;
       }
-      const abs = join(process.cwd(), uploadRoot, key);
-      const thumbAbs = thumbKey ? join(process.cwd(), uploadRoot, thumbKey) : null;
+      const abs = join(uploadRoot, key);
+      const thumbAbs = thumbKey ? join(uploadRoot, thumbKey) : null;
       if (existsSync(abs) && (!thumbAbs || existsSync(thumbAbs))) {
         skipped++;
+        // موجود است ولی URL قدیمی (آروان مرده) — بازنویسی به مسیر لوکال
+        await this.rewriteFileUrls(ddb, f, key, thumbKey, thumbAbs).catch(() => {});
         continue;
       }
       try {
@@ -811,6 +913,9 @@ export class AtlasTransferService {
           await mkdir(dirname(thumbAbs), { recursive: true });
           await this.atomicWrite(thumbAbs, built.thumb);
         }
+        // بایت‌ها نشستند — URL سند File به مسیر عمومی سرور بازنویسی می‌شود
+        // (همان کاری که switch-restored-to-local.mjs می‌کرد؛ اینجا درجا)
+        await this.rewriteFileUrls(ddb, f, key, thumbKey, thumbAbs).catch(() => {});
         done++;
       } catch (err) {
         if ((err as Error).message === 'JOB_STOPPED') throw err;

@@ -62,13 +62,28 @@ export type AppProfile = 'local' | 'cloud';
 export const profile: AppProfile = process.env.APP_PROFILE === 'local' ? 'local' : 'cloud';
 export const isLocalProfile = profile === 'local';
 
-/** در پروفایل local، DATABASE_URL ابری نادیده گرفته می‌شود و مونگوی لوکال وصل می‌شود */
+/**
+ * در پروفایل local، DATABASE_URL ابری نادیده گرفته می‌شود و مونگوی لوکال
+ * (پارس‌پک) وصل می‌شود؛ آدرس اطلس برای مهاجرت به ATLAS_SOURCE_URL منتقل
+ * می‌شود (admin/atlas-transfer آن را می‌خواند) — سایت از این به بعد فقط
+ * دیتای منتقل‌شدهٔ لوکال را می‌بیند (خواستهٔ مالک ۲۰-۱۲).
+ */
 function resolveDatabaseUrl(): string {
   if (isLocalProfile) {
-    //LOCAL_DATABASE_URL اگر ست شده باشد همان می‌آید؛ وگرنه پیش‌فرض استاندارد لوکال
-    return process.env.LOCAL_DATABASE_URL || 'mongodb://127.0.0.1:27017/megan_local';
+    // مهاجرت: آدرس اطلس را حفظ کن تا atlas-transfer بتواند ادامه بدهد
+    if (process.env.DATABASE_URL && process.env.DATABASE_URL !== localDbUrl()) {
+      process.env.ATLAS_SOURCE_URL = process.env.ATLAS_SOURCE_URL || process.env.DATABASE_URL;
+    }
+    return process.env.LOCAL_DATABASE_URL || localDbUrl();
   }
   return required('DATABASE_URL', process.env.DATABASE_URL);
+}
+
+/** آدرس مونگوی لوکال پارس‌پک — PARS_MONGO_URL + PARS_MONGO_DB */
+function localDbUrl(): string {
+  const url = process.env.PARS_MONGO_URL || 'mongodb://127.0.0.1:27017';
+  const db = process.env.PARS_MONGO_DB || 'megan_online_db';
+  return `${url.replace(/\/+$/, '').replace(/\/[^/]+$/, '')}/${db}`;
 }
 
 const DATABASE_URL = resolveDatabaseUrl();
@@ -155,9 +170,14 @@ export const storage = Object.freeze({
   MAX_FILE_SIZE: num('MAX_FILE_SIZE', process.env.MAX_FILE_SIZE, 5 * 1024 * 1024),
   /** فقط درایور local */
   UPLOAD_PATH: process.env.UPLOAD_PATH || './uploads',
-  /** پروفایل local: مبدأ خود API کافی است؛ قابل تغییر با LOCAL_PUBLIC_BASE_URL */
+  /**
+   * پروفایل local: PUBLIC_BASE_URL (پشت پروکسی مثل https://imach.ir) یا
+   * پیش‌فرض خود API — هم URLهای File و هم fastifyStatic از این پیروی می‌کنند.
+   * کلاهک: در پروفایل local هم PUBLIC_BASE_URL صریح را بگذار (خواستهٔ
+   * مالک ۲۰-۱۲: URLها روی سرور واقعی حل شوند).
+   */
   PUBLIC_BASE_URL: isLocalProfile
-    ? process.env.LOCAL_PUBLIC_BASE_URL || `http://localhost:${env.PORT}`
+    ? process.env.PUBLIC_BASE_URL || process.env.LOCAL_PUBLIC_BASE_URL || `http://localhost:${env.PORT}`
     : process.env.PUBLIC_BASE_URL || '',
   ARVAN_ENDPOINT: process.env.ARVAN_ENDPOINT || '',
   ARVAN_REGION: process.env.ARVAN_REGION || '',

@@ -23,7 +23,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { mkdir, writeFile, unlink, readdir, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { env, storage } from '../common/config/env';
 
 export interface StorageDriver {
@@ -152,7 +152,10 @@ class LocalStorage implements StorageDriver {
   private readonly base: string;
 
   constructor() {
-    this.root = storage.UPLOAD_PATH;
+    // resolve از ریشهٔ ریپو (src/uploads → دو بالا)، نه cwd پروسه — روی
+    // سرور pm2 از dist اجرا می‌شود و بدون این فایل‌ها وسط dist می‌نشینند
+    // و با هر build پاک می‌شوند (خواستهٔ مالک ۲۰-۱۲: «به هیچ عنوان نه dist»).
+    this.root = resolve(__dirname, '..', '..', storage.UPLOAD_PATH);
     // در dev مبدا API کافی است؛ پشت پروکسی PUBLIC_BASE_URL را تنظیم کنید.
     this.base = `${(storage.PUBLIC_BASE_URL || `http://localhost:${env.PORT}`).replace(/\/$/, '')}/uploads`;
   }

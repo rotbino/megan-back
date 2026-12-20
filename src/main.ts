@@ -88,10 +88,13 @@ async function bootstrap(): Promise<void> {
   // درایور local فایل‌ها را مستقیم سرو می‌کند (درایور arvan بی‌اعتناست)
   if (storage.DRIVER === 'local') {
     // ریشهٔ uploads اگر نباشد ساخته می‌شود — ثبت fastifyStatic و آپلود اول
-    // هر دو بدون دایرکتوری از قبل موجود کار می‌کنند (پروفایل local آفلاین)
-    await mkdir(path.resolve(storage.UPLOAD_PATH), { recursive: true });
+    // هر دو بدون دایرکتوری از قبل موجود کار می‌کنند (پروفایل local آفلاین).
+    // resolve از ریشهٔ ریپو (نه cwd پروسه): روی سرور pm2 از dist اجرا می‌شود
+    // و بدون این، فایل‌ها وسط dist می‌نشینند و با هر build پاک می‌شوند.
+    const uploadRoot = path.resolve(__dirname, '..', '..', storage.UPLOAD_PATH);
+    await mkdir(uploadRoot, { recursive: true });
     await app.register(fastifyStatic, {
-      root: path.resolve(storage.UPLOAD_PATH),
+      root: uploadRoot,
       prefix: '/uploads/',
     });
   }
