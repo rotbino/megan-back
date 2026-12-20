@@ -354,7 +354,9 @@ export class AtlasTransferService {
 
   // ─── bookmark: آخرین _id دیده‌شده — resume دقیق مستقل از شمارش status ──
 
-  /** سند bookmark مقصد را می‌خواند — _id آخرین کاربرِ دیده‌شدهٔ آخرین جاب */
+  /** سند bookmark مقصد را می‌خواند — _id آخرین کاربرِ دیده‌شدهٔ آخرین جاب.
+   *  خطای شبکه‌ای پرتاب می‌شود تا با netRetry مکث شود — بلعیدنِ بی‌صدا یعنی
+   *  «شروع از صفر» در اولین قطعی (بگ ۲۱-۱۲). خطای منطقی = null. */
   private async readBookmark(ddb: Db): Promise<ObjectId | null> {
     try {
       const row = await ddb
@@ -364,7 +366,8 @@ export class AtlasTransferService {
       const id = (row as { lastSeenId?: unknown }).lastSeenId;
       if (typeof id === 'string' && /^[0-9a-f]{24}$/i.test(id)) return new ObjectId(id);
       return null;
-    } catch {
+    } catch (err) {
+      if (this.isNetWait(err)) throw err;
       return null;
     }
   }
@@ -415,7 +418,7 @@ export class AtlasTransferService {
     this.pauseRequested = false;
     this.paused = false;
 
-    void this.run(job, srcUrl, dstUrl, dto.images !== false).catch((err: unknown) => {
+    void this.runWithNetGuard(job, srcUrl, dstUrl, dto.images !== false).catch((err: unknown) => {
       job.status = 'failed';
       job.error = friendlyError(err);
       job.finishedAt = new Date().toISOString();
@@ -460,9 +463,38 @@ export class AtlasTransferService {
   // ─── اجرا ────────────────────────────────────────────────────────────────
 
   /**
-   * بایست تا شبکه برگردد (net-watch ایمپورتر) — با به‌روزرسانی زندهٔ جاب تا
-   * پنل «در انتظار شبکه» را نشان دهد. قطعی اینترنت = توقف موقتِ جاب، نه شکست:
-   * به محض وصل شدن، از همان کاربر ادامه می‌یابد.
+   * علامت «در انتظار شبکه» روی جاب — یک‌بار در هر دورهٔ قطعی لاگ می‌کند
+   * (idempotent). علت: پنل باید همان لحظه ببیند جاب «مکث» کرده نه اینکه در
+   * حلقهٔ بازتلاشِ بی‌علامت بچرخد — حتی وقتی سنجش اینترنت جواب می‌دهد ولی
+   * وابستگیِ درگیر (مبدأ اطلس/تصاویر باسکول) هنوز نیامده است.
+   */
+  private markNetWaiting(job: AtlasTransferJob, why?: unknown): void {
+    if (job.waitingForNet) return;
+    job.waitingForNet = true;
+    job.netWaitSince = new Date().toISOString();
+    const reason = String((why as Error | undefined)?.message ?? why ?? '').slice(0, 90);
+    this.pushLog(
+        job,
+        logLine(
+            `${reason ? 'اتصال وابستگی برقرار نشد' : 'اینترنت قطع شد'}${reason ? ` (${reason})` : ''} — ` +
+                'جاب همین‌جا مکث کرد؛ با بازگشت اتصال، خودکار از همان‌جا ادامه می‌یابد',
+            'warn',
+        ),
+    );
+  }
+
+  /** رفع علامت انتظار — فقط اگر این دورهٔ قطعی علامت خورده بود لاگ موفقیت می‌دهد */
+  private clearNetWaiting(job: AtlasTransferJob): void {
+    if (!job.waitingForNet) return;
+    job.waitingForNet = false;
+    job.netWaitSince = null;
+    this.pushLog(job, logLine('✓ اتصال برگشت — ادامهٔ انتقال از همان‌جا', 'success'));
+  }
+
+  /**
+   * بایست تا مسیر شبکه (سنجش NET_PROBE_URL) جواب بدهد — علامت و لاگِ
+   * «قطع/وصل» با markNetWaiting/clearNetWaiting مدیریت می‌شود (۲۱-۱۲).
+   * توقف جاب (stop) در هر سیکل پاس داده می‌شود.
    */
   private async waitOnline(job: AtlasTransferJob): Promise<void> {
     const probeUrl = process.env.NET_PROBE_URL?.trim() || 'https://www.buskool.com/';
@@ -479,17 +511,34 @@ export class AtlasTransferService {
       }
     };
     if (await probe()) return;
-    job.waitingForNet = true;
-    job.netWaitSince = new Date().toISOString();
-    this.pushLog(job, logLine('⚠ اینترنت قطع شد — جاب موقتاً در انتظار است؛ با وصل شدن خودکار ادامه می‌یابد', 'warn'));
+    this.markNetWaiting(job);
     for (;;) {
       if (this.stopRequested) throw new Error('JOB_STOPPED');
       await new Promise((r) => setTimeout(r, 5_000));
-      if (await probe()) break;
+      if (await probe()) return;
     }
-    job.waitingForNet = false;
-    job.netWaitSince = null;
-    this.pushLog(job, logLine('✓ شبکه برگشت — ادامهٔ انتقال از همان‌جا', 'success'));
+  }
+
+  /**
+   * عملیات شبکه‌ای در برابر قطعی (قلب خواستهٔ ۲۱-۱۲ «همونجا پالز بشه»):
+   * خطای شبکه = مکث + بازتلاشِ همان عملیات بعد از بازگشت — هرگز شکستِ
+   * کاربر/جاب نیست. خطای منطقی عیناً پرتاب می‌شود؛ JOB_STOPPED پاس می‌شود.
+   * موفقیت = رفع علامت انتظار (لاگ «اتصال برگشت» یک‌بار).
+   */
+  private async netRetry<T>(job: AtlasTransferJob, fn: () => Promise<T>): Promise<T> {
+    for (;;) {
+      try {
+        const out = await fn();
+        this.clearNetWaiting(job);
+        return out;
+      } catch (err) {
+        if ((err as Error).message === 'JOB_STOPPED') throw err;
+        if (!this.isNetWait(err)) throw err;
+        this.markNetWaiting(job, err);
+        await this.waitOnline(job);
+        await new Promise((r) => setTimeout(r, 1_500));
+      }
+    }
   }
 
   /** بستن خطاهای شبکه‌ای — قطعی اینترنت شکستِ کاربر حساب نمی‌شود */
@@ -510,7 +559,33 @@ export class AtlasTransferService {
     }
   }
 
-  private async run(job: AtlasTransferJob, srcUrl: string, dstUrl: string, images: boolean) {
+  /**
+   * نگهبان سطح جاب (خواستهٔ مالک ۲۱-۱۲: «وقتی اینترنت قطع میشه همونجا فرایند
+   * پالز بشه و بعد از اتصال اتوماتیک از همون‌جا ادامه پیدا کنه»): خطای شبکه‌ای
+   * که از هر نقطه‌ای — حتی مسیرهای بدون netRetry — بیرون بزند، دیگر جاب را
+   * نمی‌کشد (قبلاً: «خطای کشنده» و مرگ جاب در اولین قطعی!). مکث می‌کند و بعد
+   * از بازگشت اتصال، run را از نو اجرا می‌کند که خودش از bookmark ادامه
+   * می‌دهد — یعنی دقیقاً همان کاربری که وسطش قطع شد. فقط خطای منطقی و
+   * JOB_STOPPED به بیرون می‌روند.
+   */
+  private async runWithNetGuard(job: AtlasTransferJob, srcUrl: string, dstUrl: string, images: boolean): Promise<void> {
+    let firstAttempt = true;
+    for (;;) {
+      try {
+        return await this.run(job, srcUrl, dstUrl, images, firstAttempt);
+      } catch (err) {
+        if ((err as Error).message === 'JOB_STOPPED') throw err;
+        if (!this.isNetWait(err)) throw err;
+        this.markNetWaiting(job, err);
+        await this.waitOnline(job);
+        await new Promise((r) => setTimeout(r, 2_000));
+        this.pushLog(job, logLine('اتصال تازه از bookmark — ادامهٔ دقیقاً از همان کاربر', 'info'));
+        firstAttempt = false; // offset فقط در تلاش اول اعمال می‌شود
+      }
+    }
+  }
+
+  private async run(job: AtlasTransferJob, srcUrl: string, dstUrl: string, images: boolean, firstAttempt = true) {
     const connectWithRetry = async (url: string, ms: number): Promise<MongoClient> => {
       for (;;) {
         try {
@@ -521,23 +596,20 @@ export class AtlasTransferService {
         } catch (err) {
           if ((err as Error).message === 'JOB_STOPPED') throw err;
           if (!this.isNetWait(err)) throw err;
+          this.markNetWaiting(job, err);
           await this.waitOnline(job);
         }
       }
     };
     const src = await connectWithRetry(srcUrl, 10_000);
     const dst = await connectWithRetry(dstUrl, 8_000);
+    this.clearNetWaiting(job);
     try {
       const sdb = src.db();
       const ddb = dst.db(parsMongoDb());
 
-      try {
-        await this.syncGlobals(job, sdb, ddb);
-      } catch (err) {
-        if ((err as Error).message === 'JOB_STOPPED' || !this.isNetWait(err)) throw err;
-        await this.waitOnline(job);
-        await this.syncGlobals(job, sdb, ddb);
-      }
+      // مجموعه‌های سراسری — قطعی وسطش = مکث و ادامه، نه بی‌صدا جاافتادن sync
+      await this.netRetry(job, () => this.syncGlobals(job, sdb, ddb));
 
       // Bookmark واقعی: آخرین _id کاربرِ دیده‌شدهٔ جاب قبلی (ذخیره در مقصد).
       // شمارش done/failed به‌عنوان offset درست نبود: ترتیب skip در لیست با
@@ -547,8 +619,8 @@ export class AtlasTransferService {
       // جاب جدید از ابتدای لیست شروع می‌کرد و چون skipها هم به limit
       // کسر می‌شدند، جاب دوم فقط همان کاربران اول را رد می‌کرد و هیچ
       // کاربر جدیدی منتقل نمی‌شد («هیچ کاربری ایمپورت نمی‌شود»).
-      let lastSeenId: ObjectId | null = await this.readBookmark(ddb);
-      if (job.offset > 0) {
+      let lastSeenId: ObjectId | null = await this.netRetry(job, () => this.readBookmark(ddb)).catch(() => null);
+      if (firstAttempt && job.offset > 0) {
         // خواستهٔ صریح «از اول» — bookmark نادیده گرفته می‌شود؛ کاربران done
         // به‌سریع skip می‌شوند (به سهمیه نمی‌خورند) تا به نخستین کاربر تازه برسیم
         lastSeenId = null;
@@ -568,18 +640,20 @@ export class AtlasTransferService {
       // منتقل نمی‌شد). اسناد ناقص‌ها upsert سریع است و فقط تصاویر جاافتاده
       // (روی دیسک نیستند و «مرده» هم اعلام نشده‌اند) دوباره دانلود می‌شوند.
       const SWEEP_BUDGET = 200;
-      const sweep = await progColl
-          .find({ status: { $in: ['partialImages', 'failed'] } }, { projection: { _id: 1, userName: 1 } })
-          .limit(SWEEP_BUDGET)
-          .toArray()
-          .catch(() => []);
+      const sweep = await this.netRetry(job, () =>
+          progColl
+              .find({ status: { $in: ['partialImages', 'failed'] } }, { projection: { _id: 1, userName: 1 } })
+              .limit(SWEEP_BUDGET)
+              .toArray(),
+      ).catch(() => []);
       if (sweep.length) {
         this.pushLog(job, logLine(`بازتلاش ${sweep.length} کاربر ناقص/شکست‌خورده — جدا از سهمیهٔ اصلی`, 'info'));
-        const retryUsers = await sdb
-            .collection('User')
-            .find({ _id: { $in: sweep.map((r) => r._id as never) } })
-            .toArray()
-            .catch(() => [] as Document[]);
+        const retryUsers = await this.netRetry(job, () =>
+            sdb
+                .collection('User')
+                .find({ _id: { $in: sweep.map((r) => r._id as never) } })
+                .toArray(),
+        ).catch(() => [] as Document[]);
         if (retryUsers.length < sweep.length) {
           // کاربر پیشرفت‌دار که در مبدأ دیگر نیست — «gone» تا هر جاب سراغش نیاید
           const present = new Set(retryUsers.map((u) => String(u._id)));
@@ -618,13 +692,16 @@ export class AtlasTransferService {
         // بچ بعد از bookmark — بزرگ‌تر از «باقی‌ماندهٔ limit + بافر skip»:
         // skipها به limit کسر نمی‌شوند، پس بافر ۲۰۰تایی سرگردانی ۵۰تایی
         // قدیمی را نمی‌سازد؛ سرِ بچ هر بار از bookmark واقعیِ همان لحظه
-        // (آخرین کاربرِ دیدنشده) خوانده می‌شود.
-        const batch = await sdb
-            .collection('User')
-            .find(lastSeenId ? { _id: { $gt: lastSeenId } } : {})
-            .sort({ _id: 1 })
-            .limit(Math.min(50, job.limit - processed + 200))
-            .toArray();
+        // (آخرین کاربرِ دیدنشده) خوانده می‌شود. قطعی وسط خواندن = مکث و
+        // بازتلاش همان بچ (نه مرگ جاب — بگ ۲۱-۱۲).
+        const batch = await this.netRetry(job, () =>
+            sdb
+                .collection('User')
+                .find(lastSeenId ? { _id: { $gt: lastSeenId } } : {})
+                .sort({ _id: 1 })
+                .limit(Math.min(50, job.limit - processed + 200))
+                .toArray(),
+        );
         if (!batch.length) {
           this.pushLog(job, logLine('به انتهای لیست کاربران اطلس رسیدیم ✓', 'success'));
           break;
@@ -639,8 +716,9 @@ export class AtlasTransferService {
           // bookmark دقیقِ «همین کاربر» — نه آخرِ کل بچ (بگ گم‌شدن باقی
           // بچ وقتی پروسه وسط کار بمیرد). پیش از تلاش ذخیره می‌شود تا
           // resume بعدی از همین کاربر ادامه یابد (failed دوباره تلاش می‌شود).
+          // قطعی موقع ذخیره = مکث تا وصل و سپس ذخیره — bookmark هرگز عقب نمی‌افتد.
           lastSeenId = uid;
-          await this.saveBookmark(ddb, lastSeenId).catch(() => {});
+          await this.netRetry(job, () => this.saveBookmark(ddb, lastSeenId as ObjectId)).catch(() => {});
 
           const outcome = await this.transferOneUser(job, user, sdb, ddb, progColl, images, ddb);
           if (outcome === 'skipped') {
@@ -658,6 +736,8 @@ export class AtlasTransferService {
       }
 
       job.status = 'done';
+      this.clearNetWaiting(job);
+      job.finishedAt = new Date().toISOString();
       this.pushLog(job, 
           logLine(
               `جاب انتقال به پایان رسید ✓ — ${job.usersDone} کاربر جدید` +
@@ -671,12 +751,13 @@ export class AtlasTransferService {
     } catch (err) {
       if ((err as Error).message === 'JOB_STOPPED') {
         job.status = 'stopped';
+        this.clearNetWaiting(job);
+        job.finishedAt = new Date().toISOString();
         this.pushLog(job, logLine('جاب متوقف شد — ادامه با «شروع» بعدی از همان کاربر', 'warn'));
       } else {
-        throw err;
+        throw err; // خطای منطقی به بیرون (failed)؛ خطای شبکه را نگهبان بالاتر می‌گیرد
       }
     } finally {
-      job.finishedAt = new Date().toISOString();
       await src.close().catch(() => {});
       await dst.close().catch(() => {});
     }
@@ -808,11 +889,17 @@ export class AtlasTransferService {
                   complete ? 'success' : 'warn',
               ),
           );
+          this.clearNetWaiting(job); // انتقال این کاربر موفق — دورهٔ انتظار (اگر بود) تمام شد
           return;
         } catch (err) {
           if ((err as Error).message === 'JOB_STOPPED') throw err;
           if (this.isNetWait(err)) {
+            // قطعی همین‌جا — مکث و بعد تلاش همان کاربر از همان مرحله؛ حتی
+            // وقتی سنجش اینترنت جواب می‌دهد ولی مبدأ/تصاویر هنوز نیامده‌اند،
+            // علامت «در انتظار» روشن می‌ماند تا پنل مکث را ببیند (۲۱-۱۲)
+            this.markNetWaiting(job, err);
             await this.waitOnline(job);
+            await new Promise((r) => setTimeout(r, 1_500));
             continue;
           }
           throw err;
@@ -853,7 +940,8 @@ export class AtlasTransferService {
         let docs: Document[] = [];
         try {
           docs = await sdb.collection(name).find({}).toArray();
-        } catch {
+        } catch (e) {
+          if (this.isNetWait(e)) throw e; // قطعی = مکث کل sync، نه جاافتادن بی‌صدا (۲۱-۱۲)
           continue; // کالکشن در مبدأ نیست
         }
         if (!docs.length) continue;
@@ -864,7 +952,10 @@ export class AtlasTransferService {
         total += docs.length;
         this.pushLog(job, logLine(`   ${name}: ${docs.length.toLocaleString('fa-IR')} سند`, 'info'));
 
-        const indexes = await sdb.collection(name).indexes().catch(() => []);
+        const indexes = await sdb.collection(name).indexes().catch((e) => {
+          if (this.isNetWait(e)) throw e; // قطعی = مکث، نه «مهم نیست»
+          return [] as never[];
+        });
         for (const ix of indexes) {
           if (ix.name === '_id_') continue;
           try {
@@ -878,6 +969,7 @@ export class AtlasTransferService {
           }
         }
       } catch (e) {
+        if (this.isNetWait(e)) throw e; // قطعی = مکث sync و بازتلاش، نه هشدار
         this.pushLog(job, logLine(`⚠ ${name}: ${friendlyError(e)}`, 'warn'));
       }
     }
@@ -1149,7 +1241,9 @@ export class AtlasTransferService {
       // قبلاً در فهرست شکست‌ها بوده؛ اولویت با دیسک است.
       if (existsSync(abs) && (!thumbAbs || existsSync(thumbAbs))) {
         skipped++;
-        await this.rewriteFileUrls(ddb, f, key, thumbKey, thumbAbs).catch(() => {});
+        await this.rewriteFileUrls(ddb, f, key, thumbKey, thumbAbs).catch((e) => {
+          if (this.isNetWait(e)) throw e; // قطعی مقصد = مکث، نه URL بازنویسی‌نشده
+        });
         continue;
       }
       // پیش‌تر «مرده» اعلام شده — دیگر دانلودش تلاش نمی‌شود
@@ -1245,14 +1339,19 @@ export class AtlasTransferService {
             await ddb
                 .collection('File')
                 .updateOne({ _id: f._id as never }, { $set: { 'metadata.originalKey': key } })
-                .catch(() => {});
+                .catch((e) => {
+                  if (this.isNetWait(e)) throw e; // قطعی مقصد = مکث، نه کلید اریجینال گم‌شده
+                });
           }
         }
         // بایت‌ها نشستند — URL سند File به مسیر عمومی سرور بازنویسی می‌شود
-        await this.rewriteFileUrls(ddb, f, key, thumbKey, thumbAbs).catch(() => {});
+        await this.rewriteFileUrls(ddb, f, key, thumbKey, thumbAbs).catch((e) => {
+          if (this.isNetWait(e)) throw e; // قطعی مقصد = مکث کاربر، نه آدرسِ نشسته‌نشده
+        });
         done++;
       } catch (err) {
         if ((err as Error).message === 'JOB_STOPPED') throw err;
+        if (this.isNetWait(err)) throw err; // خطای شبکه = مکث و بازتلاشِ کاربر، نه «تصویر ناکام»
         failed++;
         failedImages.push({
           key,
@@ -1325,11 +1424,19 @@ export class AtlasTransferService {
     let hardFails = 0;
     for (;;) {
       try {
-        return await this.fetchImage(url);
+        const out = await this.fetchImage(url);
+        if (this.current) this.clearNetWaiting(this.current);
+        return out;
       } catch (err) {
         if ((err as Error).message === 'JOB_STOPPED') throw err;
         if (this.isNetWait(err)) {
-          await this.waitOnline(this.current as AtlasTransferJob);
+          const job = this.current; // در فراخوانی تست/تکی می‌تواند نباشد
+          if (job) {
+            this.markNetWaiting(job, err);
+            await this.waitOnline(job);
+          } else {
+            await new Promise((r) => setTimeout(r, 5_000));
+          }
           await new Promise((r) => setTimeout(r, 1_500));
           continue;
         }

@@ -52,6 +52,14 @@ export function isNetworkError(err: unknown): boolean {
     // AbortSignal.timeout → DOMException با نام TimeoutError/AbortError
     if (any.name === 'TimeoutError' || any.name === 'AbortError') return true;
 
+    // درایور مونگو (۲۱-۱۲ — خواستهٔ مالک «وقتی اینترنت قطع میشه فرایند پالز
+    // بشه»): خطاهای اتصالی درایور با نام Mongo* شناخته می‌شوند؛ بدون این،
+    // MongoTopologyClosedError و امثالش «منطقی» فرض می‌شد و به‌جای مکث،
+    // کاربر failed می‌شد و بعد از ۱۰ شکست پیاپی جاب می‌مرد.
+    if (typeof any.name === 'string' && /^Mongo(Network|ServerSelection|Connection|Topology|PoolClosed|InterruptedAtShutdown)/.test(any.name)) {
+      return true;
+    }
+
     // کدهای سیستمی Node (ایرادهای cause در undici) + خطاهای اتصال Prisma (P10xx)
     if (typeof any.code === 'string') {
       if (/^(EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ECONNRESET|ECONNABORTED|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EPIPE|UND_ERR)/.test(any.code)) {
@@ -62,7 +70,7 @@ export function isNetworkError(err: unknown): boolean {
 
     const msg = any.message ?? '';
     if (
-      /fetch failed|socket hang up|network|connection (error|terminated|closed|reset|refused)|timed ?out|econnreset|enotfound|aborted/i.test(
+      /fetch failed|socket hang up|network|connection (error|terminated|closed|reset|refused)|timed ?out|econnreset|enotfound|aborted|topology (is )?closed|pool (is )?destroy(ed|ing)|server selection/i.test(
         msg,
       )
     ) {
