@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { MongoClient, ObjectId, type Db, type Document } from 'mongodb';
 import { AppError } from '../../common/errors/app-error';
 import { cleanPascalWatermark } from '../../importer/pascal-wm-clean';
+import { applyImachWatermark } from '../../uploads/imach-watermark';
 import { isNetworkError, waitForOnline } from '../../importer/net-watch';
 
 /**
@@ -164,11 +165,11 @@ function parsMongoDb(): string {
 function maskUrl(u: string): string {
   const scheme = u.trim().match(/^([a-zA-Z][a-zA-Z0-9+.-]*):\/\//)?.[1] ?? 'mongodb';
   const rest = u
-    .trim()
-    .replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, '')
-    .replace(/^[^/@]*@/, '')
-    .split('?')[0]
-    .replace(/\/+$/, '');
+      .trim()
+      .replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, '')
+      .replace(/^[^/@]*@/, '')
+      .split('?')[0]
+      .replace(/\/+$/, '');
   return `${scheme}://${rest}`;
 }
 
@@ -187,7 +188,7 @@ function friendlyError(err: unknown): string {
 /** هدر دانلود تصویر — عین ایمپورتر (باسکول هدر مرورگر می‌خواهد) */
 const BROWSER_HEADERS: Record<string, string> = {
   'user-agent':
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
   referer: 'https://www.buskool.com/',
 };
@@ -213,6 +214,7 @@ export class AtlasTransferService {
       let srcUsers = 0;
       let transferred = 0;
       let failedUsers = 0;
+      let partialUsers = 0;
       let imagesDone = 0;
       let imagesFailed = 0;
       let failedList: { userId: string; userName: string; error: string }[] = [];
@@ -223,27 +225,29 @@ export class AtlasTransferService {
         const db = dst.client.db(parsMongoDb());
         transferred = await db.collection(PROGRESS_COLL).countDocuments({ status: 'done' }).catch(() => 0);
         failedUsers = await db.collection(PROGRESS_COLL).countDocuments({ status: 'failed' }).catch(() => 0);
+        // اسناد آمده ولی تصویری ناکام مانده — با جاب بعدی دوباره تلاش می‌شود
+        partialUsers = await db.collection(PROGRESS_COLL).countDocuments({ status: 'partialImages' }).catch(() => 0);
         const agg = await db
-          .collection(PROGRESS_COLL)
-          .aggregate([{ $group: { _id: null, images: { $sum: '$imagesDone' }, imgFailed: { $sum: '$imagesFailed' } } }])
-          .toArray()
-          .catch(() => []);
+            .collection(PROGRESS_COLL)
+            .aggregate([{ $group: { _id: null, images: { $sum: '$imagesDone' }, imgFailed: { $sum: '$imagesFailed' } } }])
+            .toArray()
+            .catch(() => []);
         imagesDone = Number(agg[0]?.images ?? 0);
         imagesFailed = Number(agg[0]?.imgFailed ?? 0);
         failedList = await db
-          .collection(PROGRESS_COLL)
-          .find({ status: 'failed' }, { projection: { userName: 1, error: 1 } })
-          .sort({ finishedAt: -1 })
-          .limit(30)
-          .toArray()
-          .then((rows) =>
-            rows.map((r) => ({
-              userId: String(r._id),
-              userName: String(r.userName ?? ''),
-              error: String(r.error ?? '').slice(0, 180),
-            })),
-          )
-          .catch(() => []);
+            .collection(PROGRESS_COLL)
+            .find({ status: 'failed' }, { projection: { userName: 1, error: 1 } })
+            .sort({ finishedAt: -1 })
+            .limit(30)
+            .toArray()
+            .then((rows) =>
+                rows.map((r) => ({
+                  userId: String(r._id),
+                  userName: String(r.userName ?? ''),
+                  error: String(r.error ?? '').slice(0, 180),
+                })),
+            )
+            .catch(() => []);
       }
       return {
         server: {
@@ -264,7 +268,8 @@ export class AtlasTransferService {
         progress: {
           transferred,
           failed: failedUsers,
-          remaining: Math.max(0, srcUsers - transferred - failedUsers),
+          partialImages: partialUsers,
+          remaining: Math.max(0, srcUsers - transferred - failedUsers - partialUsers),
           imagesDone,
           imagesFailed,
         },
@@ -463,30 +468,65 @@ export class AtlasTransferService {
       // شمارش done/failed به‌عنوان offset درست نبود: ترتیب skip در لیست با
       // ترتیب _id یکی نیست و ردیف جابه‌جا می‌شد — اینجا همیشه با فیلتر
       // _id > bookmark جلو می‌رویم؛ skipها هم دیده‌شده حساب می‌شوند.
-      let lastSeenId: ObjectId | null = job.offset > 0 ? await this.readBookmark(ddb) : null;
-      if (job.offset > 0 && !lastSeenId) {
-        job.log.push(logLine('bookmark یافت نشد — از ابتدای لیست شروع می‌کنیم', 'warn'));
+      // همیشه خوانده می‌شود (نه فقط وقتی offset>0 — بگ ۲۰-۱۲): وگرنه هر
+      // جاب جدید از ابتدای لیست شروع می‌کرد و چون skipها هم به limit
+      // کسر می‌شدند، جاب دوم فقط همان کاربران اول را رد می‌کرد و هیچ
+      // کاربر جدیدی منتقل نمی‌شد («هیچ کاربری ایمپورت نمی‌شود»).
+      let lastSeenId: ObjectId | null = await this.readBookmark(ddb);
+      if (job.offset > 0) {
+        job.log.push(logLine(`offset=${job.offset} داده شده — bookmark نادیده گرفته شد`, 'warn'));
+      } else if (!lastSeenId) {
+        job.log.push(logLine('bookmark یافت نشد — از ابتدای لیست شروع می‌کنیم', 'info'));
       }
-      let processed = 0;
+      let processed = 0; // فقط کاربران واقعاً تلاش‌شده — skip به limit نمی‌خورد
       let consecutiveFails = 0;
       const progColl = ddb.collection(PROGRESS_COLL);
+
+      // Sweep ابتدای جاب: کاربران partialImages/failedِ «جاافتاده از
+      // bookmark» (مثلاً وقتی جاب قبلی بعد از شکست تصویر bookmark را جلو
+      // برده) — بدون این، جاب جدید فقط _id > bookmark می‌بیند و کاربرِ
+      // ناقصِ پشتِ bookmark هرگز retry نمی‌شد (بگ آگهی‌های بی‌تصویر ۲۰-۱۲).
+      const sweep = await progColl
+          .find({ status: { $in: ['partialImages', 'failed'] } }, { projection: { _id: 1, userName: 1 } })
+          .limit(1000)
+          .toArray()
+          .catch(() => []);
+      if (sweep.length) {
+        job.log.push(logLine(`جویای کاربران ناقص/شکست‌خورده: ${sweep.length} نفر — تلاش مجدد قبل از ادامه`, 'info'));
+        const retryUsers = await sdb
+            .collection('User')
+            .find({ _id: { $in: sweep.map((r) => r._id as never) } })
+            .toArray();
+        for (const user of retryUsers) {
+          if (processed >= job.limit || this.stopRequested) break;
+          await this.waitWhilePaused();
+          // همان مسیر عادیِ یک کاربر — docsCopy سریع (upsert)، فقط تصاویرِ
+          // ناکام (روی دیسک نیستند) دوباره دانلود می‌شوند؛ bookmark جلو
+          // نمی‌رود چون کاربر پشت bookmark است.
+          await this.transferOneUser(job, user, sdb, ddb, progColl, images, ddb);
+          processed++;
+        }
+        job.log.push(logLine('جویای ناقص‌ها تمام شد — ادامهٔ مسیر عادی', 'info'));
+      }
 
       while (processed < job.limit) {
         if (this.stopRequested) throw new Error('JOB_STOPPED');
         await this.waitWhilePaused();
 
-        // «limit – processed» کاربرِ بعد از bookmark — مستقل از تعداد skipها
+        // بچ بعد از bookmark — بزرگ‌تر از «باقی‌ماندهٔ limit + بافر skip»:
+        // skipها به limit کسر نمی‌شوند، پس بافر ۲۰۰تایی سرگردانی ۵۰تایی
+        // قدیمی را نمی‌سازد؛ سرِ بچ هر بار از bookmark واقعیِ همان لحظه
+        // (آخرین کاربرِ دیدنشده) خوانده می‌شود.
         const batch = await sdb
             .collection('User')
             .find(lastSeenId ? { _id: { $gt: lastSeenId } } : {})
             .sort({ _id: 1 })
-            .limit(Math.min(50, job.limit - processed))
+            .limit(Math.min(50, job.limit - processed + 200))
             .toArray();
         if (!batch.length) {
           job.log.push(logLine('به انتهای لیست کاربران اطلس رسیدیم ✓', 'success'));
           break;
         }
-        lastSeenId = batch[batch.length - 1]._id as ObjectId;
 
         for (const user of batch) {
           if (processed >= job.limit) break;
@@ -494,98 +534,14 @@ export class AtlasTransferService {
           await this.waitWhilePaused();
 
           const uid = user._id;
-          const userName = String(user.user_name ?? '');
-          const bUserName = (user.b_user_name as string) ?? null;
+          // bookmark دقیقِ «همین کاربر» — نه آخرِ کل بچ (بگ گم‌شدن باقی
+          // بچ وقتی پروسه وسط کار بمیرد). پیش از تلاش ذخیره می‌شود تا
+          // resume بعدی از همین کاربر ادامه یابد (failed دوباره تلاش می‌شود).
+          lastSeenId = uid;
+          await this.saveBookmark(ddb, lastSeenId).catch(() => {});
 
-          // قبلاً کامل انجام شده — رد، اما processed جلو می‌رود (bookmark
-          // در آخر بچه‌پوشه ذخیره می‌شود؛ اینجا دیگر گیر نمی‌کنیم)
-          const existing = await progColl.findOne({ _id: uid as never });
-          if (existing?.status === 'done') {
-            job.usersSkipped++;
-            processed++;
-            continue;
-          }
-
-          const base = {
-            userName,
-            bUserName,
-            docs: 0,
-            imagesDone: 0,
-            imagesFailed: 0,
-            imagesSkipped: 0,
-            startedAt: new Date().toISOString(),
-          };
-          if (existing?.status === 'failed') {
-            job.log.push(logLine(`↻ ${userName} قبلاً شکست خورده بود — تلاش مجدد`, 'info'));
-          }
-
-          const attemptUser = async (): Promise<void> => {
-            for (;;) {
-              try {
-                const docs = await this.transferUserDocs(sdb, ddb, user);
-                let img = { done: 0, failed: 0, skipped: 0 };
-                if (images) {
-                  img = await this.transferUserImages(sdb, user, ddb);
-                }
-                await progColl.updateOne(
-                    { _id: uid as never },
-                    { $set: { ...base, status: 'done', docs, ...img, finishedAt: new Date().toISOString() } },
-                    { upsert: true },
-                );
-                job.usersDone++;
-                job.docsCopied += docs;
-                job.imagesDone += img.done;
-                job.imagesFailed += img.failed;
-                job.imagesSkipped += img.skipped;
-                consecutiveFails = 0;
-                job.log.push(
-                    logLine(
-                        `✔ ${userName}${bUserName ? ` (@${bUserName})` : ''} — ${docs} سند` +
-                        (images
-                            ? `، ${img.done} تصویر${img.failed ? ` (${img.failed} خطا)` : ''}`
-                            : ''),
-                        'success',
-                    ),
-                );
-                return;
-              } catch (err) {
-                if ((err as Error).message === 'JOB_STOPPED') throw err;
-                if (this.isNetWait(err)) {
-                  await this.waitOnline(job);
-                  continue;
-                }
-                throw err;
-              }
-            }
-          };
-
-          try {
-            await attemptUser();
-          } catch (err) {
-            if ((err as Error).message === 'JOB_STOPPED') throw err;
-            const reason = String((err as Error).message ?? err).slice(0, 300);
-            await progColl
-                .updateOne(
-                    { _id: uid as never },
-                    { $set: { ...base, status: 'failed', error: reason, finishedAt: new Date().toISOString() } },
-                    { upsert: true },
-                )
-                .catch(() => {});
-            job.usersFailed++;
-            consecutiveFails++;
-            job.log.push(logLine(`✖ ${userName}: ${reason} — ذخیره شد، ادامه با کاربر بعدی`, 'error'));
-            if (consecutiveFails >= 10) {
-              throw new Error(
-                  `${consecutiveFails} شکست پیاپی — احتمالاً مشکل سیستمی؛ جاب متوقف شد. خطاها ذخیره‌اند؛ پس از رفع مشکل دوباره start کنید.`,
-              );
-            }
-          }
-
-          // bookmark هر کاربر دیده‌شده را فوراً ذخیره می‌کنیم — حتی پیش از
-          // تلاش: اگر پروسه وسط کار بمیرد، start بعدی از همین کاربر ادامه
-          // می‌یابد (failedها هم از نو تلاش می‌شوند؛ doneها skip می‌شوند).
+          await this.transferOneUser(job, user, sdb, ddb, progColl, images, ddb);
           processed++;
-          await this.saveBookmark(ddb, lastSeenId as ObjectId).catch(() => {});
         }
         if (this.stopRequested) throw new Error('JOB_STOPPED');
       }
@@ -603,6 +559,132 @@ export class AtlasTransferService {
       job.finishedAt = new Date().toISOString();
       await src.close().catch(() => {});
       await dst.close().catch(() => {});
+    }
+  }
+
+  /** شمارندهٔ شکست پیاپی بین کاربران — برای توقف خودکار جاب */
+  private consecutiveFailsVal = 0;
+
+  /**
+   * انتقال کامل یک کاربر — مسیر مشترکِ حلقهٔ عادی و sweep ناقص‌ها:
+   * skip نسخه‌های done، تلاش با تحمل قطعی شبکه، ثبت done/partialImages/
+   * failed در کالکشن پیشرفت و لاگ زندهٔ هر مرحله.
+   */
+  private async transferOneUser(
+      job: AtlasTransferJob,
+      user: Document,
+      sdb: Db,
+      ddb: Db,
+      progColl: ReturnType<Db['collection']>,
+      images: boolean,
+      ddbForBookmark: Db,
+  ): Promise<void> {
+    const uid = user._id;
+    const userName = String(user.user_name ?? '');
+    const bUserName = (user.b_user_name as string) ?? null;
+
+    // قبلاً کامل انجام شده — رد؛ به limit کسر نمی‌شود (بگ ۲۰-۱۲:
+    // جاب limit=10 با ۱۰ کاربر done فقط skip می‌کرد و می‌بُوخت).
+    // partialImages = اسناد آمده ولی تصویری ناکام مانده — تلاش مجدد.
+    const existing = await progColl.findOne({ _id: uid as never });
+    if (existing?.status === 'done') {
+      job.usersSkipped++;
+      return;
+    }
+    if (existing?.status === 'partialImages') {
+      job.log.push(logLine(`↻ ${userName}: تصاویر ناکام دارد — تلاش مجدد دانلود`, 'info'));
+    } else {
+      job.log.push(
+          logLine(`⏳ در حال ایمپورت کاربر «${userName}»${bUserName ? ` (@${bUserName})` : ''}…`, 'info'),
+      );
+    }
+
+    const base = {
+      userName,
+      bUserName,
+      docs: 0,
+      imagesDone: 0,
+      imagesFailed: 0,
+      imagesSkipped: 0,
+      startedAt: new Date().toISOString(),
+    };
+    if (existing?.status === 'failed') {
+      job.log.push(logLine(`↻ ${userName} قبلاً شکست خورده بود — تلاش مجدد`, 'info'));
+    }
+
+    const attemptUser = async (): Promise<void> => {
+      for (;;) {
+        try {
+          const docs = await this.transferUserDocs(sdb, ddb, user);
+          let img = { done: 0, failed: 0, skipped: 0 };
+          if (images) {
+            img = await this.transferUserImages(sdb, user, ddb, job);
+          }
+          // اسناد کامل منتقل شد؛ اگر تصویری ناکام ماند، کاربر «ناقص»
+          // علامت می‌خورد (partialImages) نه done — جاب بعدی از نو
+          // تلاش می‌کند: اسناد upsert سریع رد می‌شوند و فقط تصاویر
+          // ناکام (روی دیسک نیستند) دوباره دانلود می‌شوند.
+          const complete = img.failed === 0;
+          await progColl.updateOne(
+              { _id: uid as never },
+              {
+                $set: {
+                  ...base,
+                  status: complete ? 'done' : 'partialImages',
+                  docs,
+                  ...img,
+                  finishedAt: new Date().toISOString(),
+                },
+              },
+              { upsert: true },
+          );
+          job.usersDone++;
+          job.docsCopied += docs;
+          job.imagesDone += img.done;
+          job.imagesFailed += img.failed;
+          job.imagesSkipped += img.skipped;
+          this.consecutiveFailsVal = 0;
+          job.log.push(
+              logLine(
+                  `${complete ? '✔' : '⚠'} ${userName}${bUserName ? ` (@${bUserName})` : ''} — ${docs} سند` +
+                  (images
+                      ? `، ${img.done} تصویر${img.failed ? ` (${img.failed} ناکام — جاب بعدی دوباره تلاش می‌کند)` : ''}`
+                      : ''),
+                  complete ? 'success' : 'warn',
+              ),
+          );
+          return;
+        } catch (err) {
+          if ((err as Error).message === 'JOB_STOPPED') throw err;
+          if (this.isNetWait(err)) {
+            await this.waitOnline(job);
+            continue;
+          }
+          throw err;
+        }
+      }
+    };
+
+    try {
+      await attemptUser();
+    } catch (err) {
+      if ((err as Error).message === 'JOB_STOPPED') throw err;
+      const reason = String((err as Error).message ?? err).slice(0, 300);
+      await progColl
+          .updateOne(
+              { _id: uid as never },
+              { $set: { ...base, status: 'failed', error: reason, finishedAt: new Date().toISOString() } },
+              { upsert: true },
+          )
+          .catch(() => {});
+      job.usersFailed++;
+      this.consecutiveFailsVal++;
+      job.log.push(logLine(`✖ ${userName}: ${reason} — ذخیره شد، ادامه با کاربر بعدی`, 'error'));
+      if (this.consecutiveFailsVal >= 10) {
+        throw new Error(
+            `${this.consecutiveFailsVal} شکست پیاپی — احتمالاً مشکل سیستمی؛ جاب متوقف شد. خطاها ذخیره‌اند؛ پس از رفع مشکل دوباره start کنید.`,
+        );
+      }
     }
   }
 
@@ -733,10 +815,10 @@ export class AtlasTransferService {
       if (comments.length) {
         const authorIds = [...new Set(comments.map((c) => String(c.author_id)))];
         const authors = await sdb
-          .collection('UserForBComment')
-          .find({ _id: { $in: authorIds.map((a) => new ObjectId(a) as never) } })
-          .toArray()
-          .catch(() => []);
+            .collection('UserForBComment')
+            .find({ _id: { $in: authorIds.map((a) => new ObjectId(a) as never) } })
+            .toArray()
+            .catch(() => []);
         for (const a of authors) {
           await ddb.collection('UserForBComment').replaceOne({ _id: a._id as never }, a as never, { upsert: true });
           count++;
@@ -791,8 +873,8 @@ export class AtlasTransferService {
             ...(thumbKey ? { thumb_url: `${publicFilesBase()}/${thumbKey}` } : {}),
             // تاریخچهٔ آروان — برای بازگشت احتمالی آینده با restore-images-to-arvan
             ...(typeof f.url === 'string' && f.url !== newUrl
-              ? { 'metadata.arvanUrl': f.url, 'metadata.arvanThumbUrl': f.thumb_url ?? null }
-              : {}),
+                ? { 'metadata.arvanUrl': f.url, 'metadata.arvanThumbUrl': f.thumb_url ?? null }
+                : {}),
           },
         },
     );
@@ -816,13 +898,13 @@ export class AtlasTransferService {
     let after: ObjectId | null = null;
     for (;;) {
       const batch: Document[] = await ddb
-        .collection('User')
-        .find(after ? { _id: { $gt: after } } : {})
-        .sort({ _id: 1 })
-        .limit(1000)
-        .project({ _id: 1 })
-        .toArray()
-        .catch(() => []);
+          .collection('User')
+          .find(after ? { _id: { $gt: after } } : {})
+          .sort({ _id: 1 })
+          .limit(1000)
+          .project({ _id: 1 })
+          .toArray()
+          .catch(() => []);
       for (const b of batch) ids.add(String(b._id));
       if (batch.length < 1000) break;
       after = batch[batch.length - 1]._id as ObjectId;
@@ -840,18 +922,24 @@ export class AtlasTransferService {
    * وقتی «روی دیسک هست» بازنویسی می‌شود). قطعی اینترنت وسط دانلود: با
    * net-watch صبر و تلاش مجددِ همان فایل.
    */
-  private async transferUserImages(sdb: Db, user: Document, ddb?: Db) {
+  private async transferUserImages(sdb: Db, user: Document, ddb?: Db, job?: AtlasTransferJob) {
     const uid = user._id;
     // ریشهٔ آپلود همیشه از ریشهٔ ریپو حل می‌شود ( UPLOAD_PATH می‌تواند
     // مطلق یا نسبی باشد) — نه از cwd پروسه که روی سرور dist است و تصاویر
     // وسط build پاک می‌شوند (خواستهٔ مالک ۲۰-۱۲: «به هیچ عنوان نه در dist»).
     const uploadRoot = resolveUploadRoot();
+    const userName = String(user.user_name ?? '');
 
     const productIds = await sdb
         .collection('Product')
         .find({ user_id: uid }, { projection: { _id: 1 } })
         .map((p) => String(p._id))
         .toArray();
+    if (job && productIds.length) {
+      job.log.push(
+          logLine(`در حال ایمپورت آگهی‌های «${userName}» — ${productIds.length} آگهی`, 'info'),
+      );
+    }
     // مدارک احراز: File.related_id = ObjectId رشتهٔ VerificationOrder
     const vOrderIds = await sdb
         .collection('VerificationOrder')
@@ -865,6 +953,11 @@ export class AtlasTransferService {
           $or: [{ owner_id: uid }, { related_id: { $in: [String(uid), ...productIds, ...vOrderIds] } }],
         })
         .toArray();
+    if (job && files.length) {
+      job.log.push(
+          logLine(`در حال دانلود ${files.length} تصویر ${userName}…`, 'info'),
+      );
+    }
 
     let done = 0;
     let failed = 0;
@@ -880,6 +973,11 @@ export class AtlasTransferService {
         skipped++;
         continue;
       }
+      // لاگ زندهٔ هر تصویر — آگهی #<id> (related_id عددی آگهی است)
+      const relId = String(f.related_id ?? '');
+      if (job && f.related_model === 'Product') {
+        job.log.push(logLine(`⬇ دانلود تصویر آگهی #${relId} — ${key.split('/').pop()}`, 'info'));
+      }
       const abs = join(uploadRoot, key);
       const thumbAbs = thumbKey ? join(uploadRoot, thumbKey) : null;
       if (existsSync(abs) && (!thumbAbs || existsSync(thumbAbs))) {
@@ -893,6 +991,9 @@ export class AtlasTransferService {
         const buf = await this.fetchImageNet(originalUrl);
         if (!buf) {
           failed++;
+          if (job && f.related_model === 'Product') {
+            job.log.push(logLine(`✗ تصویر آگهی #${relId} از سرچشمه نیامد (${originalUrl})`, 'warn'));
+          }
           continue;
         }
         // حذف واترمارک باسکول — فقط تصاویر آگهیِ سرچشمهٔ باسکول
@@ -906,7 +1007,12 @@ export class AtlasTransferService {
         }
         // ریسایز عین پایپ‌لاین بازسازی: اصلی + تامبنیل — اگر تامبنیل کلیدش
         // موجود است وگرنه از همان اصلی کوچک می‌شود (جدول‌های قدیمی)
-        const built = await this.buildImageVariants(out, thumbAbs !== null);
+        // واترمارک ایمچ (خواستهٔ مالک ۲۰-۱۲): عکس باسکول بعد از پاک‌شدن
+        // واترمارک پاسکال، نشانِ خودمان را می‌گیرد — عین آپلود عادی
+        // (WATERMARK_ENABLED؛ فقط تصاویر Product، آواتار/مدارک نه).
+        const wmOn = String(process.env.WATERMARK_ENABLED ?? '').toLowerCase() === 'true';
+        const applyWm = wmOn && f.related_model === 'Product';
+        const built = await this.buildImageVariants(out, thumbAbs !== null, applyWm);
         await mkdir(dirname(abs), { recursive: true });
         await this.atomicWrite(abs, built.main);
         if (thumbAbs && built.thumb) {
@@ -925,24 +1031,36 @@ export class AtlasTransferService {
     return { done, failed, skipped };
   }
 
-  /** ریسایز اصلی/تامبنیل — عین encodeMain/encodeThumb اسکریپت بازسازی */
-  private async buildImageVariants(buf: Buffer, withThumb: boolean): Promise<{ main: Buffer; thumb: Buffer | null }> {
+  /**
+   * ریسایز اصلی/تامبنیل — عین encodeMain/encodeThumb اسکریپت بازسازی.
+   * watermark=true: نشانِ ایمچ عین آپلود عادی روی خروجی نهایی می‌نشیند
+   * (حذف پاسکول → ریسایز → واترمارک ایمچ). applyImachWatermark خودش
+   * تصاویر کوچک را رد می‌کند و best-effort است — هرگز خطا نمی‌دهد.
+   */
+  private async buildImageVariants(
+      buf: Buffer,
+      withThumb: boolean,
+      watermark = false,
+  ): Promise<{ main: Buffer; thumb: Buffer | null }> {
     try {
       const sharp = (await import('sharp')).default;
       const main = await sharp(buf)
-        .rotate()
-        .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true })
-        .toFormat('jpeg', { quality: 84, mozjpeg: true })
-        .toBuffer();
+          .rotate()
+          .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true })
+          .toFormat('jpeg', { quality: 84, mozjpeg: true })
+          .toBuffer();
       let thumb: Buffer | null = null;
       if (withThumb) {
         thumb = await sharp(buf)
-          .rotate()
-          .resize(500, 500, { fit: 'inside', withoutEnlargement: true })
-          .toFormat('jpeg', { quality: 78, mozjpeg: true })
-          .toBuffer();
+            .rotate()
+            .resize(500, 500, { fit: 'inside', withoutEnlargement: true })
+            .toFormat('jpeg', { quality: 78, mozjpeg: true })
+            .toBuffer();
       }
-      return { main, thumb };
+      if (!watermark) return { main, thumb };
+      const mainOut = await applyImachWatermark(main);
+      const thumbOut = thumb ? await applyImachWatermark(thumb) : null;
+      return { main: mainOut, thumb: thumbOut };
     } catch {
       // sharp روی این تصویر خطا داد (فرمت عجیب؟) — عین خودش بنشیند
       return { main: buf, thumb: null };
