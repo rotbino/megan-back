@@ -16,6 +16,7 @@ import { ChatService } from './chat/chat.service';
 import { PresenceModule } from './presence/presence.module';
 import { PresenceService } from './presence/presence.service';
 import { env, isProd, isLocalProfile, profile, storage } from './common/config/env';
+import { uploadsRoot } from './uploads/storage';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { setIo, onUserDepart } from './chat/io-holder';
 import { CategoriesModule } from './categories/categories.module';
@@ -91,7 +92,9 @@ async function bootstrap(): Promise<void> {
     // هر دو بدون دایرکتوری از قبل موجود کار می‌کنند (پروفایل local آفلاین).
     // resolve از ریشهٔ ریپو (نه cwd پروسه): روی سرور pm2 از dist اجرا می‌شود
     // و بدون این، فایل‌ها وسط dist می‌نشینند و با هر build پاک می‌شوند.
-    const uploadRoot = path.resolve(__dirname, '..', '..', storage.UPLOAD_PATH);
+    // uploadsRoot() (در uploads/storage.ts) از عمق فایل خودش resolve می‌کند
+    // تا سرو و نوشتنِ انتقال اطلس همیشه از یک ریشهٔ واحد ببینند.
+    const uploadRoot = uploadsRoot();
     await mkdir(uploadRoot, { recursive: true });
     await app.register(fastifyStatic, {
       root: uploadRoot,

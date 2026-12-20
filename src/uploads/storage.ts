@@ -269,3 +269,15 @@ export function buildStorage(): StorageDriver {
   // آینهٔ لوکال (پیش‌فرض روشن) — بایت‌ها هم روی آروان هم زیر UPLOAD_PATH
   return storage.MIRROR_LOCAL ? new MirroredStorage(arvan, new LocalStorage()) : arvan;
 }
+
+/** ریشهٔ uploads — resolve از دایرکتوری «این فایلِ کامپایل‌شده»، نه cwd پروسه.
+ *  عمق فایل‌های کامپایل‌شده فرق دارد (dist/main.js یک پوشه، dist/uploads دو،
+ *  dist/admin/atlas-transfer سه)؛ فقط این تابع تک‌معنا ریشه را می‌دهد تا سرو
+ *  (fastify-static در main.ts)، آپلود (LocalStorage) و انتقال اطلس همیشه
+ *  از یک پوشه ببینند — رفع عدم‌تطابق c4c7151 که سرو را به /var/www/uploads
+ *  می‌فرستاد ولی فایل‌ها در /var/www/megan-back/uploads می‌نشستند. */
+export function uploadsRoot(): string {
+  const p = process.env.UPLOAD_PATH || './uploads';
+  // مطلق → همان؛ نسبی → نسبت به ریشهٔ ریپو (src/uploads → دو بالا)
+  return resolve(__dirname, '..', '..', p);
+}
