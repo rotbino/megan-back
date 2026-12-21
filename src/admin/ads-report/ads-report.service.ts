@@ -330,14 +330,13 @@ function passesAttrFilter(
     if (!wanted || wanted.size === 0) continue;
     const val = resolved[attr.key] ?? '';
     if (wanted.has(val)) continue;
-    // (۲۱-۱۲) عددی — مقدار خام داخل باندِ انتخاب‌شده باشد
+    // (۲۱-۱۲) عددی — مقدار خام داخل باندِ انتخاب‌شده باشد؛ خالی = null
     if (attr.type === 'number') {
-      const num = Number(
-        val
-          .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-          .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-          .trim(),
-      );
+      const raw = val
+        .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+        .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        .trim();
+      const num = raw ? Number(raw) : NaN;
       if (
         Number.isFinite(num) &&
         (attr.bands ?? []).some(
@@ -712,13 +711,15 @@ export class AdsReportService {
         };
       });
 
-      /** (۲۱-۱۲) مقدار عددی خام → عدد؛ ارقام فارسی/عربی هم پذیرفته می‌شود */
+      /** (۲۱-۱۲) مقدار عددی خام → عدد؛ ارقام فارسی/عربی هم پذیرفته می‌شود؛
+       *  رشتهٔ خالی/غیرعددی = null (هیچ باندی نمی‌خورد — نه ۰!) */
       const numericOf = (v: string | undefined): number | null => {
         if (v == null) return null;
         const s = v
           .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
           .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
           .trim();
+        if (!s) return null;
         const n = Number(s);
         return Number.isFinite(n) ? n : null;
       };
