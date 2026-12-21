@@ -56,8 +56,14 @@ const SCAN_MIN_GAP_MS = 5_000;
 const PHONE_FETCH_MIN_GAP_MS = 5_000;
 /** سقف کاربران برگشتی هر اسکن — لیست در فرانت بین بچ‌ها یونیک می‌شود */
 const NEW_USERS_CAP = 300;
-/** سقف آگهی‌های قابل آپدیت در یک اسکن (هر بچ ۱۰۰۰تایی) */
-const BATCH_MAX = 1_000;
+/** سقف آگهی‌های قابل آپدیت در یک اسکن — خواستهٔ مالک ۲۱-۱۲: «۱۰۰۰ به ۱۰هزار
+ *  یا بیشتر». تست زندهٔ باسکول (۲۱-۱۲): بازهٔ ۵٬۰۰۰تایی = ۲۲MB جواب می‌دهد؛
+ *  حتی ۲۰٬۰۰۰تایی (۹۰MB) هم OK بود ولی سنگین — پیش‌فرض ۵٬۰۰۰ (۵× سریع‌تر)،
+ *  با env IMPORTER_SCAN_BATCH قابل تنظیم تا ۲۰٬۰۰۰. */
+const BATCH_MAX = Math.max(
+  1_000,
+  Math.min(Number(process.env.IMPORTER_SCAN_BATCH ?? 5_000) || 5_000, 20_000),
+);
 
 /** شمارهٔ داخل پاسخ گوشی‌گیری — {phone} یا {data:{phone}} یا {data:"..."} (۲۳-۱۱) */
 function phoneOf(resp: BkSellerPhoneResp | undefined): unknown {
@@ -295,7 +301,7 @@ export class PriceUpdateService {
     input: { from: number; to: number; updatePrices?: boolean; recentDays?: number },
   ): Promise<ScanResult> {
     this.assertAdmin(adminPhone);
-    // بازهٔ [from, to) نیمه‌باز و ۰-بنیاد — بچ اول: 0→1000 (تست زندهٔ ۲۱-۱۱)
+    // بازهٔ [from, to) نیمه‌باز و ۰-بنیاد — بچ اول: 0→5000 (تست زندهٔ ۲۱-۱۲)
     const from = Math.max(0, Math.floor(input.from ?? 0));
     const to = Math.min(Math.max(from + 1, Math.floor(input.to ?? from + BATCH_MAX)), from + BATCH_MAX);
     const updatePrices = input.updatePrices !== false;
