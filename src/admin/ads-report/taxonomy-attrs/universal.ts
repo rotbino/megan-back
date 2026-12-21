@@ -28,6 +28,7 @@ export const TAXONOMY_UNIVERSAL_ATTRS: TaxonomyAttr[] = [
     key: 'pack',
     label: 'بسته‌بندی',
     hint: 'شکل عرضهٔ کالا در بازار عمده — فله یا بسته‌بندی‌شده',
+    group: 'کیفیت و بسته‌بندی',
     options: [
       { label: 'فله (بدون بسته‌بندی)', match: ['فله'] },
       { label: 'گونی / کیسه', match: ['گونی', 'کیسه'] },
@@ -46,6 +47,7 @@ export const TAXONOMY_UNIVERSAL_ATTRS: TaxonomyAttr[] = [
     key: 'brand',
     label: 'برند',
     hint: '',
+    group: 'تولید و مبدأ',
     options: [
       { label: 'بدون برند', match: ['فله', 'بدون برند', 'بدون مارک'] },
       { label: 'سایر', match: [] },
@@ -54,6 +56,7 @@ export const TAXONOMY_UNIVERSAL_ATTRS: TaxonomyAttr[] = [
   {
     key: 'grade',
     label: 'درجه کیفیت',
+    group: 'کیفیت و بسته‌بندی',
     options: [
       { label: 'ممتاز / صادراتی', match: ['ممتاز', 'صادراتی', 'صادرات'] },
       { label: 'درجه ۱', match: ['درجه 1', 'درجه یک', 'درجه۱', 'درجهیک'] },
@@ -66,6 +69,7 @@ export const TAXONOMY_UNIVERSAL_ATTRS: TaxonomyAttr[] = [
     key: 'country',
     label: 'تولید شده در',
     hint: '',
+    group: 'تولید و مبدأ',
     options: [
       { label: 'ایران', match: ['ایران', 'ایرانی', 'داخلی'] },
       { label: 'چین', match: ['چین', 'چینی'] },

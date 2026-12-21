@@ -51,12 +51,31 @@ export interface TaxonomyAttr {
   key: string;
   label: string;
   hint?: string;
+  /** سرتیتر بخش در فرم/فیلتر (خواستهٔ مالک ۲۱-۱۲: فرم دسته‌بندی‌شده و مرتب) */
+  group?: string;
+  /** select (پیش‌فرض) یا number — ورودی عددی؛ واحد جدا از مقدار ذخیره می‌شود
+   *  (خواستهٔ مالک ۲۱-۱۲: امکان فیلتر/مقایسهٔ دقیق) */
+  type?: 'select' | 'number';
+  /** واحد اندازه‌گیری اتریبیوت عددی — جدا از مقدار؛ فقط با type:'number' */
+  unit?: string;
+  /** باند‌های فیلتر اتریبیوت عددی — گسترهٔ [from, to)؛ فقط با type:'number' */
+  bands?: TaxonomyAttrBand[];
+  /** وابستگی سخت (۲۱-۱۲): تا انتخاب والد، این ویژگی اصلاً دیده نمی‌شود —
+   *  برای بخش‌های «خرید سر باغ» و «پیش‌خرید (سلف)» که فقط با نوع معاملهٔ خودشان باز می‌شوند */
+  strict?: boolean;
   /** وابستگی سطح ویژگی (۲۹-۱۱): خودِ ویژگی فقط وقتی معنا/نمایش دارد که
    *  ویژگیِ `key` یکی از `any` را داشته باشد — مثلاً «وضعیت آبستنی» فقط
    *  با جنسیت=ماده؛ «سایز باند» فقط با نوع=باند. تا پیش از برقراری شرط،
    *  فرانت ویژگی را نشان نمی‌دهد؛ انتخابش مقدار والد را خودکار می‌نشاند */
   when?: { key: string; any: string[] };
   options: TaxonomyAttrOption[];
+}
+
+/** باند عددی — گسترهٔ فیلتر ویژگی عددی (۲۱-۱۲)؛ from شامل، to ناشامل */
+export interface TaxonomyAttrBand {
+  label: string;
+  from?: number;
+  to?: number;
 }
 
 /** اتریبیوت عمومی‌شدهٔ پاسخ getTree — بدون match (۲۹-۱۱): مترادف‌های
@@ -67,6 +86,11 @@ export interface TaxonomyAttrPublic {
   key: string;
   label: string;
   hint?: string;
+  group?: string;
+  type?: 'select' | 'number';
+  unit?: string;
+  bands?: { label: string }[];
+  strict?: boolean;
   when?: { key: string; any: string[] };
   options: { label: string; when?: { key: string; any: string[] } }[];
 }
@@ -89,118 +113,409 @@ export interface TaxonomyNode {
 export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
   {
     key: 'agri',
+    attrs: [
+      // ── معامله و تحویل (۲۱-۱۲ — بازطراحی تخصصی؛ میراثی برای همهٔ برگ‌های کشاورزی) ──
+      {
+        key: 'deal',
+        label: 'نوع معامله',
+        hint: 'با انتخاب «خرید سر باغ» یا «پیش‌خرید (سلف)» بخش‌های مخصوص همان معامله باز می‌شود',
+        group: 'معامله و تحویل',
+        options: [
+          { label: 'بار آماده', match: ['بار آماده', 'آماده بار', 'آماده بارگیری'] },
+          { label: 'پیش‌خرید (سلف)', match: ['سلف', 'پیش خرید', 'پیش‌خرید'] },
+          { label: 'خرید سر باغ', match: ['سر باغ', 'سرباغ', 'سر مزرعه'] },
+          { label: 'قراردادی', match: ['قراردادی', 'قرارداد'] },
+        ],
+      },
+      {
+        key: 'delivery_time',
+        label: 'زمان تحویل',
+        group: 'معامله و تحویل',
+        options: [
+          { label: 'فوری (آماده بارگیری)', match: ['فوری', 'بارگیری'] },
+          { label: 'تا ۳ روز', match: [] },
+          { label: 'تا ۷ روز', match: [] },
+          { label: 'توافقی', match: ['توافقی'] },
+        ],
+      },
+      {
+        key: 'visit_ok',
+        label: 'امکان بازدید از بار / باغ',
+        group: 'معامله و تحویل',
+        options: [
+          { label: 'دارد', match: [] },
+          { label: 'ندارد', match: [] },
+        ],
+      },
+      {
+        key: 'sample_ok',
+        label: 'امکان ارسال نمونه',
+        group: 'معامله و تحویل',
+        options: [
+          { label: 'دارد', match: [] },
+          { label: 'ندارد', match: [] },
+        ],
+      },
+      {
+        key: 'grow',
+        label: 'روش تولید',
+        group: 'تولید و مبدأ',
+        options: [
+          { label: 'معمولی', match: [] },
+          { label: 'ارگانیک', match: ['ارگانیک', 'ارگانی', 'بی سم'] },
+          { label: 'گلخانه‌ای', match: ['گلخانه', 'گلخانه‌ای'] },
+          { label: 'دیم', match: ['دیم'] },
+          { label: 'آبی', match: [] },
+        ],
+      },
+    ],
     name: 'کشاورزی و باغبانی',
     icon: 'sprout',
     children: [
       {
         key: 'agri.fruit',
-        name: 'میوه',
-        // (۲۸-۱۱ دور ۲) ویژگی‌های عمده‌فروشی میوهٔ فله — ارثی برای همهٔ
-        // برگ‌های میوه؛ گزینه‌ها از نمونه‌گیری واقعی نام ۴٬۰۰۰ آگهی میوه
         attrs: [
+          // ── مشخصات میوه — میراثی برای همهٔ برگ‌های میوه (۲۱-۱۲) ──
           {
-            key: 'grade',
-            label: 'درجه کیفیت',
+            key: 'size',
+            label: 'اندازه میوه',
+            group: 'مشخصات میوه',
             options: [
-              { label: 'ممتاز / صادراتی', match: ['ممتاز', 'صادراتی', 'صادرات'] },
-              { label: 'درجه ۱', match: ['درجه 1', 'درجه یک', 'درجه۱', 'درجهیک', 'درجه ۱'] },
-              { label: 'درجه ۲', match: ['درجه 2', 'درجه دو', 'درجه۲'] },
-              { label: 'خرد / زیر درجه', match: ['خرد', 'زیر درجه', 'شکسته', 'ضایعات'] },
+              { label: 'خیلی درشت', match: ['خیلی درشت', 'درشت درشت'] },
+              { label: 'درشت', match: ['درشت', 'سورت ۱', 'سورت 1', 'شماره ۱', 'شماره 1'] },
+              { label: 'متوسط', match: ['متوسط', 'سورت ۲', 'سورت 2'] },
+              { label: 'خرد / ریز', match: ['خرد', 'ریز', 'کوچک', 'سورت ۳', 'سورت 3'] },
+            ],
+          },
+          {
+            key: 'ripeness',
+            label: 'میزان رسیدگی',
+            group: 'مشخصات میوه',
+            options: [
+              { label: 'نارس', match: ['نارس'] },
+              { label: 'نیم‌رس', match: ['نیم رس', 'نیم‌رس'] },
+              { label: 'رسیده', match: ['رسیده'] },
+              { label: 'خیلی رسیده', match: [] },
+            ],
+          },
+          {
+            key: 'sweetness',
+            label: 'میزان شیرینی',
+            group: 'مشخصات میوه',
+            options: [
+              { label: 'کم', match: [] },
+              { label: 'متوسط', match: [] },
+              { label: 'زیاد', match: ['شیرین'] },
+            ],
+          },
+          {
+            key: 'uniformity',
+            label: 'یکنواختی بار',
+            group: 'مشخصات میوه',
+            options: [
+              { label: 'یکدست (سورت‌شده)', match: ['یکدست', 'سورت شده', 'سورت‌شده'] },
+              { label: 'نسبتاً یکدست', match: [] },
+              { label: 'مخلوط', match: ['مخلوط'] },
             ],
           },
           {
             key: 'state',
-            label: 'وضعیت بار',
+            label: 'وضعیت نگهداری',
+            group: 'کیفیت و بسته‌بندی',
             options: [
-              { label: 'تازه (نوبر)', match: ['تازه', 'نوبر'] },
-              { label: 'سردخانه‌ای', match: ['سردخانه', 'سردخانه ای'] },
+              { label: 'تازه برداشت (نوبر)', match: ['تازه برداشت', 'نوبر', 'تازه'] },
+              { label: 'سردخانه معمولی', match: ['سردخانه'] },
+              { label: 'سردخانه اتمسفری', match: ['اتمسفری', 'اتمسفر'] },
+            ],
+          },
+          // ── بخش «خرید سر باغ» — فقط با نوع معاملهٔ سر باغ (strict) ──
+          {
+            key: 'orch_area',
+            label: 'مساحت باغ',
+            group: 'خرید سر باغ',
+            type: 'number',
+            unit: 'هکتار',
+            options: [],
+            when: { key: 'deal', any: ['خرید سر باغ'] },
+            strict: true,
+          },
+          {
+            key: 'tree_count',
+            label: 'تعداد درخت',
+            group: 'خرید سر باغ',
+            type: 'number',
+            unit: 'اصله',
+            options: [],
+            when: { key: 'deal', any: ['خرید سر باغ'] },
+            strict: true,
+          },
+          {
+            key: 'tree_age',
+            label: 'سن باغ',
+            group: 'خرید سر باغ',
+            type: 'number',
+            unit: 'سال',
+            options: [],
+            when: { key: 'deal', any: ['خرید سر باغ'] },
+            strict: true,
+          },
+          {
+            key: 'harvest_time',
+            label: 'زمان برداشت',
+            group: 'خرید سر باغ',
+            when: { key: 'deal', any: ['خرید سر باغ'] },
+            strict: true,
+            options: [
+              { label: 'مرداد', match: [] },
+              { label: 'شهریور', match: [] },
+              { label: 'مهر', match: [] },
+              { label: 'آبان', match: [] },
+              { label: 'آذر', match: [] },
             ],
           },
           {
-            key: 'pack',
-            label: 'بسته‌بندی بار',
+            key: 'on_tree',
+            label: 'وضعیت بار روی درخت',
+            group: 'خرید سر باغ',
+            when: { key: 'deal', any: ['خرید سر باغ'] },
+            strict: true,
             options: [
-              { label: 'فله', match: ['فله'] },
-              { label: 'کارتن', match: ['کارتن'] },
-              { label: 'شانه / سبد', match: ['شانه', 'سبد'] },
-              { label: 'جعبه / باکس', match: ['جعبه', 'باکس'] },
+              { label: 'نارس', match: [] },
+              { label: 'نیم‌رس', match: [] },
+              { label: 'رسیده', match: [] },
+            ],
+          },
+          {
+            key: 'duty',
+            label: 'مسئولیت برداشت و حمل',
+            group: 'خرید سر باغ',
+            when: { key: 'deal', any: ['خرید سر باغ'] },
+            strict: true,
+            options: [
+              { label: 'بر عهده خریدار', match: [] },
+              { label: 'بر عهده فروشنده', match: [] },
+              { label: 'توافقی', match: [] },
+            ],
+          },
+          // ── مشترک سر باغ / سلف ──
+          {
+            key: 'est_yield',
+            label: 'محصول تخمینی',
+            group: 'معامله و تحویل',
+            type: 'number',
+            unit: 'تن',
+            options: [],
+            when: { key: 'deal', any: ['خرید سر باغ', 'پیش‌خرید (سلف)'] },
+            strict: true,
+          },
+          {
+            key: 'advance',
+            label: 'پیش‌پرداخت',
+            group: 'معامله و تحویل',
+            type: 'number',
+            unit: 'میلیون تومان',
+            options: [],
+            when: { key: 'deal', any: ['خرید سر باغ', 'پیش‌خرید (سلف)'] },
+            strict: true,
+          },
+          {
+            key: 'settle',
+            label: 'شرایط تسویه',
+            group: 'معامله و تحویل',
+            when: { key: 'deal', any: ['خرید سر باغ', 'پیش‌خرید (سلف)'] },
+            strict: true,
+            options: [
+              { label: 'هنگام برداشت / تحویل', match: [] },
+              { label: 'پس از تحویل', match: [] },
+              { label: 'توافقی', match: [] },
+            ],
+          },
+          // ── بخش «پیش‌خرید (سلف)» — فقط با نوع معاملهٔ سلف (strict) ──
+          {
+            key: 'growth_stage',
+            label: 'وضعیت فعلی محصول',
+            group: 'پیش‌خرید (سلف)',
+            when: { key: 'deal', any: ['پیش‌خرید (سلف)'] },
+            strict: true,
+            options: [
+              { label: 'در حال کشت', match: [] },
+              { label: 'در حال رشد', match: [] },
+              { label: 'نزدیک برداشت', match: [] },
+            ],
+          },
+          {
+            key: 'supply_guarantee',
+            label: 'تضمین تأمین محصول',
+            group: 'پیش‌خرید (سلف)',
+            when: { key: 'deal', any: ['پیش‌خرید (سلف)'] },
+            strict: true,
+            options: [
+              { label: 'دارد', match: [] },
+              { label: 'ندارد', match: [] },
             ],
           },
         ],
+        name: 'میوه',
+        // (۲۸-۱۱ دور ۲) ویژگی‌های عمده‌فروشی میوهٔ فله — ارثی برای همهٔ
+        // برگ‌های میوه؛ گزینه‌ها از نمونه‌گیری واقعی نام ۴٬۰۰۰ آگهی میوه
         children: [
           {
             // ۹۱۰ آگهی — بزرگ‌ترین برگ میوه؛ گزینه‌ها از توکن‌های واقعی نام‌ها
             key: 'agri.fruit.apple', name: 'سیب', example: 'قرمز',
             attrs: [
+              // ── سیب — بازطراحی تخصصی (۲۱-۱۲؛ الگوی بازار واقعی سیب ایران) ──
               {
                 key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'رقم سیب — قرمز، زرد (گلدن)، سفید، سبز…',
+                label: 'رقم سیب',
+                hint: 'رقم/واریته — قرمز (رد دلیشز)، گلدن، گرانی، فوجی، گالا…',
+                group: 'مشخصات کالا',
                 options: [
-                  { label: 'قرمز (رد دلیشز)', match: ['قرمز', 'وقرمز', 'رد'] },
-                  { label: 'زرد (گلدن)', match: ['زرد', 'وزرد', 'گلدن'] },
-                  { label: 'سفید', match: ['سفید', 'وسفید'] },
-                  { label: 'سبز (گرانی اسمیت)', match: ['سبز'] },
-                  { label: 'لبنانی / وارداتی', match: ['لبنانی', 'لبنان', 'فرانسوی', 'فرانسه', 'وارداتی'] },
+                  { label: 'قرمز (رد دلیشز)', match: ['قرمز', 'رد دلیشز', 'رد'] },
+                  { label: 'زرد (گلدن)', match: ['زرد', 'گلدن'] },
+                  { label: 'سفید', match: ['سفید'] },
+                  { label: 'سبز (گرانی اسمیت)', match: ['سبز', 'گرانی'] },
+                  { label: 'فوجی', match: ['فوجی'] },
+                  { label: 'گالا', match: ['گالا'] },
+                  { label: 'عباسی', match: ['عباسی'] },
+                  { label: 'شفیع‌آبادی', match: ['شفیع آبادی', 'شفیع‌آبادی'] },
+                  { label: 'لبنانی / وارداتی', match: ['لبنانی', 'لبنان', 'وارداتی', 'فرانسه', 'فرانسوی'] },
                   { label: 'درختی (باغی)', match: ['درختی', 'باغی'] },
                 ],
               },
               {
-                key: 'size',
-                label: 'اندازه / سورت',
+                key: 'color',
+                label: 'رنگ غالب',
+                group: 'مشخصات کالا',
                 options: [
-                  { label: 'درشت', match: ['درشت'] },
-                  { label: 'متوسط', match: ['متوسط'] },
-                  { label: 'خرد / ریز', match: ['خرد', 'ریز', 'کوچک'] },
+                  { label: 'قرمز', match: ['قرمز'] },
+                  { label: 'زرد', match: ['زرد'] },
+                  { label: 'سبز', match: ['سبز'] },
+                  { label: 'دو رنگ', match: ['دو رنگ', 'دورنگ'] },
                 ],
               },
               {
-                key: 'grade',
-                label: 'درجه کیفیت',
-                options: [
-                  { label: 'ممتاز (صادراتی)', match: ['ممتاز', 'صادراتی'] },
-                  { label: 'درجه ۱', match: ['درجه 1', 'درجه یک', 'درجه۱', 'درجهیک'] },
-                  { label: 'درجه ۲', match: ['درجه 2', 'درجه دو', 'درجه۲'] },
-                  { label: 'خرد / زیر درجه', match: ['خرد', 'زیر درجه'] },
+                key: 'diameter',
+                label: 'قطر میوه',
+                hint: 'قطر استاندارد بازار — مثل سیب ۷۵',
+                group: 'مشخصات کالا',
+                type: 'number',
+                unit: 'میلی‌متر',
+                options: [],
+                bands: [
+                  { label: 'زیر ۶۰', to: 60 },
+                  { label: '۶۰ تا ۶۵', from: 60, to: 65 },
+                  { label: '۶۵ تا ۷۰', from: 65, to: 70 },
+                  { label: '۷۰ تا ۷۵', from: 70, to: 75 },
+                  { label: '۷۵ تا ۸۰', from: 75, to: 80 },
+                  { label: '۸۰ تا ۸۵', from: 80, to: 85 },
+                  { label: 'بالای ۸۵', from: 85 },
                 ],
               },
               {
-                key: 'proc',
-                label: 'عمل‌آوری',
+                key: 'redness',
+                label: 'میزان رنگ‌گیری',
+                hint: 'درصد قرمزی — معیار صادراتی',
+                group: 'مشخصات کالا',
                 options: [
-                  { label: 'سردخانه‌ای', match: ['سردخانه', 'سردخانه ای', 'سردخانه‌ای'] },
-                  { label: 'تازه برداشت (باغی)', match: ['تازه برداشت', 'نوبر', 'تازه'] },
+                  { label: 'زیر ۵۰٪', match: [] },
+                  { label: '۵۰ تا ۷۵٪', match: [] },
+                  { label: 'بالای ۷۵٪', match: [] },
                 ],
               },
               {
-                key: 'pack',
-                label: 'بسته‌بندی بار',
+                key: 'sort_type',
+                label: 'نوع سورت',
+                group: 'کیفیت و بسته‌بندی',
                 options: [
-                  { label: 'فله', match: ['فله'] },
-                  { label: 'کارتن', match: ['کارتن'] },
-                  { label: 'کیسه / جعبه', match: ['کیسه', 'جعبه'] },
-                  { label: 'بسته مصرفی', match: ['بسته مصرفی', 'گرمی'] },
+                  { label: 'سورت دستی', match: ['سورت دستی', 'دستی'] },
+                  { label: 'سورت دستگاهی (فلوتاسیون)', match: ['فلوتاسیون', 'دستگاهی'] },
+                  { label: 'بدون سورت', match: ['بدون سورت'] },
+                ],
+              },
+              {
+                key: 'peel',
+                label: 'وضعیت پوست',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'سالم و یکدست', match: ['سالم'] },
+                  { label: 'لکه‌های جزئی', match: ['لکه'] },
+                  { label: 'ضرب‌دیدگی', match: ['ضرب'] },
+                  { label: 'مخلوط', match: [] },
+                ],
+              },
+              {
+                key: 'firmness',
+                label: 'سفتی بافت',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'سفت', match: [] },
+                  { label: 'متوسط', match: [] },
+                  { label: 'نرم', match: ['نرم'] },
+                ],
+              },
+              {
+                key: 'brix',
+                label: 'درجه قند',
+                hint: 'بریکس — شاخص شیرینی',
+                group: 'کیفیت و بسته‌بندی',
+                type: 'number',
+                unit: 'بریکس',
+                options: [],
+                bands: [
+                  { label: 'زیر ۱۲', to: 12 },
+                  { label: '۱۲ تا ۱۴', from: 12, to: 14 },
+                  { label: '۱۴ به بالا', from: 14 },
+                ],
+              },
+              {
+                key: 'pack_weight',
+                label: 'وزن هر بسته',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: '۵ کیلوگرم', match: ['۵ کیلو', '5 کیلو', '5kg'] },
+                  { label: '۱۰ کیلوگرم', match: ['۱۰ کیلو', '10 کیلو', '10kg'] },
+                  { label: '۱۲ کیلوگرم', match: ['۱۲ کیلو', '12 کیلو', '12kg'] },
+                  { label: '۱۵ کیلوگرم', match: ['۱۵ کیلو', '15 کیلو', '15kg'] },
+                  { label: '۲۰ کیلوگرم', match: ['۲۰ کیلو', '20 کیلو', '20kg'] },
+                ],
+              },
+              {
+                key: 'wax',
+                label: 'واکس',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'بدون واکس', match: ['بدون واکس'] },
+                  { label: 'واکس‌خورده', match: ['واکس', 'واکس خورده'] },
+                ],
+              },
+              {
+                key: 'export_ok',
+                label: 'مناسب صادرات',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'بله', match: ['صادراتی', 'صادرات'] },
+                  { label: 'خیر', match: [] },
+                ],
+              },
+              {
+                key: 'region',
+                label: 'منطقه تولید',
+                hint: 'مناطق معروف سیب ایران',
+                group: 'تولید و مبدأ',
+                options: [
+                  { label: 'مراغه', match: ['مراغه'] },
+                  { label: 'ارومیه', match: ['ارومیه'] },
+                  { label: 'اشنویه', match: ['اشنویه'] },
+                  { label: 'دماوند', match: ['دماوند'] },
+                  { label: 'سمیرم', match: ['سمیرم'] },
+                  { label: 'سمنان', match: ['سمنان'] },
+                  { label: 'خراسان', match: ['خراسان'] },
                 ],
               },
             ],
           },
           {
             key: 'agri.fruit.pear', name: 'گلابی', example: 'درگزی',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'رقم گلابی',
-                options: [
-                  { label: 'درگزی', match: ['درگزی', 'درگز', 'درگزین'] },
-                  { label: 'بیروتی', match: ['بیروتی'] },
-                  { label: 'اسپادانا', match: ['اسپادانا'] },
-                  { label: 'مشو', match: ['مشو'] },
-                  { label: 'دوشیز', match: ['دوشیز'] },
-                  { label: 'کوشیا', match: ['کوشیا'] },
-                ],
-              },
-            ],
           },
           { key: 'agri.fruit.quince', name: 'به', example: 'درجه یک' },
           { key: 'agri.fruit.peach', name: 'هلو و شلیل', example: 'درجه یک' },
@@ -209,158 +524,34 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
           { key: 'agri.fruit.cherry', name: 'گیلاس', example: 'تکدانه' },
           {
             key: 'agri.fruit.grape', name: 'انگور', example: 'سیاه',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'رقم انگور — سیاه، بی‌دانه، عسگری…',
-                options: [
-                  { label: 'سیاه', match: ['سیاه'] },
-                  { label: 'بی‌دانه (کشمشی)', match: ['بی دانه', 'بیدانه', 'کشمشی', 'کشمش'] },
-                  { label: 'قرمز (فلیم)', match: ['قرمز', 'فلیم'] },
-                  { label: 'عسگری', match: ['عسگری'] },
-                  { label: 'رسه', match: ['رشه'] },
-                  { label: 'شانی', match: ['شانی'] },
-                  { label: 'سفید', match: ['سفید'] },
-                  { label: 'غوره', match: ['غوره'] },
-                ],
-              },
-            ],
           },
           {
             key: 'agri.fruit.pomegranate', name: 'انار', example: 'ملس',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'رقم انار — ملس، رباب، شیرین…',
-                options: [
-                  { label: 'ملس', match: ['ملس'] },
-                  { label: 'رباب', match: ['رباب'] },
-                  { label: 'شیرین', match: ['شیرین'] },
-                  { label: 'سیاه / مشکی', match: ['سیاه', 'مشکی'] },
-                  { label: 'دون (پوست‌سخت)', match: ['دون', 'دونه'] },
-                  { label: 'قرمز', match: ['قرمز'] },
-                ],
-              },
-            ],
           },
           { key: 'agri.fruit.fig', name: 'انجیر', example: 'زرد' },
           { key: 'agri.fruit.strawberry', name: 'توت‌فرنگی', example: 'گلخانه' },
           {
             key: 'agri.fruit.orange', name: 'پرتقال', example: 'تامسون',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'رقم پرتقال — تامسون، خونی، والنسیا…',
-                options: [
-                  { label: 'تامسون', match: ['تامسون', 'وتامسون'] },
-                  { label: 'خونی', match: ['خونی', 'وخونی'] },
-                  { label: 'والنسیا', match: ['والنسیا'] },
-                  { label: 'ناول', match: ['ناول'] },
-                  { label: 'یافا', match: ['یافا'] },
-                  { label: 'محلی / شمالی', match: ['محلی', 'شمال', 'شمالی'] },
-                ],
-              },
-            ],
           },
           {
             key: 'agri.fruit.tangerine', name: 'نارنگی', example: 'ژاپنی',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                options: [
-                  { label: 'ژاپنی', match: ['ژاپنی', 'ژاینی'] },
-                  { label: 'محلی', match: ['محلی'] },
-                  { label: 'خارو', match: ['خارو'] },
-                ],
-              },
-            ],
           },
           {
             key: 'agri.fruit.sour-lemon', name: 'لیمو ترش', example: 'لیسبون',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'سنگی، لایم، کوات، لیسبون…',
-                options: [
-                  { label: 'سنگی', match: ['سنگی'] },
-                  { label: 'محلی', match: ['محلی'] },
-                  { label: 'لایم', match: ['لایم'] },
-                  { label: 'کوات', match: ['کوات'] },
-                  { label: 'لیسبون', match: ['لیسبون'] },
-                  { label: 'جهرمی', match: ['جهرم'] },
-                ],
-              },
-            ],
           },
           { key: 'agri.fruit.sweet-lemon', name: 'لیمو شیرین', example: 'درجه یک' },
           { key: 'agri.fruit.grapefruit', name: 'گریپ فروت', example: 'درجه یک' },
           {
             key: 'agri.fruit.kiwi', name: 'کیوی', example: 'هایوارد',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                options: [
-                  { label: 'هایوارد', match: ['هایوارد', 'هاروارد'] },
-                  { label: 'طلایی', match: ['طلایی'] },
-                  { label: 'خونی', match: ['خونی'] },
-                  { label: 'دوقلو', match: ['دوقلو'] },
-                ],
-              },
-            ],
           },
           {
             key: 'agri.fruit.banana', name: 'موز', example: 'هندی',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                options: [
-                  { label: 'هندی', match: ['هندی', 'هندوستان', 'هند'] },
-                  { label: 'پاکستانی', match: ['پاکستانی', 'پاکستان'] },
-                  { label: 'اکوادوری', match: ['اکوادور', 'اکوادوری', 'اکوادر'] },
-                ],
-              },
-            ],
           },
           { key: 'agri.fruit.mango', name: 'انبه', example: 'پاکستانی' },
           { key: 'agri.fruit.pineapple', name: 'آناناس', example: 'درجه یک' },
           { key: 'agri.fruit.olive', name: 'زیتون', example: 'طارم' },
           {
             key: 'agri.fruit.date', name: 'خرما', example: 'مضافتی',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'رقم خرما — مضافتی، کبکاب، زاهدی، پیارم…',
-                options: [
-                  { label: 'مضافتی', match: ['مضافتی', 'مظفتی'] },
-                  { label: 'کبکاب', match: ['کبکاب'] },
-                  { label: 'زاهدی', match: ['زاهدی'] },
-                  { label: 'پیارم', match: ['پیارم'] },
-                  { label: 'خاصویی', match: ['خاصویی', 'خاصو'] },
-                  { label: 'کلوته', match: ['کلوته', 'کلیته'] },
-                  { label: 'شاهانی', match: ['شاهانی'] },
-                  { label: 'برحی', match: ['برحی', 'بر هی'] },
-                  { label: 'استعمران', match: ['استعمران', 'سعمران', 'عسمران'] },
-                  { label: 'مرداسنگ', match: ['مرداسنگ'] },
-                  { label: 'قصب', match: ['قصب'] },
-                ],
-              },
-              {
-                key: 'proc',
-                label: 'عمل‌آوری',
-                options: [
-                  { label: 'رطب (تازه)', match: ['رطب', 'تازه'] },
-                  { label: 'تمر (خشک)', match: ['تمر'] },
-                ],
-              },
-            ],
           },
         ],
       },
@@ -369,228 +560,38 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
         name: 'صیفی و سبزی',
         // (۲۸-۱۱ دور ۲) ویژگی‌های عمده‌فروشی صیفی — ارثی برای همهٔ برگ‌ها؛
         // گزینه‌ها از نمونه‌گیری واقعی نام ~۴٬۰۰۰ آگهی صیفی
-        attrs: [
-          {
-            key: 'grade',
-            label: 'درجه کیفیت',
-            options: [
-              { label: 'ممتاز / صادراتی', match: ['ممتاز', 'صادراتی', 'صادرات'] },
-              { label: 'درجه ۱', match: ['درجه 1', 'درجه یک', 'درجه۱', 'درجهیک', 'درجه ۱'] },
-              { label: 'درجه ۲', match: ['درجه 2', 'درجه دو', 'درجه۲'] },
-              { label: 'خرد / زیر درجه', match: ['خرد', 'زیر درجه', 'شکسته', 'ضایعات'] },
-            ],
-          },
-          {
-            key: 'state',
-            label: 'وضعیت بار',
-            options: [
-              { label: 'تازه', match: ['تازه', 'نوبر'] },
-              { label: 'سردخانه‌ای', match: ['سردخانه', 'سردخانه ای'] },
-            ],
-          },
-          {
-            key: 'pack',
-            label: 'بسته‌بندی بار',
-            options: [
-              { label: 'فله', match: ['فله'] },
-              { label: 'کارتن', match: ['کارتن'] },
-              { label: 'گونی / کیسه', match: ['گونی', 'کیسه'] },
-              { label: 'سبد / صندوق', match: ['سبد', 'صندوق'] },
-            ],
-          },
-        ],
         children: [
           {
             key: 'agri.veg.tomato', name: 'گوجه', example: 'متین',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'رقم/نوع گوجه — متین، گلخانه‌ای، فرنگی…',
-                options: [
-                  { label: 'متین', match: ['متین'] },
-                  { label: 'گلخانه‌ای', match: ['گلخانه', 'گلخانه ای'] },
-                  { label: 'فرنگی', match: ['فرنگی'] },
-                  { label: 'ربی', match: ['ربی'] },
-                  { label: 'بروبیا', match: ['بروبیا', 'بروبیو', 'برویو', 'بریویو', 'برو'] },
-                  { label: 'بدرو', match: ['بدرو'] },
-                  { label: 'برنتا', match: ['برنتا'] },
-                  { label: 'زیتونی', match: ['زیتونی'] },
-                  { label: 'سبز / گیلاسی', match: ['سبز', 'گیلاسی'] },
-                  { label: 'سانسید / افرا', match: ['سانسید', 'افرا'] },
-                ],
-              },
-            ],
           },
           {
             key: 'agri.veg.onion', name: 'پیاز', example: 'قرمز',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'پیاز قرمز، زرد (طلایی)، سفید، فلات…',
-                options: [
-                  { label: 'قرمز', match: ['قرمز', 'وقرمز'] },
-                  { label: 'زرد / طلایی', match: ['زرد', 'وزرد', 'طلایی'] },
-                  { label: 'سفید', match: ['سفید', 'وسفید', 'صدفی'] },
-                  { label: 'فلات (بناب)', match: ['فلات', 'بناب'] },
-                ],
-              },
-            ],
           },
           {
             key: 'agri.veg.potato', name: 'سیب‌زمینی', example: 'آگریا',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'رقم سیب‌زمینی — جیلی، آگریا، اسپریت…',
-                options: [
-                  { label: 'جیلی', match: ['جیلی', 'جلی'] },
-                  { label: 'آگریا', match: ['آگریا', 'اگریا'] },
-                  { label: 'اسپریت', match: ['اسپریت'] },
-                  { label: 'بامبا / بامبو', match: ['بامبا', 'بانبا', 'بامبو'] },
-                  { label: 'سانتا', match: ['سانتا', 'سانته'] },
-                  { label: 'بذری', match: ['بذری', 'بذر'] },
-                  { label: 'چلنجر', match: ['چلنجر'] },
-                ],
-              },
-            ],
           },
           {
             key: 'agri.veg.garlic', name: 'سیر', example: 'سفید',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                options: [
-                  { label: 'سفید', match: ['سفید'] },
-                  { label: 'سیاه', match: ['سیاه'] },
-                  { label: 'قرمز', match: ['قرمز'] },
-                  { label: 'موسیر', match: ['موسیر'] },
-                ],
-              },
-              {
-                key: 'proc',
-                label: 'عمل‌آوری',
-                options: [
-                  { label: 'خشک', match: ['خشک'] },
-                  { label: 'ترشی', match: ['ترشی'] },
-                ],
-              },
-              {
-                key: 'origin',
-                label: 'خاستگاه',
-                options: [
-                  { label: 'همدان / ملایر', match: ['همدان', 'ملایر'] },
-                  { label: 'مغان / گوگان', match: ['مغان', 'گوگان'] },
-                ],
-              },
-            ],
           },
           { key: 'agri.veg.carrot', name: 'هویج', example: 'درجه یک' },
           {
             key: 'agri.veg.cucumber', name: 'خیار', example: 'گلخانه‌ای',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                options: [
-                  { label: 'گلخانه‌ای', match: ['گلخانه', 'گلخانه ای'] },
-                  { label: 'خاردار', match: ['خاردار'] },
-                  { label: 'خطی', match: ['خطی'] },
-                  { label: 'شور (کال)', match: ['شور', 'شوری'] },
-                  { label: 'محلی / زمینی', match: ['محلی', 'زمینی'] },
-                  { label: 'رویال / سناتور', match: ['رویال', 'سناتور'] },
-                ],
-              },
-            ],
           },
           {
             key: 'agri.veg.eggplant', name: 'بادمجان', example: 'لامپی',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                options: [
-                  { label: 'لامپی', match: ['لامپی'] },
-                  { label: 'دلمه‌ای', match: ['دلمه', 'دلمه ای'] },
-                  { label: 'قلمی', match: ['قلمی', 'قلم'] },
-                  { label: 'گلخانه‌ای', match: ['گلخانه', 'گلخانه ای'] },
-                  { label: 'قصری', match: ['قصری'] },
-                ],
-              },
-            ],
           },
           { key: 'agri.veg.pepper', name: 'فلفل', example: 'قلمی' },
           {
             key: 'agri.veg.bell-pepper', name: 'فلفل دلمه‌ای', example: 'رنگی',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                options: [
-                  { label: 'رنگی', match: ['رنگی'] },
-                  { label: 'سبز', match: ['سبز'] },
-                  { label: 'قرمز', match: ['قرمز'] },
-                  { label: 'زرد', match: ['زرد'] },
-                  { label: 'گلخانه‌ای', match: ['گلخانه', 'گلخانه ای'] },
-                ],
-              },
-            ],
           },
           {
             key: 'agri.veg.cabbage', name: 'کلم', example: 'سفید',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                options: [
-                  { label: 'سفید (پیچ)', match: ['سفید', 'پیچ'] },
-                  { label: 'کلم‌گل', match: ['گل'] },
-                  { label: 'بروکلی', match: ['بروکلی'] },
-                  { label: 'برگ', match: ['برگ'] },
-                  { label: 'قرمز', match: ['قرمز'] },
-                ],
-              },
-            ],
           },
           {
             key: 'agri.veg.lettuce', name: 'کاهو', example: 'آیسبرگ',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                options: [
-                  { label: 'فرانسوی', match: ['فرانسوی', 'فرانسه'] },
-                  { label: 'آیسبرگ', match: ['آیسبرگ', 'ایسبرگ', 'آیس', 'ایس'] },
-                  { label: 'رومی / رومانو', match: ['رومی', 'رومانو'] },
-                  { label: 'سالادی', match: ['سالادی'] },
-                  { label: 'چینی', match: ['چینی'] },
-                  { label: 'پیچ', match: ['پیچ'] },
-                ],
-              },
-            ],
           },
           {
             key: 'agri.veg.mushroom', name: 'قارچ', example: 'دکمه‌ای',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'دکمه‌ای، ترافل، دنبلان، صدفی…',
-                options: [
-                  { label: 'دکمه‌ای', match: ['دکمه', 'دکمه ای', 'دگمه'] },
-                  { label: 'ترافل', match: ['ترافل'] },
-                  { label: 'دنبلان', match: ['دنبلان'] },
-                  { label: 'صدفی', match: ['صدفی'] },
-                  { label: 'سیاه', match: ['سیاه'] },
-                  { label: 'کوهی / جنگلی', match: ['کوهی', 'جنگلی'] },
-                  { label: 'اسلایس', match: ['اسلایس'] },
-                  { label: 'شیتاکه / گانودرما', match: ['شیتاکه', 'گانودرما'] },
-                ],
-              },
-            ],
           },
           { key: 'agri.veg.okra', name: 'بامیه', example: 'درجه یک' },
           { key: 'agri.veg.green-bean', name: 'لوبیا سبز', example: 'درجه یک' },
@@ -601,36 +602,9 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
           { key: 'agri.veg.dill', name: 'شوید', example: 'درجه یک' },
           {
             key: 'agri.veg.watermelon', name: 'هندوانه', example: 'بیضی',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'هندوانه بیضی، گرد، بذری، ابوجهل…',
-                options: [
-                  { label: 'بیضی', match: ['بیضی', 'بی ضی'] },
-                  { label: 'گرد', match: ['گرد', 'وگرد'] },
-                  { label: 'میکادو', match: ['میکادو'] },
-                  { label: 'خطی', match: ['خطی'] },
-                  { label: 'بذری', match: ['بذری', 'بذر'] },
-                  { label: 'ابوجهل', match: ['ابوجهل', 'گورخری'] },
-                ],
-              },
-            ],
           },
           {
             key: 'agri.veg.melon', name: 'خربزه', example: 'مشهدی',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                options: [
-                  { label: 'مشهدی', match: ['مشهدی'] },
-                  { label: 'راک', match: ['راک'] },
-                  { label: 'جانا', match: ['جانا', 'جانان'] },
-                  { label: 'افغانی', match: ['افغانی', 'افغان', 'کابل'] },
-                ],
-              },
-            ],
           },
           { key: 'agri.veg.cantaloupe', name: 'طالبی', example: 'درجه یک' },
         ],
@@ -642,112 +616,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
           {
             key: 'agri.grains.rice',
             name: 'برنج', example: 'طارم',
-            attrs: [
-              // کشور تولیدکننده (دور ۴) — ویژگی مادر: انتخابش نوع/برند را
-              // هم‌خانواده می‌کند (فیلترهای مرتبط)؛ فارسی + خارجی (هند/
-              // پاکستان/…) همه پوشیده‌اند
-              {
-                key: 'country',
-                label: 'کشور تولیدکننده',
-                hint: 'اول کشور را انتخاب کن — نوع‌ها و برندها هم‌خانواده‌اش می‌آیند',
-                options: [
-                  { label: 'ایران', match: ['ایران', 'ایرانی', 'داخلی'] },
-                  { label: 'پاکستان', match: ['پاکستان', 'پاکستانی'] },
-                  { label: 'هند', match: ['هند', 'هندی'] },
-                  { label: 'تایلند', match: ['تایلند', 'تای'] },
-                  { label: 'ویتنام', match: ['ویتنام'] },
-                  { label: 'امارات', match: ['امارات'] },
-                  { label: 'سایر', match: [] },
-                ],
-              },
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'رقم برنج ایرانی یا نوع وارداتی — با انتخاب کشور، فقط همان خانواده می‌آید',
-                options: [
-                  // ایرانی — فقط با کشور=ایران (ارقام واقعی شمال)
-                  { label: 'طارم', match: ['طارم'], when: { key: 'country', any: ['ایران'] } },
-                  { label: 'هاشمی', match: ['هاشمی'], when: { key: 'country', any: ['ایران'] } },
-                  { label: 'شیرودی', match: ['شیرودی'], when: { key: 'country', any: ['ایران'] } },
-                  { label: 'فجر', match: ['فجر'], when: { key: 'country', any: ['ایران'] } },
-                  { label: 'عنبربو', match: ['عنبربو', 'عنبر بو'], when: { key: 'country', any: ['ایران'] } },
-                  { label: 'دم‌سیاه / دم‌قهوه‌ای', match: ['دم سیاه', 'دمسیاه', 'دم قهوه'], when: { key: 'country', any: ['ایران'] } },
-                  { label: 'گرده', match: ['گرده'], when: { key: 'country', any: ['ایران'] } },
-                  { label: 'علی‌کاظمی', match: ['علی کاظمی', 'علی‌کاظمی', 'کاظمی'], when: { key: 'country', any: ['ایران'] } },
-                  { label: 'امراللهی', match: ['امراللهی', 'امر اللهی'], when: { key: 'country', any: ['ایران'] } },
-                  // پاکستانی — فقط با کشور=پاکستان
-                  { label: 'صدری (پاکستانی)', match: ['صدری', 'سادری', 'سدری'], when: { key: 'country', any: ['پاکستان'] } },
-                  { label: 'سوپر باسمتی', match: ['سوپر باسمتی', 'سوپر کرنل'], when: { key: 'country', any: ['پاکستان'] } },
-                  // هندی — فقط با کشور=هند (۱۱۲۱ دانه‌بلند معروف بازار ایران)
-                  { label: 'باسمتی ۱۱۲۱', match: ['1121', '۱۱۲۱', 'دانه بلند', 'دانه‌بلند', 'دونه بلند'], when: { key: 'country', any: ['هند'] } },
-                  { label: 'ایری ۵۰۴ / ۵۱۵', match: ['۵۰۴', '504', '۵۱۵', '515', 'ایری'], when: { key: 'country', any: ['هند'] } },
-                ],
-              },
-              // برند (دور ۵؛ ۲۹-۱۱ بازخورد مالک) — برندهای واقعی بازار ایران
-              // (سرچ ۲۸-۱۱)؛ لیست برندهای موجود بدون قید کشور نشان داده می‌شود
-              // («بدون برند» + برندها + «سایر»)؛ «سایر» مقدار آزاد می‌گیرد.
-              // ایرانی: بانشان/هامون/داتیس/شالیزار طلایی — بسته‌بندی‌های واقعی شمال؛
-              // پاکستانی: لال قله/سبز بهار/طبیعت/یال؛ هندی: محسن/احمد/مژده/تبرک/آوازه/خاطره
-              {
-                key: 'brand',
-                label: 'برند',
-                hint: '«بدون برند» برای فلهٔ بی‌نشان؛ برند دیگری را با «سایر» بنویسید',
-                options: [
-                  { label: 'بدون برند', match: [] },
-                  { label: 'بانشان', match: ['بانشان', 'بانشام', 'بنشان'] },
-                  { label: 'هامون', match: ['هامون'] },
-                  { label: 'داتیس', match: ['داتیس'] },
-                  { label: 'شالیزار طلایی', match: ['شالیزار طلایی', 'شالیزار'] },
-                  { label: 'لال قله', match: ['لال قله', 'لال قلا', 'لالقله'] },
-                  { label: 'سبز بهار', match: ['سبز بهار', 'سبزبهار'] },
-                  { label: 'طبیعت', match: ['طبیعت'] },
-                  { label: 'یال', match: ['یال'] },
-                  { label: 'محسن', match: ['محسن'] },
-                  { label: 'احمد', match: ['احمد'] },
-                  { label: 'مژده', match: ['مژده'] },
-                  { label: 'تبرک', match: ['تبرک'] },
-                  { label: 'آوازه', match: ['آوازه'] },
-                  { label: 'خاطره', match: ['خاطره'] },
-                  { label: 'سایر', match: [] },
-                ],
-              },
-              {
-                key: 'proc',
-                label: 'عمل‌آوری',
-                options: [
-                  { label: 'سفید (پوست‌کنده)', match: ['سفید', 'پوست کنده', 'پوستکنده'] },
-                  { label: 'قهوه‌ای (سبوس‌دار)', match: ['قهوه ای', 'قهوه‌ای', 'سبوس دار', 'سبوس‌دار'] },
-                  { label: 'سایده (پر)', match: ['سایده'] },
-                ],
-              },
-              {
-                key: 'harvest',
-                label: 'سال برداشت',
-                options: [
-                  { label: 'امسال', match: ['امسال', 'تازه برداشت', 'نوبر'] },
-                  { label: 'پارسال', match: ['پارسال', 'سال قبل'] },
-                ],
-              },
-              {
-                key: 'pack',
-                label: 'بسته‌بندی بار',
-                options: [
-                  { label: 'فله', match: ['فله'] },
-                  { label: 'کیسه', match: ['کیسه'] },
-                  { label: 'بسته برنددار', match: ['بسته', 'پاکت', 'گرمی'] },
-                ],
-              },
-              {
-                key: 'origin',
-                label: 'خاستگاه',
-                options: [
-                  { label: 'گیلان', match: ['گیلان'], when: { key: 'country', any: ['ایران'] } },
-                  { label: 'مازندران', match: ['مازندران'], when: { key: 'country', any: ['ایران'] } },
-                  { label: 'گلستان', match: ['گلستان'], when: { key: 'country', any: ['ایران'] } },
-                  { label: 'خوزستان', match: ['خوزستان'], when: { key: 'country', any: ['ایران'] } },
-                ],
-              },
-            ],
           },
           { key: 'agri.grains.wheat', name: 'گندم', example: 'دیم' },
           { key: 'agri.grains.barley', name: 'جو', example: 'دوسر' },
@@ -763,69 +631,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
           {
             key: 'agri.pulses.chickpea',
             name: 'نخود', example: 'دوخان',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'مثل: نخود کابل، ممبلی (سیاه)، لک، سه خان (کرمانشاه)',
-                options: [
-                  { label: 'کابل (سفید درشت)', match: ['کابل', 'سفید درشت', 'سه خان'] },
-                  { label: 'ممبلی (سیاه)', match: ['ممبلی', 'مصدری'] },
-                  { label: 'لک', match: ['لک'] },
-                  { label: 'سفید ریز', match: ['سفید ریز', 'تک خان'] },
-                  { label: 'دو خان', match: ['دو خان', 'دوخان'] },
-                  { label: 'فلافلی (آردی)', match: ['فلافلی'] },
-                  { label: 'آبگوشتی', match: ['آبگوشتی'] },
-                ],
-              },
-              {
-                key: 'proc',
-                label: 'عمل‌آوری',
-                options: [
-                  { label: 'خام', match: ['خام'] },
-                  { label: 'پوست‌کنده', match: ['پوست کنده', 'پوستکنده'] },
-                  { label: 'بوداده', match: ['بوداده', 'برشته'] },
-                ],
-              },
-              {
-                key: 'grade',
-                label: 'درجه کیفیت',
-                options: [
-                  { label: 'ممتاز (صادراتی)', match: ['ممتاز', 'صادراتی'] },
-                  { label: 'درجه ۱', match: ['درجه 1', 'درجه یک', 'درجه۱', 'درجهیک'] },
-                  { label: 'درجه ۲', match: ['درجه 2', 'درجه دو', 'درجه۲'] },
-                  { label: 'خرد / زیر درجه', match: ['خرد', 'زیر درجه', 'شکسته'] },
-                ],
-              },
-              {
-                key: 'pack',
-                label: 'بسته‌بندی بار',
-                options: [
-                  { label: 'فله', match: ['فله'] },
-                  { label: 'کیسه ۲۵ کیلویی', match: ['کیسه 25', '25 کیلو', '۲۵ کیلو'] },
-                  { label: 'کیسه ۵۰ کیلویی', match: ['کیسه 50', '50 کیلو', '۵۰ کیلو'] },
-                  { label: 'بسته مصرفی', match: ['بسته مصرفی', 'گرمی', 'پاکت'] },
-                ],
-              },
-              {
-                key: 'harvest',
-                label: 'سال محصول',
-                options: [
-                  { label: 'امسال', match: ['امسال', 'تازه برداشت', 'محصول نو'] },
-                  { label: 'پارسال', match: ['پارسال', 'سال قبل'] },
-                ],
-              },
-              {
-                key: 'origin',
-                label: 'خاستگاه',
-                options: [
-                  { label: 'کرمانشاه', match: ['کرمانشاه'] },
-                  { label: 'خراسان', match: ['خراسان', 'مشهد'] },
-                  { label: 'آذربایجان', match: ['آذربایجان', 'تبریز'] },
-                  { label: 'اردکان (یزد)', match: ['اردکان', 'یزد'] },
-                ],
-              },
-            ],
           },
           { key: 'agri.pulses.lentil', name: 'عدس', example: 'ساسکن' },
           { key: 'agri.pulses.soy', name: 'سویا', example: 'خوراکی' },
@@ -837,194 +642,26 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
         key: 'agri.nuts',
         name: 'خشکبار',
         /** ویژگی‌های کل خانوادهٔ خشکبار — با ارث‌بری به همهٔ برگ‌های زیرمجموعه (۲۸-۱۱) */
-        attrs: [
-          {
-            key: 'grade',
-            label: 'درجه کیفیت',
-            options: [
-              { label: 'ممتاز (صادراتی)', match: ['ممتاز', 'صادراتی'] },
-              { label: 'درجه ۱', match: ['درجه 1', 'درجه یک', 'درجه۱', 'درجهیک', 'درجه ۱'] },
-              { label: 'درجه ۲', match: ['درجه 2', 'درجه دو', 'درجه۲'] },
-              { label: 'خرد / زیر درجه', match: ['خرد', 'زیر درجه', 'شکسته', 'ضایعات'] },
-            ],
-          },
-          {
-            key: 'harvest',
-            label: 'سال برداشت',
-            options: [
-              { label: 'امسال (تازه)', match: ['امسال', 'تازه', 'نوبر'] },
-              { label: 'پارسال', match: ['پارسال', 'سال قبل'] },
-            ],
-          },
-          {
-            key: 'pack',
-            label: 'بسته‌بندی بار',
-            options: [
-              { label: 'فله', match: ['فله'] },
-              { label: 'کیسه ۲۵ کیلویی', match: ['کیسه 25', '25 کیلو', '۲۵ کیلو'] },
-              { label: 'کیسه ۵۰ کیلویی', match: ['کیسه 50', '50 کیلو', '۵۰ کیلو'] },
-              { label: 'بسته مصرفی', match: ['بسته مصرفی', 'پاکت', 'گرمی'] },
-            ],
-          },
-        ],
         children: [
           {
             key: 'agri.nuts.pistachio', name: 'پسته', example: 'فندقی',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'رقم پسته — مثل: اکبری، احمدآقایی، کله‌قوچی…',
-                options: [
-                  { label: 'اکبری', match: ['اکبری'] },
-                  { label: 'احمدآقایی', match: ['احمد آقایی', 'احمدآقایی', 'احمداقایی', 'اقایی', 'آقایی', 'احمد ائی'] },
-                  { label: 'کله‌قوچی', match: ['کله قوچی', 'کلهقوچی', 'قوچی', 'کله'] },
-                  { label: 'فندقی', match: ['فندقی', 'فندوقی'] },
-                  { label: 'بادامی', match: ['بادامی'] },
-                  { label: 'خندانی', match: ['خندان', 'خندانی', 'خندم'] },
-                  { label: 'عباسعلی', match: ['عباسعلی', 'عباس علی'] },
-                  { label: 'بنه / کوهی', match: ['بنه', 'کوهی'] },
-                ],
-              },
-              {
-                key: 'form',
-                label: 'شکل عرضه',
-                options: [
-                  { label: 'مغز', match: ['مغز'] },
-                  { label: 'با پوست', match: ['پوست', 'غلاف', 'درشکاف'] },
-                ],
-              },
-            ],
           },
           {
             key: 'agri.nuts.almond', name: 'بادام', example: 'منقا',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'رقم/خانوادهٔ بادام — درختی، هندی، زمینی، تلخ…',
-                options: [
-                  { label: 'درختی (شیرین)', match: ['درختی', 'درخت', 'شیرین', 'شاهرودی', 'مامایی', 'منقا', 'ربیع', 'آستانه'] },
-                  { label: 'کاغذی', match: ['کاغذی'] },
-                  { label: 'هندی', match: ['هندی'] },
-                  { label: 'زمینی', match: ['زمینی'] },
-                  { label: 'تلخ', match: ['تلخ'] },
-                  { label: 'کوهی / سنگی', match: ['کوهی', 'سنگی'] },
-                ],
-              },
-              {
-                key: 'form',
-                label: 'شکل عرضه',
-                options: [
-                  { label: 'مغز', match: ['مغز'] },
-                  { label: 'با پوست', match: ['پوست', 'غلاف'] },
-                ],
-              },
-            ],
           },
           {
             key: 'agri.nuts.walnut', name: 'گردو', example: 'تویسرکان',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'رقم/پوستهٔ گردو — کاغذی، چینه‌ای، دندانه…',
-                options: [
-                  { label: 'کاغذی', match: ['کاغذی'] },
-                  { label: 'چینه‌ای', match: ['چینی', 'چینه ای', 'چینهای'] },
-                  { label: 'دندانه (پوست‌ضخیم)', match: ['دندانه', 'ضخیم'] },
-                  { label: 'نازک‌پوست', match: ['نازک'] },
-                ],
-              },
-              {
-                key: 'form',
-                label: 'شکل عرضه',
-                options: [
-                  { label: 'مغز', match: ['مغز'] },
-                  { label: 'با پوست', match: ['پوست'] },
-                ],
-              },
-              {
-                key: 'origin',
-                label: 'خاستگاه',
-                options: [
-                  { label: 'همدان / تویسرکان', match: ['تویسرکان', 'همدان', 'ملایر'] },
-                  { label: 'آذرشهر / آذربایجان', match: ['آذرشهر'] },
-                  { label: 'دماوند', match: ['دماوند'] },
-                  { label: 'ایرانی / محلی', match: ['ایرانی', 'محلی'] },
-                  { label: 'خارجی', match: ['خارجی'] },
-                ],
-              },
-            ],
           },
           { key: 'agri.nuts.hazelnut', name: 'فندق', example: 'دوپوست' },
           {
             key: 'agri.nuts.raisin', name: 'کشمش', example: 'سبز',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'رقم کشمش — پلویی، آفتابی، تیزابی، مویز…',
-                options: [
-                  { label: 'پلویی', match: ['پلویی', 'پلوی'] },
-                  { label: 'آفتابی', match: ['آفتابی', 'افتابی'] },
-                  { label: 'تیزابی', match: ['تیزابی', 'تیزآبی', 'تیزاب'] },
-                  { label: 'سبز / سبزه', match: ['سبز', 'سبزه'] },
-                  { label: 'سیاه', match: ['سیاه'] },
-                  { label: 'طلایی', match: ['طلایی', 'گلدن'] },
-                  { label: 'قلمی', match: ['قلمی'] },
-                  { label: 'مویز', match: ['مویز'] },
-                ],
-              },
-            ],
           },
           { key: 'agri.nuts.barberry', name: 'زرشک', example: 'زیرتالاری' },
           {
             key: 'agri.nuts.sunflower', name: 'تخمه آفتابگردان', example: 'کانادایی',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'تخمه آفتابگردان، کدو، هندوانه (سنقری) یا مغز',
-                options: [
-                  { label: 'کانادایی (اس)', match: ['کانادایی', 'اس'] },
-                  { label: 'دور سفید', match: ['دور سفید', 'دورسفید', 'دور'] },
-                  { label: 'گوشتی', match: ['گوشتی'] },
-                  { label: 'کدو', match: ['کدو'] },
-                  { label: 'هندوانه / سنقری', match: ['هندوانه', 'سنقری', 'شمشیری'] },
-                  { label: 'مغز', match: ['مغز'] },
-                  { label: 'سیاه', match: ['سیاه'] },
-                ],
-              },
-              {
-                key: 'proc',
-                label: 'عمل‌آوری',
-                options: [
-                  { label: 'خام', match: ['خام'] },
-                  { label: 'سرخ / برشته', match: ['سرخ', 'برشته', 'مزهدار', 'مزه دار'] },
-                ],
-              },
-            ],
           },
           {
             key: 'agri.nuts.dried-fruit', name: 'میوه خشک', example: 'قیسی',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'میوهٔ خشک‌شده — آلو، قیسی (زردآلو)، انجیر، پرتقال…',
-                options: [
-                  { label: 'آلو / آلوخشک', match: ['آلو', 'آلوخشک', 'آلو خشک'] },
-                  { label: 'قیسی (زردآلو)', match: ['قیسی', 'زردآلو', 'زرد الو'] },
-                  { label: 'انجیر', match: ['انجیر'] },
-                  { label: 'پرتقال', match: ['پرتقال'] },
-                  { label: 'آلبالو', match: ['آلبالو', 'البالو'] },
-                  { label: 'سیب', match: ['سیب'] },
-                  { label: 'خرمالو', match: ['خرمالو'] },
-                  { label: 'به', match: ['به'] },
-                ],
-              },
-            ],
           },
           { key: 'agri.nuts.dried-herbs', name: 'سبزی خشک', example: 'نعنا خشک' },
         ],
@@ -1035,32 +672,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
         children: [
           {
             key: 'agri.spices.saffron', name: 'زعفران', example: 'سرگل',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'نگین، سوپرنگین، سرگل، اتویی، پوشال…',
-                options: [
-                  { label: 'نگین', match: ['نگین'] },
-                  { label: 'سوپرنگین', match: ['سوپرنگین', 'سوپر نگین', 'سوپر'] },
-                  { label: 'سرگل', match: ['سرگل', 'سر گل'] },
-                  { label: 'اتویی', match: ['اتویی', 'اتوی'] },
-                  { label: 'پوشال', match: ['پوشال'] },
-                  { label: 'دسته', match: ['دسته'] },
-                  { label: 'ریشه', match: ['ریشه'] },
-                  { label: 'شکسته', match: ['شکسته'] },
-                  { label: 'پودر', match: ['پودر'] },
-                ],
-              },
-              {
-                key: 'origin',
-                label: 'خاستگاه',
-                options: [
-                  { label: 'قائنات', match: ['قائنات', 'قاینات', 'قنات'] },
-                  { label: 'تربت حیدریه', match: ['تربت'] },
-                ],
-              },
-            ],
           },
           { key: 'agri.spices.turmeric', name: 'زردچوبه', example: 'قلم' },
           { key: 'agri.spices.cinnamon', name: 'دارچین', example: 'قلم' },
@@ -1156,42 +767,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
           {
             key: 'food.snacks.puff',
             name: 'پفک', example: 'کرانچی',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع بسته',
-                hint: 'بسته‌ای برنددار، مینی، خانواده یا فله کیلویی',
-                options: [
-                  { label: 'پنیری', match: ['پنیری'] },
-                  { label: 'مینی', match: ['مینی', '20 گرمی', '۲۰ گرمی'] },
-                  { label: 'خانواده', match: ['خانواده', '200 گرمی', '۲۰۰ گرمی'] },
-                  { label: 'فله', match: ['فله', 'کیلویی'] },
-                ],
-              },
-              {
-                key: 'flavor',
-                label: 'طعم',
-                options: [
-                  { label: 'پنیر', match: ['پنیر'] },
-                  { label: 'نمکی', match: ['نمکی'] },
-                  { label: 'فلفلی', match: ['فلفلی', 'تند'] },
-                  { label: 'سیر', match: ['سیر'] },
-                  { label: 'کچاب', match: ['کچاب'] },
-                ],
-              },
-              {
-                key: 'brand',
-                label: 'برند',
-                hint: '«بدون برند» برای فلهٔ بی‌نشان؛ برند دیگری را با «سایر» بنویسید',
-                options: [
-                  { label: 'بدون برند', match: ['فله', 'بدون برند', 'بدون مارک'] },
-                  { label: 'چی‌توز', match: ['چی توز', 'چی‌توز', 'چیتوز'] },
-                  { label: 'مینو', match: ['مینو'] },
-                  { label: 'عالیس', match: ['عالیس'] },
-                  { label: 'بهشاد', match: ['بهشاد'] },
-                ],
-              },
-            ],
           },
           { key: 'food.snacks.chips', name: 'چیپس', example: 'فلفلی' },
           { key: 'food.snacks.biscuit', name: 'بیسکویت', example: 'موزی' },
@@ -1235,60 +810,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
           {
             key: 'food.canned.tuna',
             name: 'تن ماهی', example: 'هوور',
-            attrs: [
-              {
-                key: 'ctype',
-                label: 'نوع کالا',
-                hint: 'نوع ماهی تن — مثل: هوور، آلباکور، زردبال',
-                options: [
-                  { label: 'هوور', match: ['هوور'] },
-                  { label: 'آلباکور', match: ['آلباکور', 'تن سفید'] },
-                  { label: 'زردبال', match: ['زردبال', 'یلو فین', 'یلوفین'] },
-                  { label: 'پارو (مخلوط)', match: ['پارو', 'مخلوط'] },
-                ],
-              },
-              {
-                key: 'brand',
-                label: 'برند',
-                hint: '«بدون برند» برای فلهٔ بی‌نشان؛ برند دیگری را با «سایر» بنویسید',
-                options: [
-                  { label: 'بدون برند', match: ['فله', 'بدون برند', 'بدون مارک'] },
-                  { label: 'محفل', match: ['محفل'] },
-                  { label: 'مافتون', match: ['مافتون'] },
-                  { label: 'تندرست', match: ['تندرست'] },
-                  { label: 'باربارا', match: ['باربارا'] },
-                ],
-              },
-              {
-                key: 'prep',
-                label: 'ماهیت',
-                options: [
-                  { label: 'روغن و نمک', match: ['روغن', 'روغن نمک'] },
-                  { label: 'آب‌پز', match: ['آب پز', 'آبپز', 'در آب'] },
-                  { label: 'سس گوجه', match: ['سس گوجه', 'سس'] },
-                ],
-              },
-              {
-                key: 'can',
-                label: 'وزن قوطی',
-                options: [
-                  { label: '۲۰۰ گرمی', match: ['200', '200گرمی', '200 گرمی', '200گرم', '200 گرم'] },
-                  { label: '۱۸۰ گرمی', match: ['180', '180گرمی', '180 گرمی', '180گرم', '180 گرم'] },
-                  { label: '۱۲۰ گرمی', match: ['120', '120گرمی', '120 گرمی', '120گرم', '120 گرم'] },
-                  { label: '۸۰ گرمی', match: ['80', '80گرمی', '80 گرمی', '80گرم', '80 گرم'] },
-                ],
-              },
-              {
-                key: 'pack',
-                label: 'بسته‌بندی فروش',
-                options: [
-                  { label: 'کارتن ۲۴ عددی', match: ['کارتن 24', '24 عددی'] },
-                  { label: 'کارتن ۴۸ عددی', match: ['کارتن 48', '48 عددی'] },
-                  { label: 'کارتن ۵۰ عددی', match: ['کارتن 50', '50 عددی'] },
-                  { label: 'شیرینگ', match: ['شیرینگ', 'بسته'] },
-                ],
-              },
-            ],
           },
           { key: 'food.canned.tomato-paste', name: 'رب گوجه‌فرنگی', example: 'اسپتیک' },
           { key: 'food.canned.pickles', name: 'ترشی', example: 'مخلوط' },
@@ -1300,23 +821,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
       },
       {
         key: 'food.honey', name: 'عسل و فرآورده‌های زنبور', example: 'چهل گیاه',
-        attrs: [
-          {
-            key: 'ctype',
-            label: 'نوع عسل',
-            hint: 'منشأ گل — چهل‌گیاه، گون، کنار، آویشن…',
-            options: [
-              { label: 'چهل/چند گیاه', match: ['چهل گیاه', 'چهلگیاه', 'چند گیاه', 'چندگیاه', 'چهل'] },
-              { label: 'گون', match: ['گون'] },
-              { label: 'کنار', match: ['کنار'] },
-              { label: 'آویشن', match: ['اویشن', 'آویشن'] },
-              { label: 'گشنیز', match: ['گشنیز'] },
-              { label: 'بهاره', match: ['بهاره'] },
-              { label: 'کوهی / کوهستان', match: ['کوهی', 'کوهستان', 'کوه'] },
-              { label: 'ژل رویال', match: ['رویال', 'ژل'] },
-            ],
-          },
-        ],
       },
     ],
   },

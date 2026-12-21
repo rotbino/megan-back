@@ -330,6 +330,26 @@ function passesAttrFilter(
     if (!wanted || wanted.size === 0) continue;
     const val = resolved[attr.key] ?? '';
     if (wanted.has(val)) continue;
+    // (۲۱-۱۲) عددی — مقدار خام داخل باندِ انتخاب‌شده باشد
+    if (attr.type === 'number') {
+      const num = Number(
+        val
+          .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+          .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+          .trim(),
+      );
+      if (
+        Number.isFinite(num) &&
+        (attr.bands ?? []).some(
+          (b) =>
+            wanted.has(b.label) &&
+            (b.from == null || num >= b.from) &&
+            (b.to == null || num < b.to),
+        )
+      )
+        continue;
+      return false;
+    }
     // (دور ۶) «سایر» — گزینهٔ علامتِ «بقیهٔ برندها/مقادیر»: مقدار آزادِ فرم
     // فروشنده (مثل برند دلخواه که در هیچ گزینه‌ای نیست) هم اینجا بیاید؛
     // آگهیِ اصلاً-بدون-مقدار نمی‌آید («سایر» یعنی دارد، ولی بیرونِ لیست)
@@ -425,16 +445,24 @@ export class AdsReportService {
             // (۲۹-۱۱) اتریبیوت‌های کامل = درون‌خطی + نگاشت taxonomy-attrs؛
             // در پاسخ عمومی match حذف می‌شود — مترادف‌های نام فقط سمت سرور
             // برای تطبیق نام آزاد آگهی‌ها لازم‌اند (حجم پاسخ درخت را نصف می‌کند)
-            const attrs = nodeAttrs(n).map(({ key, label, hint, when, options }) => ({
-              key,
-              label,
-              ...(hint ? { hint } : {}),
-              ...(when ? { when } : {}),
-              options: options.map((o) => ({
-                label: o.label,
-                ...(o.when ? { when: o.when } : {}),
-              })),
-            }));
+            // (۲۱-۱۲) گروه/نوع عددی/واحد/باند/strict برای فرم و فیلتر اضافه شد
+            const attrs = nodeAttrs(n).map(
+              ({ key, label, hint, when, options, group, type, unit, bands, strict }) => ({
+                key,
+                label,
+                ...(group ? { group } : {}),
+                ...(type && type !== 'select' ? { type } : {}),
+                ...(unit ? { unit } : {}),
+                ...(strict ? { strict } : {}),
+                ...(hint ? { hint } : {}),
+                ...(when ? { when } : {}),
+                ...(bands?.length ? { bands: bands.map((b) => ({ label: b.label })) } : {}),
+                options: options.map((o) => ({
+                  label: o.label,
+                  ...(o.when ? { when: o.when } : {}),
+                })),
+              }),
+            );
             const out: TaxonomyCountNode = {
               key: n.key,
               name: n.name,
@@ -684,6 +712,20 @@ export class AdsReportService {
         };
       });
 
+      /** (۲۱-۱۲) مقدار عددی خام → عدد؛ ارقام فارسی/عربی هم پذیرفته می‌شود */
+      const numericOf = (v: string | undefined): number | null => {
+        if (v == null) return null;
+        const s = v
+          .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+          .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+          .trim();
+        const n = Number(s);
+        return Number.isFinite(n) ? n : null;
+      };
+      /** (۲۱-۱۲) آیا مقدار عددیِ آگهی داخل یک باند است؟ [from, to) */
+      const inBand = (v: number, band: { from?: number; to?: number }): boolean =>
+        (band.from == null || v >= band.from) && (band.to == null || v < band.to);
+
       /** آیا آگهی، گزینهٔ خواسته‌شدهٔ یک اتریبیوت را دارد؟ (wanted خالی = بی‌فیلتر) */
       const hitsWanted = (
         c: (typeof enriched)[number],
@@ -691,7 +733,16 @@ export class AdsReportService {
         wanted?: Set<string>,
       ): boolean => {
         if (!wanted || wanted.size === 0) return true;
-        return wanted.has(resolvedMap.get(c.id)?.[attr.key] ?? '');
+        const val = resolvedMap.get(c.id)?.[attr.key] ?? '';
+        // (۲۱-۱۲) اتریبیوت عددی — انتخاب‌ها باند‌اند: مقدار خام داخل باند باشد
+        if (attr.type === 'number') {
+          const num = numericOf(val);
+          if (num == null) return false;
+          return (attr.bands ?? []).some(
+            (b) => wanted.has(b.label) && inBand(num, b),
+          );
+        }
+        return wanted.has(val);
       };
 
       /** تطبیق کامل یک نامزده — با پرش اختیاری یک گروه فیلتر (فاست/بازه/شرایط معامله) */
@@ -818,6 +869,17 @@ export class AdsReportService {
       for (const attr of attrs) {
         const subset = enriched.filter((c) => matchC(c, { attr: attr.key }));
         const counts: Record<string, number> = {};
+        // (۲۱-۱۲) عددی — شمارش روی باند‌ها؛ گزینه‌ای ندارد
+        if (attr.type === 'number') {
+          for (const b of attr.bands ?? []) {
+            counts[b.label] = subset.filter((c) => {
+              const num = numericOf(resolvedMap.get(c.id)?.[attr.key] ?? '');
+              return num != null && inBand(num, b);
+            }).length;
+          }
+          attrCounts[attr.key] = counts;
+          continue;
+        }
         for (const opt of attr.options) {
           counts[opt.label] = subset.filter(
             (c) => resolvedMap.get(c.id)?.[attr.key] === opt.label,
@@ -1308,6 +1370,13 @@ export class AdsReportService {
     for (const attr of attrs) {
       const wanted = raw[attr.key];
       if (!Array.isArray(wanted)) continue;
+      // (۲۱-۱۲) اتریبیوت عددی — انتخاب = باند
+      if (attr.type === 'number') {
+        const bandLabels = new Set((attr.bands ?? []).map((b) => b.label));
+        const picked = wanted.filter((w) => bandLabels.has(w));
+        if (picked.length) out[attr.key] = new Set(picked);
+        continue;
+      }
       const labels = new Set(attr.options.map((o) => o.label));
       const picked = wanted.filter((w) => labels.has(w));
       if (picked.length) out[attr.key] = new Set(picked);
