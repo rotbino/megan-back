@@ -124,6 +124,8 @@ export interface TaxonomyCountNode {
 export interface AdsReportRow {
   id: number;
   product_name: string;
+  /** (۲۱-۱۲) slug دیتابیس — URL کنونیکال فرانت */
+  slug: string;
   status: string;
   /** مسیر تاکسونومی v2 مثل ['کشاورزی و باغبانی','حبوبات','نخود'] — null = نگاشت‌نشده */
   v2_path: string[] | null;
@@ -161,6 +163,8 @@ export interface AdsReportRow {
 export interface PublicCatalogRow {
   id: number;
   product_name: string;
+  /** (۲۱-۱۲) slug دیتابیس — URL کنونیکال فرانت (/product-view/{عنوان}/{گروه}/{نوع}/{id}) */
+  slug: string;
   /** مسیر تاکسونومی v2 مثل ['کشاورزی و باغبانی','حبوبات','نخود'] */
   v2_path: string[];
   v2_key: string;
@@ -659,8 +663,8 @@ export class AdsReportService {
       const candidates = await this.prisma.product.findMany({
         where: { AND: noLocation },
         select: {
-          id: true, productName: true, features: true, provinceId: true, cityId: true, unit: true,
-          minSalePrice: true, minSaleAmount: true, stock: true, isLadder: true, isElevated: true, updatedAt: true,
+          id: true, productName: true, slug: true, features: true, provinceId: true, cityId: true, unit: true,
+          minSalePrice: true, minSaleAmount: true, stock: true, isLadder: true, isElevated: true, ladderExpiresAt: true, updatedAt: true,
           // (دور ۵/۷؛ ۲۹-۱۱) شرایط معامله — فیلتر/فاست در حافظه مثل بقیه
           sellerType: true, paymentTypes: true, hasAnalysis: true, shipping: true,
           shippingPayer: true, commissionSale: true,
@@ -891,39 +895,94 @@ export class AdsReportService {
         ],
       };
 
-      if (sortKey === 'related' && viewerLoc?.cityId) {
-        // ── «مرتبط‌ترین» با بینندهٔ واردشده — دو پارهٔ SQL: آگهی‌های شهر خودِ
-        //    کاربر اول، بعد بقیه؛ در هر پاره: نردبان بعد تازگی. ۶۲هزار آگهی به
-        //    حافظه کشیده نمی‌شود — صفحۀ خواسته‌شده از روی مرز دو پاره برش می‌خورد.
-        const cityOf = viewerLoc.cityId;
-        const whereA: Prisma.ProductWhereInput = { AND: [...base, ...rangeConds, ...tConds, { cityId: cityOf }] };
-        const whereB: Prisma.ProductWhereInput = {
-          AND: [...base, ...rangeConds, ...tConds, { cityId: { not: cityOf } }],
+      if (sortKey === 'related') {
+        // ── «مرتبط‌ترین» (۲۱-۱۲ بازنگری مالک): نردبان همیشه بالاتر، بعد
+        //    ویژه‌ها، بعد بقیه با فرمول تطابق (شهر خودِ بیننده ← استان ←
+        //    تازگی). نردبان/ویژه‌های هر گره کم‌شمارند ⇒ کلشان یک‌بار خوانده
+        //    و در حافظه با همان فرمول مرتب می‌شوند؛ بقیهٔ ۶۲هزارتایی هرگز
+        //    به حافظه نمی‌آید — صفحه از روی مرز پاره‌ها برش می‌خورد.
+        const now = new Date();
+        // نردبانِ منقضی دیگر نردبان نیست (همان گارد لیست‌های دیگر)
+        const ladderWhere: Prisma.ProductWhereInput = {
+          AND: [...base, ...rangeConds, ...tConds, { isLadder: true }, { ladderExpiresAt: { gt: now } }],
         };
-        // در هر پاره: نردبان ← ویژه ← تازگی (خواستهٔ مالک ۱۳-۱۲)
-        const orderBy: Prisma.ProductOrderByWithRelationInput[] = [
-          { isLadder: 'desc' },
-          { isElevated: 'desc' },
-          { updatedAt: 'desc' },
+        const elevatedWhere: Prisma.ProductWhereInput = {
+          AND: [...base, ...rangeConds, ...tConds, { isElevated: true }, { OR: [{ isLadder: false }, { ladderExpiresAt: { lte: now } }] }],
+        };
+        // «بقیه» = نه نردبانِ فعال، نه ویژه
+        const restConds: Prisma.ProductWhereInput[] = [
+          ...base,
+          ...rangeConds,
+          ...tConds,
+          { isElevated: false },
+          { OR: [{ isLadder: false }, { ladderExpiresAt: { lte: now } }] },
         ];
-        const [countA, countB] = await Promise.all([
-          this.prisma.product.count({ where: whereA }),
-          this.prisma.product.count({ where: whereB }),
+        const [ladderRows, elevatedRows, restCount] = await Promise.all([
+          this.prisma.product.findMany({ where: ladderWhere, orderBy: [{ isElevated: 'desc' }, { updatedAt: 'desc' }] }),
+          this.prisma.product.findMany({ where: elevatedWhere, orderBy: { updatedAt: 'desc' } }),
+          this.prisma.product.count({ where: { AND: restConds } }),
         ]);
-        total = countA + countB;
+        const v = viewerLoc ?? null;
+        const matchKey = (p: { provinceId: number | null; cityId: number | null }) =>
+          (v?.cityId != null && p.cityId === v.cityId ? 2 : 0) +
+          (v?.provinceId != null && p.provinceId === v.provinceId ? 1 : 0);
+        const ladders = [...ladderRows].sort(
+          (a, b) => matchKey(b) - matchKey(a) || b.updatedAt.getTime() - a.updatedAt.getTime(),
+        );
+        const elevateds = [...elevatedRows].sort(
+          (a, b) => matchKey(b) - matchKey(a) || b.updatedAt.getTime() - a.updatedAt.getTime(),
+        );
+
+        const headCount = ladders.length + elevateds.length;
+        total = headCount + restCount;
         const skip = (page - 1) * perPage;
-        const takeA = Math.max(0, Math.min(perPage, countA - skip));
-        const skipB = Math.max(0, skip - countA);
-        const takeB = Math.max(0, Math.min(perPage - takeA, countB - skipB));
-        const [rowsA, rowsB] = await Promise.all([
-          takeA > 0
-            ? this.prisma.product.findMany({ where: whereA, orderBy, skip, take: takeA })
-            : Promise.resolve([]),
-          takeB > 0
-            ? this.prisma.product.findMany({ where: whereB, orderBy, skip: skipB, take: takeB })
-            : Promise.resolve([]),
-        ]);
-        rows = [...rowsA, ...rowsB];
+        // برش صفحه روی سه پارهٔ به‌هم‌چسبیده: [نردبان‌ها، ویژه‌ها، بقیه] —
+        // بازهٔ صفحه [skip, skip+perPage) روی مرز پاره‌ها می‌افتد
+        const pageStart = Math.max(skip, headCount);
+        const pageEnd = Math.min(skip + perPage, total);
+        const restSkip = Math.max(0, pageStart - headCount);
+        const needRest = Math.max(0, pageEnd - pageStart);
+        let rest: typeof rows = [];
+        if (needRest > 0) {
+          if (v?.cityId != null) {
+            // بقیه با فرمول تطابق — دو زیرپارهٔ SQL: شهر خودِ بیننده، بعد
+            // سایر شهرها؛ در هر زیرپاره فقط تازگی (نردبان/ویژه جدا شده‌اند)
+            const cityOf = v.cityId;
+            const whereA: Prisma.ProductWhereInput = { AND: [...restConds, { cityId: cityOf }] };
+            const whereB: Prisma.ProductWhereInput = { AND: [...restConds, { cityId: { not: cityOf } }] };
+            const [countA, countB] = await Promise.all([
+              this.prisma.product.count({ where: whereA }),
+              this.prisma.product.count({ where: whereB }),
+            ]);
+            const takeA = Math.max(0, Math.min(needRest, countA - restSkip));
+            const skipB = Math.max(0, restSkip - countA);
+            const takeB = Math.max(0, Math.min(needRest - takeA, countB - skipB));
+            const [rowsA, rowsB] = await Promise.all([
+              takeA > 0
+                ? this.prisma.product.findMany({ where: whereA, orderBy: { updatedAt: 'desc' }, skip: restSkip, take: takeA })
+                : Promise.resolve([]),
+              takeB > 0
+                ? this.prisma.product.findMany({ where: whereB, orderBy: { updatedAt: 'desc' }, skip: skipB, take: takeB })
+                : Promise.resolve([]),
+            ]);
+            rest = [...rowsA, ...rowsB];
+          } else {
+            rest = await this.prisma.product.findMany({
+              where: { AND: restConds },
+              orderBy: { updatedAt: 'desc' },
+              skip: restSkip,
+              take: needRest,
+            });
+          }
+        }
+        // برش دقیق صفحه از سه پاره (نردبان/ویژه ممکن است صفحه‌ای را کامل بگیرند)
+        const from = skip;
+        const to = skip + perPage;
+        const head = [...ladders, ...elevateds];
+        rows = [
+          ...head.slice(Math.max(0, from), Math.max(0, Math.min(to, headCount))),
+          ...rest,
+        ];
       } else {
         const orderBy: Prisma.ProductOrderByWithRelationInput[] =
           sortKey === 'price-asc'
@@ -1141,18 +1200,19 @@ export class AdsReportService {
     viewerLoc?: { provinceId?: number; cityId?: number } | null,
   ) {
     if (sortKey === 'related') {
+      // (۲۱-۱۲ بازنگری مالک): نردبان (فعال) همیشه اول، بعد ویژه‌ها، بعد
+      // فرمول تطابق (شهر ← استان ← کامل‌بودن ویژگی‌ها) و تازگی
       const v = viewerLoc ?? null;
       const score = (c: { provinceId?: number | null; cityId?: number | null; attrHits: number }) =>
         (v?.cityId != null && c.cityId === v.cityId ? 100 : 0) +
         (v?.provinceId != null && c.provinceId === v.provinceId ? 40 : 0) +
         c.attrHits;
-      return (
-        a: { provinceId?: number | null; cityId?: number | null; attrHits: number; isLadder: boolean; isElevated: boolean; updatedAt: Date },
-        b: { provinceId?: number | null; cityId?: number | null; attrHits: number; isLadder: boolean; isElevated: boolean; updatedAt: Date },
-      ) =>
-        score(b) - score(a) ||
-        Number(b.isLadder) - Number(a.isLadder) ||
+      type Rel = { provinceId?: number | null; cityId?: number | null; attrHits: number; isLadder: boolean; isElevated: boolean; ladderExpiresAt?: Date | null; updatedAt: Date };
+      const liveLadder = (x: Rel) => x.isLadder && (!x.ladderExpiresAt || x.ladderExpiresAt.getTime() > Date.now());
+      return (a: Rel, b: Rel) =>
+        Number(liveLadder(b)) - Number(liveLadder(a)) ||
         Number(b.isElevated) - Number(a.isElevated) ||
+        score(b) - score(a) ||
         b.updatedAt.getTime() - a.updatedAt.getTime();
     }
     switch (sortKey) {
@@ -1299,7 +1359,7 @@ export class AdsReportService {
   /** نسخهٔ عمومی toRows — بدون تلفن/وضعیت/مسیر ادمینی */
   private async toPublicRows(
     rows: Array<{
-      id: number; productName: string; status: string; categoryId: number; subCategoryId: number;
+      id: number; productName: string; slug: string; status: string; categoryId: number; subCategoryId: number;
       provinceId: number | null; cityId: number | null; userId: string; stock: number; minSaleAmount: number;
       minSalePrice: number; unit: string; isLadder: boolean; viewCount: number;
       createdAt: Date; updatedAt: Date;
@@ -1313,6 +1373,7 @@ export class AdsReportService {
     return report.map((r) => ({
       id: r.id,
       product_name: r.product_name,
+      slug: r.slug,
       v2_path: r.v2_path ?? [],
       v2_key: r.v2_key ?? '',
       province_name: r.province_name,
@@ -1345,7 +1406,7 @@ export class AdsReportService {
   /** join نام‌ها + گالری + مسیر v2 — گروهی، نه به‌ازای هر ردیف */
   private async toRows(
     rows: Array<{
-      id: number; productName: string; status: string; categoryId: number; subCategoryId: number;
+      id: number; productName: string; slug: string; status: string; categoryId: number; subCategoryId: number;
       provinceId: number | null; cityId: number | null; userId: string; stock: number; minSaleAmount: number;
       minSalePrice: number; unit: string; isLadder: boolean; viewCount: number;
       createdAt: Date; updatedAt: Date; features?: unknown;
@@ -1388,6 +1449,7 @@ export class AdsReportService {
       return {
         id: p.id,
         product_name: p.productName,
+        slug: p.slug,
         status: p.status,
         v2_path: v2Path,
         v2_key: v2Key,
