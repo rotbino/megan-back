@@ -19,8 +19,8 @@
 import { Injectable, HttpStatus, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readFile, mkdir, writeFile, unlink } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { PrismaService } from '../common/prisma/prisma.module';
 import { CacheService } from '../common/cache/cache.module';
 import { storage, FILES_STAGING_TTL_DAYS } from '../common/config/env';
@@ -604,6 +604,13 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
     ]);
     const thumbKey = thumbUrl ? `${key}.thumb.jpg` : null;
 
+    // (۲۱-۱۲) اصلِ بدون واترمارک — فقط تصاویر آگهیِ واترمارک‌دار؛ همان کلید
+    // در uploads-originals (بیرون از سرو عمومی). با درایور لوکال این تنها
+    // نسخهٔ تمیز است (آینه‌ای در کار نیست) — روز ریبرند از بین نمی‌رود.
+    if (processed.watermarked && processed.mainClean) {
+      await this.writeOriginalClean(key, processed.mainClean);
+    }
+
     const row = await this.prisma.file.create({
       data: {
         ownerId: user.id,
@@ -622,7 +629,7 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
           originalSize: file.buffer.length,
           width: processed.width,
           height: processed.height,
-          ...(processed.watermarked ? { watermarked: true } : {}),
+          ...(processed.watermarked ? { watermarked: true, originalKey: key } : {}),
         } as unknown as object,
       },
     });
@@ -701,6 +708,11 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
     ]);
     const thumbKey = thumbUrl ? `${key}.thumb.jpg` : null;
 
+    // (۲۱-۱۲) اصلِ بدون واترمارک — عین upload()؛ فقط آگهی‌های واترمارک‌دار
+    if (processed.watermarked && processed.mainClean) {
+      await this.writeOriginalClean(key, processed.mainClean);
+    }
+
     const row = await this.prisma.file.create({
       data: {
         ownerId: input.ownerId,
@@ -729,7 +741,7 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
           originalSize: input.buffer.length,
           width: processed.width,
           height: processed.height,
-          ...(processed.watermarked ? { watermarked: true } : {}),
+          ...(processed.watermarked ? { watermarked: true, originalKey: key } : {}),
           ...(input.metadata ?? {}),
         } as unknown as object,
       },
@@ -743,11 +755,48 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
     return { ok: true, file: this.toDto(row) };
   }
 
+  // ─── اریجینالِ بدون واترمارک (۲۱-۱۲ — ادامهٔ سیاست انتقال اطلس) ───────────
+  // تصاویر آگهیِ واترمارک‌دار نسخهٔ تمیزشان با همان کلید در uploads-originals
+  // (کنار uploads، بیرون از مسیر سرو عمومی) می‌نشیند + metadata.originalKey.
+  // با درایور آروان «آینهٔ دیسک» همین کار را می‌کرد؛ درایور لوکال خودش
+  // فایلِ سرو‌شده را می‌نویسد ⇒ اینجا مستقیماً اصلِ تمیز ذخیره می‌شود تا
+  // روز ریبرند هیچ عکسی از دست نرود. آواتار/مدارک واترمارک نمی‌گیرند.
+
+  /** ریشهٔ uploads-originals — عین resolveOriginalsRoot سرویس انتقال اطلس */
+  private originalsRoot(): string {
+    const p = process.env.ORIGINALS_UPLOAD_PATH?.trim();
+    if (p) return resolve(__dirname, '..', '..', p);
+    return resolve(__dirname, '..', '..', 'uploads-originals');
+  }
+
+  /** نوشتن اصلِ تمیز — بهترین‌حال؛ شکستش آپلود را نمی‌شکند */
+  private async writeOriginalClean(key: string, clean: Buffer): Promise<void> {
+    try {
+      const abs = join(this.originalsRoot(), key);
+      await mkdir(dirname(abs), { recursive: true });
+      await writeFile(abs, clean);
+    } catch (err) {
+      console.warn(`[uploads] اریجینال تمیز ننشست «${key}»: ${(err as Error).message}`);
+    }
+  }
+
+  /** حذف اریجینالِ هم‌کلید + تامبنیل — بهترین‌حال (بدون فایل سرگردان) */
+  private async deleteOriginalsOf(keys: (string | null | undefined)[]): Promise<void> {
+    for (const key of keys) {
+      if (!key) continue;
+      try {
+        await unlink(join(this.originalsRoot(), key)).catch(() => undefined);
+      } catch {
+        /* بهترین‌حال */
+      }
+    }
+  }
+
   /** حذف همه فایل‌های دیگرِ همان اسلات (ذخیره‌سازی بهترین‌حال). */
   private async removeSiblings(model: RelatedModel, modelId: string, fieldKey: string, keepId: string): Promise<void> {
     const stale = await this.prisma.file.findMany({
       where: { relatedModel: model, relatedId: modelId, fieldKey, id: { not: keepId } },
-      select: { id: true, storageKey: true, thumbStorageKey: true },
+      select: { id: true, storageKey: true, thumbStorageKey: true, metadata: true },
     });
     for (const f of stale) {
       try {
@@ -756,6 +805,8 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
       } catch {
         /* پاک‌سازی ذخیره‌سازی بهترین‌حال — حذف ردیف مهم است */
       }
+      // (۲۱-۱۲) اریجینالِ بدون واترمارک هم حذف شود — فایل سرگردان نماند
+      await this.deleteOriginalsOf([f.storageKey, (f.metadata as { originalKey?: string } | null)?.originalKey]);
       await this.prisma.file.delete({ where: { id: f.id } }).catch(() => undefined);
     }
   }
@@ -846,6 +897,8 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
     } catch {
       /* بهترین‌حال — ردیف DB مرجع است */
     }
+    // (۲۱-۱۲) اریجینالِ بدون واترمارک هم حذف شود — فایل سرگردان نماند
+    await this.deleteOriginalsOf([row.storageKey, (row.metadata as { originalKey?: string } | null)?.originalKey]);
     await this.prisma.file.delete({ where: { id: row.id } });
     await this.bustCaches(row.relatedModel as RelatedModel, row.relatedId);
     return { ok: true };
@@ -855,7 +908,7 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
   async removeAllForModel(model: RelatedModel, modelId: string): Promise<number> {
     const rows = await this.prisma.file.findMany({
       where: { relatedModel: model, relatedId: modelId },
-      select: { id: true, storageKey: true, thumbStorageKey: true },
+      select: { id: true, storageKey: true, thumbStorageKey: true, metadata: true },
     });
     // پاک‌سازی ذخیره‌سازی «best-effort و غیرمسدودکننده» — درس تست ۲۸-۱۰: با
     // شبکه لرزان آروان، حذف سنکرون (۲۰s×۴ retry برای هر آبجکت) کل درخواست
@@ -865,6 +918,11 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
     for (const f of rows) {
       if (f.storageKey) void this.driver.delete(f.storageKey).catch(() => undefined);
       if (f.thumbStorageKey) void this.driver.delete(f.thumbStorageKey).catch(() => undefined);
+      // (۲۱-۱۲) اریجینالِ بدون واترمارک هم حذف شود — فایل سرگردان نماند
+      void this.deleteOriginalsOf([
+        f.storageKey,
+        (f.metadata as { originalKey?: string } | null)?.originalKey,
+      ]);
     }
     await this.prisma.file.deleteMany({ where: { relatedModel: model, relatedId: modelId } });
     await this.bustCaches(model, modelId);
@@ -962,6 +1020,8 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
       replacedBy,
       // نسخهٔ ابری واترمارک دارد؟ (سیاست ۱۴-۱۱ — آینهٔ لوکال همیشه تمیز است)
       watermarked: processed.watermarked,
+      // (۲۱-۱۲) کلید اریجینالِ تمیزِ همین نسخه — عین سیاست آپلود/ایمپورت
+      ...(processed.watermarked ? { originalKey: mainKey } : {}),
       // کلید اصلیِ قبل از این تعویض — رد پای تاریخچه (رفع کش ۱۷-۱۱)
       replacedFromKey: oldMainKey,
     };
@@ -987,6 +1047,11 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
+    // (۲۱-۱۲) اریجینالِ تمیزِ نسخهٔ تازه — فقط اگر واترمارک واقعاً نشسته
+    if (processed.watermarked && processed.mainClean) {
+      await this.writeOriginalClean(mainKey, processed.mainClean);
+    }
+
     // بایت‌های تازه امن شدند (PUT + DB) — حالا کلیدهای قدیمی را بهترین‌حال حذف کن؛
     // ردیف DB منبع حقیقت است و از این به بعد فقط کلید تازه را اشاره می‌کند
     if (oldMainKey !== mainKey) {
@@ -995,6 +1060,11 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
     if (oldThumbKey && oldThumbKey !== thumbKeyTarget) {
       await this.driver.delete(oldThumbKey).catch(() => undefined);
     }
+    // (۲۱-۱۲) اریجینال‌های قدیمی هم پاک شوند — هیچ فایل سرگردانی نماند
+    await this.deleteOriginalsOf([
+      oldMainKey,
+      (row.metadata as { originalKey?: string } | null)?.originalKey,
+    ]);
 
     await this.bustCaches('Product', row.relatedId);
     return { ...this.toDto(updated), replacedAt: now.toISOString(), productId: row.relatedId };
@@ -1203,7 +1273,7 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
       // کلیدهای ذخیره‌سازی هرگز از سرویس بیرون نمی‌روند — دوباره با id بگیر
       const row = await this.prisma.file.findUnique({
         where: { id: f.id },
-        select: { storageKey: true, thumbStorageKey: true },
+        select: { storageKey: true, thumbStorageKey: true, metadata: true },
       });
       if (row) {
         try {
@@ -1212,6 +1282,11 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
         } catch {
           /* بهترین‌حال */
         }
+        // (۲۱-۱۲) اریجینالِ بدون واترمارک هم حذف شود — فایل سرگردان نماند
+        await this.deleteOriginalsOf([
+          row.storageKey,
+          (row.metadata as { originalKey?: string } | null)?.originalKey,
+        ]);
       }
       await this.prisma.file.delete({ where: { id: f.id } }).catch(() => undefined);
     }
