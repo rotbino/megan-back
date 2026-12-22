@@ -67,6 +67,11 @@ export interface TaxonomyAttr {
    *  با جنسیت=ماده؛ «سایز باند» فقط با نوع=باند. تا پیش از برقراری شرط،
    *  فرانت ویژگی را نشان نمی‌دهد؛ انتخابش مقدار والد را خودکار می‌نشاند */
   when?: { key: string; any: string[] };
+  /** (۲۳-۱۲ ساده‌سازی) فیلدر اصلی خریدار — ویژگی‌های بدون این پرچم در
+   *  سایدبار/فرم فیلتر زیر «فیلترهای بیشتر» جمع می‌شوند تا فیلترهای
+   *  کاربردی گم نشوند (خواستهٔ مالک ۲۳-۱۲: رقم/اندازه/رنگ/درجه/وضعیت
+   *  بار = اصلی؛ آزمایشگاهی و کم‌کاربرد = بیشتر) */
+  filter?: boolean;
   options: TaxonomyAttrOption[];
 }
 
@@ -91,6 +96,8 @@ export interface TaxonomyAttrPublic {
   bands?: { label: string }[];
   strict?: boolean;
   when?: { key: string; any: string[] };
+  /** (۲۳-۱۲ ساده‌سازی) فیلتر اصلی خریدار — بقیه زیر «فیلترهای بیشتر» */
+  filter?: boolean;
   options: { label: string; when?: { key: string; any: string[] } }[];
 }
 
@@ -109,6 +116,20 @@ export interface TaxonomyNode {
 }
 
 /** کلیدهای این تاکسونومی — کوچک‌ترین واحد نگاشت */
+/** (۲۳-۱۲ ساده‌سازی) رقم عمومی میوه — برای برگ‌های میوه‌ای که هنوز لیست
+ *  رقم تخصصی تحقیق‌شده ندارند (به، انار، مرکبات، زیتون، خرما، استوایی…).
+ *  گزینهٔ استاتیک ندارد: فروشنده با چیپ «سایر» رقم را آزاد می‌نویسد و
+ *  گزینهٔ پویا (CustomAttrOption) بعد از هر ثبت کنار لیست می‌آید و فیلترش
+ *  کار می‌کند. تعریف عمداً روی خودِ برگ است (نه خانواده) تا گزینه‌های
+ *  پویای هر میوه فقط برای همان میوه بیاید. */
+const FRUIT_CTYPE_GENERIC: TaxonomyAttr = {
+  key: 'ctype',
+  label: 'رقم / واریته',
+  hint: 'اگر رقم در فهرست نیست، با «سایر» بنویسید',
+  group: 'مشخصات کالا',
+  options: [],
+};
+
 export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
   {
     key: 'agri',
@@ -119,6 +140,7 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
         label: 'نوع معامله',
         hint: 'با انتخاب «خرید سر باغ» یا «پیش‌خرید (سلف)» بخش‌های مخصوص همان معامله باز می‌شود',
         group: 'معامله و تحویل',
+        filter: true,
         options: [
           { label: 'بار آماده', match: ['بار آماده', 'آماده بار', 'آماده بارگیری'] },
           { label: 'پیش‌خرید (سلف)', match: ['سلف', 'پیش خرید', 'پیش‌خرید'] },
@@ -179,6 +201,7 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
             key: 'size',
             label: 'اندازه میوه',
             group: 'مشخصات میوه',
+            filter: true,
             options: [
               { label: 'خیلی درشت', match: ['خیلی درشت', 'درشت درشت'] },
               { label: 'درشت', match: ['درشت', 'سورت ۱', 'سورت 1', 'شماره ۱', 'شماره 1'] },
@@ -190,6 +213,7 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
             key: 'ripeness',
             label: 'میزان رسیدگی',
             group: 'مشخصات میوه',
+            filter: true,
             options: [
               { label: 'نارس', match: ['نارس'] },
               { label: 'نیم‌رس', match: ['نیم رس', 'نیم‌رس'] },
@@ -221,6 +245,7 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
             key: 'state',
             label: 'وضعیت نگهداری',
             group: 'کیفیت و بسته‌بندی',
+            filter: true,
             options: [
               { label: 'تازه برداشت (نوبر)', match: ['تازه برداشت', 'نوبر', 'تازه'] },
               { label: 'انبار معمولی', match: ['انبار'] },
@@ -366,6 +391,7 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
             label: 'بسته‌بندی',
             hint: 'شکل عرضهٔ میوه در بازار عمده',
             group: 'کیفیت و بسته‌بندی',
+            filter: true,
             options: [
               { label: 'فله (بدون بسته‌بندی)', match: ['فله'] },
               { label: 'جعبه کارتنی (کارتن)', match: ['کارتن', 'جعبه کارتنی'] },
@@ -374,6 +400,53 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               { label: 'سبد پلاستیکی متوسط', match: ['سبد متوسط', 'سبد پلاستیکی متوسط'] },
               { label: 'سبد پلاستیکی بزرگ', match: ['سبد بزرگ', 'سبد پلاستیکی بزرگ'] },
               { label: 'سایر', match: [] },
+            ],
+          },
+          // ── (۲۳-۱۲ ساده‌سازی سه‌لایه — مذاکرهٔ مالک با مدل‌های زبانی)
+          //    نوع مصرف + وزن هر بسته + وضعیت ظاهری از سیب/گلابی به
+          //    «خانوادهٔ میوه» آمد تا همهٔ برگ‌ها یک‌بار به ارث ببرند؛
+          //    برگ فقط در صورت واژگان مخصوص همان کلید را می‌پوشاند
+          //    (سیب: پوست؛ گیلاس/آلبالو: ترک‌خوردگی؛ انگور: چروکیدگی) ──
+          {
+            // (۲۳-۱۲ خواستهٔ مالک: «نوع مصرف را جدی بگیر» — بارِ مناسب
+            // تازه‌خوری لزوماً برای فرآوری/خشک‌کردن مناسب نیست)
+            key: 'usage',
+            label: 'نوع مصرف',
+            hint: 'بار برای تازه‌خوری نیست؟ همین را علامت بزنید تا خریدار فرآوری شما را پیدا کند',
+            group: 'کیفیت و بسته‌بندی',
+            options: [
+              { label: 'تازه‌خوری', match: ['تازه خوری', 'سر سفره'] },
+              { label: 'فرآوری (آبمیوه/کنسرو)', match: ['فرآوری', 'آبمیوه', 'آبگیری', 'کنسرو', 'کمپوت', 'رب'] },
+              { label: 'خشک‌کردن (کشمش/قیسی)', match: ['خشک کردن', 'کشمش', 'قیسی'] },
+              { label: 'صنعتی', match: ['صنعتی', 'شیره'] },
+            ],
+          },
+          {
+            // (۲۳-۱۲) از سیب/گلابی به خانواده رفت — لیست یکسان، یک تعریف
+            key: 'pack_weight',
+            label: 'وزن هر بسته',
+            hint: 'وزن هر کارتن/جعبه/سبد؛ فروش فله خالی می‌ماند',
+            group: 'کیفیت و بسته‌بندی',
+            options: [
+              { label: '۵ کیلوگرم', match: ['۵ کیلو', '5 کیلو', '5kg'] },
+              { label: '۱۰ کیلوگرم', match: ['۱۰ کیلو', '10 کیلو', '10kg'] },
+              { label: '۱۲ کیلوگرم', match: ['۱۲ کیلو', '12 کیلو', '12kg'] },
+              { label: '۱۵ کیلوگرم', match: ['۱۵ کیلو', '15 کیلو', '15kg'] },
+              { label: '۲۰ کیلوگرم', match: ['۲۰ کیلو', '20 کیلو', '20kg'] },
+            ],
+          },
+          {
+            // ارزیابی «سلامت و عیب قابل‌مشاهدهٔ بار» — جدا از درجه کیفی
+            // (خواستهٔ مالک ۲۳-۱۲: درجه ارزیابی کلی است، این عیبِ دیدنی)
+            key: 'peel',
+            label: 'وضعیت ظاهری',
+            hint: 'سلامت و عیب قابل‌مشاهدهٔ بار',
+            group: 'کیفیت و بسته‌بندی',
+            options: [
+              { label: 'سالم', match: ['سالم'] },
+              { label: 'عیب جزئی (لکه یا زنگار)', match: ['لکه', 'زنگار'] },
+              { label: 'آسیب‌دیده (ضرب یا له)', match: ['ضرب', 'له'] },
+              { label: 'مخلوط', match: [] },
             ],
           },
         ],
@@ -385,14 +458,19 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
             // ۹۱۰ آگهی — بزرگ‌ترین برگ میوه؛ گزینه‌ها از توکن‌های واقعی نام‌ها
             key: 'agri.fruit.apple', name: 'سیب', example: 'قرمز',
             attrs: [
-              // ── سیب — بهینه‌سازی نهایی (۲۲-۱۲؛ الگوی بازار واقعی سیب ایران):
-              //    رقم خالص + «وارداتی»، قطر = همان اندازه (عددی)، بریکس = همان
-              //    شیرینی (عددی)، تعداد عددِ کارتن (استاندارد واقعی سایز سیب) ──
+              // ── سیب — ساده‌سازی ۲۳-۱۲ (خواستهٔ مالک: فرم سبک، فیلتر کاربردی):
+              //    قطرِ عددی حذف شد (اندازهٔ چیپی خانواده + «تعداد در کارتن»
+              //    همان نیاز را عملی‌تر می‌پوشاند)، بریکس حذف شد (شیرینی
+              //    چیپی خانواده)، سورت حذف شد (نتیجه‌اش = یکنواختی بار)،
+              //    وزن هر بسته به خانواده رفت (مشترک همهٔ میوه‌ها)،
+              //    «مناسب صادرات» حذف شد (درجه کیفی «ممتاز / صادراتی» +
+              //    رنگ‌گیری همان داستان را می‌گوید) ──
               {
                 key: 'ctype',
                 label: 'رقم سیب',
                 hint: 'رقم‌های رایج بازار ایران؛ سیب خارجی = «وارداتی»',
                 group: 'مشخصات کالا',
+                filter: true,
                 options: [
                   { label: 'قرمز (رد دلیشز)', match: ['قرمز', 'رد دلیشز', 'رد'] },
                   { label: 'زرد (گلدن)', match: ['زرد', 'گلدن'] },
@@ -410,33 +488,12 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
                 key: 'color',
                 label: 'رنگ غالب',
                 group: 'مشخصات کالا',
+                filter: true,
                 options: [
                   { label: 'قرمز', match: ['قرمز'] },
                   { label: 'زرد', match: ['زرد'] },
                   { label: 'سبز', match: ['سبز'] },
                   { label: 'دو رنگ', match: ['دو رنگ', 'دورنگ'] },
-                ],
-              },
-              {
-                // (۲۲-۱۲) پوشش «اندازه میوه» چیپی سطح میوه — در سیب، قطر عددی
-                // همان اندازه است («سیب ۷۵»)؛ دو فیلد جدا = افزونگی.
-                // تعریف برگ بر خانواده مقدم است؛ کلید size حفظ شد تا دادهٔ
-                // قبلی features با همین کلید معنی‌دار بماند
-                key: 'size',
-                label: 'قطر میوه',
-                hint: 'استاندارد بازار — مثل «سیب ۷۵»',
-                group: 'مشخصات کالا',
-                type: 'number',
-                unit: 'میلی‌متر',
-                options: [],
-                bands: [
-                  { label: 'زیر ۶۰', to: 60 },
-                  { label: '۶۰ تا ۶۵', from: 60, to: 65 },
-                  { label: '۶۵ تا ۷۰', from: 65, to: 70 },
-                  { label: '۷۰ تا ۷۵', from: 70, to: 75 },
-                  { label: '۷۵ تا ۸۰', from: 75, to: 80 },
-                  { label: '۸۰ تا ۸۵', from: 80, to: 85 },
-                  { label: 'بالای ۸۵', from: 85 },
                 ],
               },
               {
@@ -457,21 +514,12 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
                 label: 'تعداد عدد در بسته',
                 hint: 'سایز کارتن — مثل «سیب ۱۰۰ عددی»',
                 group: 'مشخصات کالا',
+                filter: true,
                 options: [
                   { label: '۸۰ عددی', match: ['۸۰ عددی', '80 عددی', '۸۰ عدد', '80 عدد'] },
                   { label: '۱۰۰ عددی', match: ['۱۰۰ عددی', '100 عددی', '۱۰۰ عدد', '100 عدد'] },
                   { label: '۱۲۵ عددی', match: ['۱۲۵ عددی', '125 عددی', '۱۲۵ عدد', '125 عدد'] },
                   { label: '۱۵۰ عددی', match: ['۱۵۰ عددی', '150 عددی', '۱۵۰ عدد', '150 عدد'] },
-                ],
-              },
-              {
-                key: 'sort_type',
-                label: 'نوع سورت',
-                group: 'کیفیت و بسته‌بندی',
-                options: [
-                  { label: 'سورت دستی', match: ['سورت دستی', 'دستی'] },
-                  { label: 'سورت دستگاهی (فلوتاسیون)', match: ['فلوتاسیون', 'دستگاهی'] },
-                  { label: 'بدون سورت', match: ['بدون سورت'] },
                 ],
               },
               {
@@ -496,49 +544,12 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
                 ],
               },
               {
-                // (۲۲-۱۲) پوشش «میزان شیرینی» چیپی سطح میوه — در سیب، بریکس
-                // همان شیرینی است ولی عددی/آزمایشگاهی؛ کلید sweetness حفظ شد
-                key: 'sweetness',
-                label: 'درجه قند',
-                hint: 'بریکس — شاخص شیرینی',
-                group: 'کیفیت و بسته‌بندی',
-                type: 'number',
-                unit: 'بریکس',
-                options: [],
-                bands: [
-                  { label: 'زیر ۱۲', to: 12 },
-                  { label: '۱۲ تا ۱۴', from: 12, to: 14 },
-                  { label: '۱۴ به بالا', from: 14 },
-                ],
-              },
-              {
-                key: 'pack_weight',
-                label: 'وزن هر بسته',
-                group: 'کیفیت و بسته‌بندی',
-                options: [
-                  { label: '۵ کیلوگرم', match: ['۵ کیلو', '5 کیلو', '5kg'] },
-                  { label: '۱۰ کیلوگرم', match: ['۱۰ کیلو', '10 کیلو', '10kg'] },
-                  { label: '۱۲ کیلوگرم', match: ['۱۲ کیلو', '12 کیلو', '12kg'] },
-                  { label: '۱۵ کیلوگرم', match: ['۱۵ کیلو', '15 کیلو', '15kg'] },
-                  { label: '۲۰ کیلوگرم', match: ['۲۰ کیلو', '20 کیلو', '20kg'] },
-                ],
-              },
-              {
                 key: 'wax',
                 label: 'واکس',
                 group: 'کیفیت و بسته‌بندی',
                 options: [
                   { label: 'بدون واکس', match: ['بدون واکس'] },
                   { label: 'واکس‌خورده', match: ['واکس', 'واکس خورده'] },
-                ],
-              },
-              {
-                key: 'export_ok',
-                label: 'مناسب صادرات',
-                group: 'کیفیت و بسته‌بندی',
-                options: [
-                  { label: 'بله', match: ['صادراتی', 'صادرات'] },
-                  { label: 'خیر', match: [] },
                 ],
               },
               {
@@ -549,6 +560,7 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
                 label: 'منطقه تولید',
                 hint: 'مناطق معروف سیب ایران؛ خارجی = «وارداتی»',
                 group: 'تولید و مبدأ',
+                filter: true,
                 options: [
                   { label: 'مراغه', match: ['مراغه'] },
                   { label: 'ارومیه', match: ['ارومیه'] },
@@ -568,11 +580,13 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
             ],
           },
           {
-            // ── گلابی — بهینه‌سازی نهایی (۲۳-۱۲؛ جدول تحقیقی مالک +
-            //    راستی‌آزمایی منابع نهالستانی و کلکسیون ژرم‌پلاسم کشور:
-            //    لوئیزبون/بیروتی/اسپادونا/ویلیامز = چهار تجاریِ در حال تکثیر؛
-            //    درگزی = درگزِ خراسان شمالی؛ پیغمبری=سردرودی=تبریزی (آذربایجان)؛
-            //    نطنزی/سبری = اصفهان؛ سه‌فصله/محمدعلی/سیف/فلسطینی = بومی) ──
+            // ── گلابی — ساده‌سازی ۲۳-۱۲ (جدول تحقیقی مالک + راستی‌آزمایی
+            //    منابع نهالستانی و کلکسیون ژرم‌پلاسم کشور؛ ۱۶ رقم حفظ شد.
+            //    شش ویژگی آزمایشگاهی حذف شد (خواستهٔ مالک: فرم سبک — قطر
+            //    عددی، وزن تک‌میوه، شنی، آبداری، بریکس، روز سردخانه)؛
+            //    «زنگار» با «لکه/آسیب» در یک «وضعیت پوست» ادغام شد؛
+            //    وزن هر بسته از خانواده به ارث می‌آید. اندازه/رسیدگی/
+            //    شیرینی/یکنواختی/نگهداری/نوع مصرف = چیپ‌های خانواده) ──
             key: 'agri.fruit.pear', name: 'گلابی', example: 'درگزی',
             attrs: [
               {
@@ -580,6 +594,7 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
                 label: 'رقم گلابی',
                 hint: 'رقم‌های رایج بازار ایران؛ گلابی خارجی = «وارداتی»',
                 group: 'مشخصات کالا',
+                filter: true,
                 options: [
                   { label: 'درگزی', match: ['درگزی', 'درگز'] },
                   { label: 'کوشیا', match: ['کوشیا', 'کوشی'] },
@@ -603,6 +618,7 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
                 key: 'color',
                 label: 'رنگ پوست',
                 group: 'مشخصات کالا',
+                filter: true,
                 options: [
                   { label: 'سبز', match: ['سبز'] },
                   { label: 'زرد', match: ['زرد'] },
@@ -612,50 +628,20 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
                 ],
               },
               {
-                // (۲۳-۱۲) مثل سیب: در گلابی قطر عددی همان «اندازه» است —
-                // تعریف برگ بر خانواده مقدم؛ کلید size حفظ شد تا دادهٔ قبلی
-                // features با همین کلید معنی‌دار بماند
-                key: 'size',
-                label: 'قطر میوه',
-                hint: 'سایز واقعی میوه در بازار',
-                group: 'مشخصات کالا',
-                type: 'number',
-                unit: 'میلی‌متر',
-                options: [],
-                bands: [
-                  { label: 'زیر ۵۵', to: 55 },
-                  { label: '۵۵ تا ۶۰', from: 55, to: 60 },
-                  { label: '۶۰ تا ۶۵', from: 60, to: 65 },
-                  { label: '۶۵ تا ۷۰', from: 65, to: 70 },
-                  { label: '۷۰ تا ۷۵', from: 70, to: 75 },
-                  { label: 'بالای ۷۵', from: 75 },
-                ],
-              },
-              {
-                key: 'fruit_weight',
-                label: 'وزن هر میوه',
-                group: 'مشخصات کالا',
-                type: 'number',
-                unit: 'گرم',
-                options: [],
-                bands: [
-                  { label: 'زیر ۱۵۰', to: 150 },
-                  { label: '۱۵۰ تا ۲۰۰', from: 150, to: 200 },
-                  { label: '۲۰۰ تا ۲۵۰', from: 200, to: 250 },
-                  { label: '۲۵۰ تا ۳۰۰', from: 250, to: 300 },
-                  { label: 'بالای ۳۰۰', from: 300 },
-                ],
-              },
-              {
+                // (۲۳-۱۲ ساده‌سازی) «زنگار پوست» + «لکه/آسیب» در یک ویژگی
+                // ادغام شد (خودِ پوست، یک سؤال)؛ کلید rust حفظ شد تا دادهٔ
+                // ثبت‌شدهٔ دیروز با همین کلید معنی‌دار بماند. در بیروتی/
+                // کوشیا زنگار طبیعی رقم است، نه عیب
                 key: 'rust',
-                label: 'زنگار پوست',
-                hint: 'زبری/لکهٔ قهوه‌ای روی پوست — معیار مهم کیفیت گلابی',
+                label: 'وضعیت پوست',
+                hint: 'زنگار برای برخی رقم‌ها (بیروتی/کوشیا) طبیعی است',
                 group: 'کیفیت و بسته‌بندی',
                 options: [
                   { label: 'صاف (بدون زنگار)', match: ['صاف', 'بدون زنگار'] },
                   { label: 'زنگار کم', match: ['زنگار کم'] },
-                  { label: 'زنگار متوسط', match: ['زنگار متوسط'] },
-                  { label: 'زنگار زیاد', match: ['زنگار زیاد'] },
+                  { label: 'زنگار زیاد', match: ['زنگار زیاد', 'زنگار متوسط'] },
+                  { label: 'لکه‌دار', match: ['لکه'] },
+                  { label: 'آسیب‌دیده (ضرب‌خورده)', match: ['ضرب', 'آسیب'] },
                 ],
               },
               {
@@ -670,83 +656,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
                 ],
               },
               {
-                key: 'grit',
-                label: 'احساس شنی در گوشت',
-                hint: 'سلول‌های سنگیِ زیر دندان — معیار مهم کیفیت گلابی ایرانی',
-                group: 'کیفیت و بسته‌بندی',
-                options: [
-                  { label: 'ندارد', match: [] },
-                  { label: 'کم', match: [] },
-                  { label: 'متوسط', match: [] },
-                  { label: 'زیاد', match: ['شنی'] },
-                ],
-              },
-              {
-                key: 'juicy',
-                label: 'میزان آبداری',
-                group: 'کیفیت و بسته‌بندی',
-                options: [
-                  { label: 'کم', match: [] },
-                  { label: 'متوسط', match: [] },
-                  { label: 'زیاد', match: ['آبدار'] },
-                ],
-              },
-              {
-                // (۲۳-۱۲) مثل سیب: بریکس = شیرینی عددی/آزمایشگاهی؛ چیپ
-                // «میزان شیرینی» سطح میوه را می‌پوشاند؛ کلید حفظ شد
-                key: 'sweetness',
-                label: 'درجه قند',
-                hint: 'بریکس — شاخص شیرینی',
-                group: 'کیفیت و بسته‌بندی',
-                type: 'number',
-                unit: 'بریکس',
-                options: [],
-                bands: [
-                  { label: 'زیر ۱۱', to: 11 },
-                  { label: '۱۱ تا ۱۳', from: 11, to: 13 },
-                  { label: '۱۳ تا ۱۵', from: 13, to: 15 },
-                  { label: 'بالای ۱۵', from: 15 },
-                ],
-              },
-              {
-                key: 'pack_weight',
-                label: 'وزن هر بسته',
-                group: 'کیفیت و بسته‌بندی',
-                options: [
-                  { label: '۵ کیلوگرم', match: ['۵ کیلو', '5 کیلو', '5kg'] },
-                  { label: '۱۰ کیلوگرم', match: ['۱۰ کیلو', '10 کیلو', '10kg'] },
-                  { label: '۱۲ کیلوگرم', match: ['۱۲ کیلو', '12 کیلو', '12kg'] },
-                  { label: '۱۵ کیلوگرم', match: ['۱۵ کیلو', '15 کیلو', '15kg'] },
-                  { label: '۲۰ کیلوگرم', match: ['۲۰ کیلو', '20 کیلو', '20kg'] },
-                ],
-              },
-              {
-                // (۲۳-۱۲) وابستگی سطح ویژگی — فقط وقتی دیده می‌شود که
-                // «وضعیت نگهداری» سردخانه باشد (خواستهٔ مالک: عدد روز/ماه)
-                key: 'cold_days',
-                label: 'مدت نگهداری در سردخانه',
-                group: 'کیفیت و بسته‌بندی',
-                type: 'number',
-                unit: 'روز',
-                options: [],
-                when: { key: 'state', any: ['سردخانه معمولی', 'سردخانه اتمسفری'] },
-                bands: [
-                  { label: 'زیر ۳۰', to: 30 },
-                  { label: '۳۰ تا ۶۰', from: 30, to: 60 },
-                  { label: '۶۰ تا ۹۰', from: 60, to: 90 },
-                  { label: 'بالای ۹۰', from: 90 },
-                ],
-              },
-              {
-                key: 'export_ok',
-                label: 'مناسب صادرات',
-                group: 'کیفیت و بسته‌بندی',
-                options: [
-                  { label: 'بله', match: ['صادراتی', 'صادرات'] },
-                  { label: 'خیر', match: [] },
-                ],
-              },
-              {
                 // (۲۳-۱۲) مناطق گلابی‌خیز راستی‌آزمایی‌شده: دماوند/ارومیه/
                 // سنندج/خراسان(درگز) از منابع باغدارانه؛ نطنز = خاستگاه رقم
                 // نطنزی (کاشان/گیلانِ جدول مالک از نتایج «گلاب» بود و حذف شد)
@@ -754,6 +663,7 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
                 label: 'منطقه تولید',
                 hint: 'مناطق معروف گلابی ایران؛ خارجی = «وارداتی»',
                 group: 'تولید و مبدأ',
+                filter: true,
                 options: [
                   { label: 'ارومیه', match: ['ارومیه'] },
                   { label: 'دماوند', match: ['دماوند'] },
@@ -766,36 +676,384 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               },
             ],
           },
-          { key: 'agri.fruit.quince', name: 'به', example: 'درجه یک' },
-          { key: 'agri.fruit.peach', name: 'هلو و شلیل', example: 'درجه یک' },
-          { key: 'agri.fruit.apricot', name: 'زردآلو', example: 'درجه یک' },
-          { key: 'agri.fruit.sour-cherry', name: 'آلبالو', example: 'مجاری' },
-          { key: 'agri.fruit.cherry', name: 'گیلاس', example: 'تکدانه' },
+          { key: 'agri.fruit.quince', name: 'به', example: 'درجه یک', attrs: [FRUIT_CTYPE_GENERIC] },
           {
-            key: 'agri.fruit.grape', name: 'انگور', example: 'سیاه',
+            // ── هلو و شلیل (۲۳-۱۲) — «نوع میوه» اولین فیلد خریدار است چون
+            //    دو کالای مختلف زیر یک برگ‌اند؛ رنگ گوشت و نوع هسته معیارهای
+            //    تجاری اصلی؛ ارقام از باغات واقعی ایران (زعفرانی/انجیری
+            //    غالب؛ آلبرتا/جی‌اچ‌هیل/سان‌کرست/هنری/فایت از ارقام متعارف) ──
+            key: 'agri.fruit.peach', name: 'هلو و شلیل', example: 'زعفرانی',
+            attrs: [
+              {
+                key: 'ptype',
+                label: 'نوع میوه',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'هلو', match: ['هلو'] },
+                  { label: 'شلیل', match: ['شلیل', 'نکتارین'] },
+                ],
+              },
+              {
+                key: 'ctype',
+                label: 'رقم هلو / شلیل',
+                hint: 'رقم‌های رایج؛ اگر نیست با «سایر» بنویسید',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'زعفرانی', match: ['زعفرانی'] },
+                  { label: 'انجیری', match: ['انجیری'] },
+                  { label: 'آلبرتا', match: ['آلبرتا', 'البیرتا'] },
+                  { label: 'جی‌اچ‌هیل', match: ['جی اچ هیل', 'جی‌اچ‌هیل', 'هیل'] },
+                  { label: 'سان‌کرست', match: ['سان کرست', 'سان‌کرست'] },
+                  { label: 'هنری', match: ['هنری'] },
+                  { label: 'فایت', match: ['فایت'] },
+                ],
+              },
+              {
+                key: 'flesh_color',
+                label: 'رنگ گوشت',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'سفید', match: ['سفید'] },
+                  { label: 'زرد', match: ['زرد'] },
+                ],
+              },
+              {
+                key: 'color',
+                label: 'رنگ پوست',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'زرد', match: ['زرد'] },
+                  { label: 'قرمز', match: ['قرمز'] },
+                  { label: 'زرد و قرمز', match: ['زرد و قرمز', 'زرد قرمز'] },
+                ],
+              },
+              {
+                key: 'pit',
+                label: 'نوع هسته',
+                hint: 'هسته جدا = مغز و کنسرو راحت‌تر',
+                group: 'مشخصات میوه',
+                filter: true,
+                options: [
+                  { label: 'هسته جداشده', match: ['جداشده', 'هسته جدا'] },
+                  { label: 'نیمه‌چسبیده', match: ['نیمه چسبیده', 'نیمه‌چسبیده'] },
+                  { label: 'چسبیده', match: ['چسبیده'] },
+                ],
+              },
+              {
+                key: 'firmness',
+                label: 'بافت گوشت',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'نرم', match: ['نرم'] },
+                  { label: 'متوسط', match: [] },
+                  { label: 'سفت', match: ['سفت'] },
+                ],
+              },
+            ],
+          },
+          {
+            // ── زردآلو (۲۳-۱۲) — ارقام متعارف زردآلو ایران ──
+            key: 'agri.fruit.apricot', name: 'زردآلو', example: 'شاهرودی',
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم زردآلو',
+                hint: 'رقم‌های رایج؛ اگر نیست با «سایر» بنویسید',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'شاهرودی', match: ['شاهرودی'] },
+                  { label: 'قیسی', match: ['قیسی'] },
+                  { label: 'نصیری', match: ['نصیری'] },
+                  { label: 'شمس', match: ['شمس'] },
+                  { label: 'نخجوان', match: ['نخجوان', 'نخجوانی'] },
+                  { label: 'جهانگیری', match: ['جهانگیری'] },
+                ],
+              },
+              {
+                key: 'color',
+                label: 'رنگ غالب',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'زرد', match: ['زرد'] },
+                  { label: 'نارنجی', match: ['نارنجی'] },
+                  { label: 'نارنجی مایل به قرمز', match: ['نارنجی قرمز'] },
+                ],
+              },
+              {
+                key: 'pit',
+                label: 'نوع هسته',
+                hint: 'هسته جدا = مغز و قیسی راحت‌تر',
+                group: 'مشخصات میوه',
+                filter: true,
+                options: [
+                  { label: 'هسته جداشده', match: ['جداشده', 'هسته جدا'] },
+                  { label: 'نیمه‌چسبیده', match: ['نیمه چسبیده', 'نیمه‌چسبیده'] },
+                  { label: 'چسبیده', match: ['چسبیده'] },
+                ],
+              },
+              {
+                key: 'firmness',
+                label: 'بافت گوشت',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'نرم', match: ['نرم'] },
+                  { label: 'متوسط', match: [] },
+                  { label: 'سفت', match: ['سفت'] },
+                ],
+              },
+            ],
+          },
+          {
+            // ── آلبالو (۲۳-۱۲) — مجارستانی غالب بازار؛ ترشی، معیار اصلی
+            //    قیمت آلبالو است (مربا/انجماد/صنعتی) ──
+            key: 'agri.fruit.sour-cherry', name: 'آلبالو', example: 'مجارستانی',
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم آلبالو',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'مجارستانی', match: ['مجارستانی', 'مجاری'] },
+                  { label: 'محلی', match: ['محلی'] },
+                ],
+              },
+              {
+                key: 'color',
+                label: 'رنگ غالب',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'قرمز روشن', match: ['قرمز روشن'] },
+                  { label: 'قرمز', match: ['قرمز'] },
+                  { label: 'قرمز تیره (سیاه)', match: ['سیاه', 'قرمز تیره'] },
+                ],
+              },
+              {
+                key: 'stem',
+                label: 'وضعیت دم',
+                group: 'مشخصات میوه',
+                filter: true,
+                options: [
+                  { label: 'با دم', match: ['با دم'] },
+                  { label: 'بدون دم', match: ['بدون دم'] },
+                ],
+              },
+              {
+                key: 'sourness',
+                label: 'میزان ترشی',
+                hint: 'برای مربا/انجماد/صنعتی مهم است',
+                group: 'کیفیت و بسته‌بندی',
+                filter: true,
+                options: [
+                  { label: 'کم', match: [] },
+                  { label: 'متوسط', match: [] },
+                  { label: 'زیاد', match: ['ترش'] },
+                ],
+              },
+              {
+                // ترک‌خوردگی بعد از باران، عیب اصلی آلبالو است
+                key: 'peel',
+                label: 'سلامت میوه',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'سالم', match: ['سالم'] },
+                  { label: 'ترک‌خورده', match: ['ترک'] },
+                  { label: 'له‌شده', match: ['له'] },
+                  { label: 'پوسیده', match: ['پوسیده'] },
+                ],
+              },
+            ],
+          },
+          {
+            // ── گیلاس (۲۳-۱۲) — با دم/بدون دم معیار اصلی صادرات؛ ترک‌خوردگی
+            //    بارانی عیب شمارهٔ یک گیلاس ──
+            key: 'agri.fruit.cherry', name: 'گیلاس', example: 'تک‌دانه',
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم گیلاس',
+                hint: 'رقم‌های رایج؛ اگر نیست با «سایر» بنویسید',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'تک‌دانه', match: ['تکدانه', 'تک‌دانه'] },
+                  { label: 'سیاه مشهد', match: ['سیاه مشهد'] },
+                  { label: 'شیشه‌ای', match: ['شیشه‌ای', 'شیشه ای'] },
+                  { label: 'زرد', match: ['زرد'] },
+                  { label: 'صورتی', match: ['صورتی', 'لواسان'] },
+                  { label: 'بینگ', match: ['بینگ'] },
+                  { label: 'ون', match: ['ون'] },
+                ],
+              },
+              {
+                key: 'color',
+                label: 'رنگ غالب',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'قرمز', match: ['قرمز'] },
+                  { label: 'قرمز تیره', match: ['قرمز تیره'] },
+                  { label: 'سیاه', match: ['سیاه'] },
+                  { label: 'زرد', match: ['زرد'] },
+                  { label: 'دو رنگ', match: ['دو رنگ', 'دورنگ'] },
+                ],
+              },
+              {
+                key: 'stem',
+                label: 'وضعیت دم',
+                group: 'مشخصات میوه',
+                filter: true,
+                options: [
+                  { label: 'با دم', match: ['با دم'] },
+                  { label: 'بدون دم', match: ['بدون دم'] },
+                ],
+              },
+              {
+                key: 'firmness',
+                label: 'بافت گوشت',
+                hint: 'سفت و ترد = مناسب حمل و صادرات',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'نرم', match: ['نرم'] },
+                  { label: 'متوسط', match: [] },
+                  { label: 'سفت و ترد', match: ['سفت', 'ترد'] },
+                ],
+              },
+              {
+                key: 'peel',
+                label: 'سلامت میوه',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'سالم', match: ['سالم'] },
+                  { label: 'ترک‌خورده', match: ['ترک'] },
+                  { label: 'له‌شده', match: ['له'] },
+                  { label: 'پوسیده', match: ['پوسیده'] },
+                ],
+              },
+            ],
+          },
+          {
+            // ── انگور (۲۳-۱۲) — نوع مصرف (تازه‌خوری/کشمش/صنعتی) از خانواده
+            //    می‌آید؛ بی‌دانه، اولین فیلد خریدار؛ «اندازه حبه» تعریف برگ
+            //    بر «اندازه میوه» خانواده مقدم است؛ علاوه بر آن، اندازه
+            //    خوشه جدا پرسیده می‌شود؛ چسبندگی حبه/تراکم خوشه (کم‌کاربرد
+            //    و فنی) عمداً حذف شد (خواستهٔ مالک: فرم سبک) ──
+            key: 'agri.fruit.grape', name: 'انگور', example: 'بی‌دانه',
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم انگور',
+                hint: 'رقم‌های رایج؛ اگر نیست با «سایر» بنویسید',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'عسکری', match: ['عسکری'] },
+                  { label: 'یاقوتی', match: ['یاقوتی'] },
+                  { label: 'ریش‌بابا', match: ['ریش بابا', 'ریش‌بابا'] },
+                  { label: 'صاحبی', match: ['صاحبی'] },
+                  { label: 'فخری', match: ['فخری'] },
+                  { label: 'حسینی', match: ['حسینی'] },
+                  { label: 'شاهانی', match: ['شاهانی'] },
+                  { label: 'بی‌دانه سفید', match: ['بی دانه سفید', 'بی‌دانه سفید', 'پرلت'] },
+                  { label: 'بی‌دانه قرمز', match: ['بی دانه قرمز', 'بی‌دانه قرمز'] },
+                ],
+              },
+              {
+                key: 'color',
+                label: 'رنگ حبه',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'سبز', match: ['سبز'] },
+                  { label: 'زرد', match: ['زرد'] },
+                  { label: 'صورتی', match: ['صورتی'] },
+                  { label: 'قرمز', match: ['قرمز'] },
+                  { label: 'سیاه', match: ['سیاه'] },
+                ],
+              },
+              {
+                key: 'seed',
+                label: 'وضعیت دانه',
+                group: 'مشخصات میوه',
+                filter: true,
+                options: [
+                  { label: 'بی‌دانه', match: ['بی دانه', 'بی‌دانه'] },
+                  { label: 'دانه‌دار', match: ['دانه دار', 'دانه‌دار'] },
+                ],
+              },
+              {
+                // تعریف برگ بر «اندازه میوه» خانواده مقدم — برای انگور
+                // اندازهٔ حبه معنا دارد (خیلی درشت حبه، بازار ندارد)
+                key: 'size',
+                label: 'اندازه حبه',
+                group: 'مشخصات میوه',
+                filter: true,
+                options: [
+                  { label: 'ریز', match: ['ریز', 'خرد'] },
+                  { label: 'متوسط', match: ['متوسط'] },
+                  { label: 'درشت', match: ['درشت'] },
+                ],
+              },
+              {
+                key: 'cluster_size',
+                label: 'اندازه خوشه',
+                group: 'مشخصات میوه',
+                filter: true,
+                options: [
+                  { label: 'کوچک', match: ['کوچک'] },
+                  { label: 'متوسط', match: ['متوسط'] },
+                  { label: 'بزرگ', match: ['بزرگ'] },
+                ],
+              },
+              {
+                key: 'peel',
+                label: 'سلامت خوشه',
+                hint: 'وضعیت حبه‌ها — له‌شدگی و قارچ مهم‌تر است',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'سالم', match: ['سالم'] },
+                  { label: 'له‌شده', match: ['له'] },
+                  { label: 'چروکیده', match: ['چروک', 'چروکیده'] },
+                  { label: 'قارچ‌زده / پوسیده', match: ['قارچ', 'پوسیده'] },
+                ],
+              },
+            ],
           },
           {
             key: 'agri.fruit.pomegranate', name: 'انار', example: 'ملس',
+            attrs: [FRUIT_CTYPE_GENERIC],
           },
-          { key: 'agri.fruit.fig', name: 'انجیر', example: 'زرد' },
-          { key: 'agri.fruit.strawberry', name: 'توت‌فرنگی', example: 'گلخانه' },
+          { key: 'agri.fruit.fig', name: 'انجیر', example: 'زرد', attrs: [FRUIT_CTYPE_GENERIC] },
+          { key: 'agri.fruit.strawberry', name: 'توت‌فرنگی', example: 'گلخانه', attrs: [FRUIT_CTYPE_GENERIC] },
           {
             key: 'agri.fruit.orange', name: 'پرتقال', example: 'تامسون',
+            attrs: [FRUIT_CTYPE_GENERIC],
           },
           {
             key: 'agri.fruit.tangerine', name: 'نارنگی', example: 'ژاپنی',
+            attrs: [FRUIT_CTYPE_GENERIC],
           },
           {
             key: 'agri.fruit.sour-lemon', name: 'لیمو ترش', example: 'لیسبون',
+            attrs: [FRUIT_CTYPE_GENERIC],
           },
-          { key: 'agri.fruit.sweet-lemon', name: 'لیمو شیرین', example: 'درجه یک' },
-          { key: 'agri.fruit.grapefruit', name: 'گریپ فروت', example: 'درجه یک' },
+          { key: 'agri.fruit.sweet-lemon', name: 'لیمو شیرین', example: 'درجه یک', attrs: [FRUIT_CTYPE_GENERIC] },
+          { key: 'agri.fruit.grapefruit', name: 'گریپ فروت', example: 'درجه یک', attrs: [FRUIT_CTYPE_GENERIC] },
           {
             key: 'agri.fruit.kiwi', name: 'کیوی', example: 'هایوارد',
+            attrs: [FRUIT_CTYPE_GENERIC],
           },
-          { key: 'agri.fruit.olive', name: 'زیتون', example: 'طارم' },
+          { key: 'agri.fruit.olive', name: 'زیتون', example: 'طارم', attrs: [FRUIT_CTYPE_GENERIC] },
           {
             key: 'agri.fruit.date', name: 'خرما', example: 'مضافتی',
+            attrs: [FRUIT_CTYPE_GENERIC],
           },
           {
             // (۲۳-۱۲ خواستهٔ مالک) میوه‌های استوایی — گروه جدید زیر میوه؛
@@ -806,16 +1064,16 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
             // هرچند نیمه‌استوایی است در بازار غیربومی ایران همین‌جا می‌نشیند
             key: 'agri.fruit.tropical', name: 'میوه‌های استوایی',
             children: [
-              { key: 'agri.fruit.tropical.banana', name: 'موز', example: 'وارداتی اکوادور' },
-              { key: 'agri.fruit.tropical.mango', name: 'انبه', example: 'پاکستانی' },
-              { key: 'agri.fruit.tropical.pineapple', name: 'آناناس', example: 'وارداتی' },
-              { key: 'agri.fruit.tropical.avocado', name: 'آووکادو', example: 'هاس' },
-              { key: 'agri.fruit.tropical.coconut', name: 'نارگیل', example: 'وارداتی' },
-              { key: 'agri.fruit.tropical.papaya', name: 'پاپایا', example: 'وارداتی' },
-              { key: 'agri.fruit.tropical.lychee', name: 'لیچی', example: 'وارداتی' },
-              { key: 'agri.fruit.tropical.passionfruit', name: 'ماراکویا (پشن‌فروت)', example: 'وارداتی' },
-              { key: 'agri.fruit.tropical.guava', name: 'گوانا', example: 'وارداتی' },
-              { key: 'agri.fruit.tropical.dragon', name: 'اژدر (دراگون‌فروت)', example: 'وارداتی' },
+              { key: 'agri.fruit.tropical.banana', name: 'موز', example: 'وارداتی اکوادور', attrs: [FRUIT_CTYPE_GENERIC] },
+              { key: 'agri.fruit.tropical.mango', name: 'انبه', example: 'پاکستانی', attrs: [FRUIT_CTYPE_GENERIC] },
+              { key: 'agri.fruit.tropical.pineapple', name: 'آناناس', example: 'وارداتی', attrs: [FRUIT_CTYPE_GENERIC] },
+              { key: 'agri.fruit.tropical.avocado', name: 'آووکادو', example: 'هاس', attrs: [FRUIT_CTYPE_GENERIC] },
+              { key: 'agri.fruit.tropical.coconut', name: 'نارگیل', example: 'وارداتی', attrs: [FRUIT_CTYPE_GENERIC] },
+              { key: 'agri.fruit.tropical.papaya', name: 'پاپایا', example: 'وارداتی', attrs: [FRUIT_CTYPE_GENERIC] },
+              { key: 'agri.fruit.tropical.lychee', name: 'لیچی', example: 'وارداتی', attrs: [FRUIT_CTYPE_GENERIC] },
+              { key: 'agri.fruit.tropical.passionfruit', name: 'ماراکویا (پشن‌فروت)', example: 'وارداتی', attrs: [FRUIT_CTYPE_GENERIC] },
+              { key: 'agri.fruit.tropical.guava', name: 'گوانا', example: 'وارداتی', attrs: [FRUIT_CTYPE_GENERIC] },
+              { key: 'agri.fruit.tropical.dragon', name: 'اژدر (دراگون‌فروت)', example: 'وارداتی', attrs: [FRUIT_CTYPE_GENERIC] },
             ],
           },
         ],

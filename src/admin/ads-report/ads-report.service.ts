@@ -448,14 +448,16 @@ export class AdsReportService {
             // در پاسخ عمومی match حذف می‌شود — مترادف‌های نام فقط سمت سرور
             // برای تطبیق نام آزاد آگهی‌ها لازم‌اند (حجم پاسخ درخت را نصف می‌کند)
             // (۲۱-۱۲) گروه/نوع عددی/واحد/باند/strict برای فرم و فیلتر اضافه شد
+            // (۲۳-۱۲ ساده‌سازی) filter هم عبور می‌کند — «فیلترهای بیشتر» فرانت
             const attrs = nodeAttrs(n).map(
-              ({ key, label, hint, when, options, group, type, unit, bands, strict }) => ({
+              ({ key, label, hint, when, options, group, type, unit, bands, strict, filter }) => ({
                 key,
                 label,
                 ...(group ? { group } : {}),
                 ...(type && type !== 'select' ? { type } : {}),
                 ...(unit ? { unit } : {}),
                 ...(strict ? { strict } : {}),
+                ...(filter ? { filter } : {}),
                 ...(hint ? { hint } : {}),
                 ...(when ? { when } : {}),
                 ...(bands?.length ? { bands: bands.map((b) => ({ label: b.label })) } : {}),
