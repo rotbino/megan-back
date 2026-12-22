@@ -24,7 +24,7 @@ export class ContactsController {
   }
 
   @Post('getMyContacts')
-  @ApiOperation({ summary: 'لیست مخاطبین من + عضویت در ایمچ' })
+  @ApiOperation({ summary: 'لیست مخاطبین من + عضویت در آیمچ' })
   async getMyContacts(@CurrentUser() user: AuthUser) {
     return ok(await this.contacts.getMyContacts(user));
   }

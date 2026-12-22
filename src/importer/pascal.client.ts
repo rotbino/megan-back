@@ -921,7 +921,7 @@ export interface BkProductListResp {
 // BM=مرتبط‌ترین). بدون کوکی. هر آیتم main (id/updated_at/stock/min_sale_price/
 // min_sale_amount) + user_info کامل (id/user_name/created_at/is_verified/…)
 // دارد — هر دو کاری که مالک خواست از همین یک لیست درمی‌آید: آپدیت قیمتِ
-// آگهی‌های موجود + شناسایی کاربران تازه‌ثبت‌نام که هنوز در ایمچ نیستند.
+// آگهی‌های موجود + شناسایی کاربران تازه‌ثبت‌نام که هنوز در آیمچ نیستند.
 
 export interface BkLatestItem {
   main: {

@@ -65,7 +65,7 @@ export interface ImportedUserRow {
   b: BUserData | null;
   productsCount: number;
   /** (۱۹-۱۱) خودش با دکمهٔ «ایمپورت از وب» ایمپورت را انجام داده — ردّ پایهٔ
-   *  «کاربر واقعی ایمچ»: حداقل یک جلسهٔ WebImportSession کامل‌شده دارد */
+   *  «کاربر واقعی آیمچ»: حداقل یک جلسهٔ WebImportSession کامل‌شده دارد */
   selfImported: boolean;
   /** (تسک ۳۵ — ۲۱-۱۱) منبع ایمپورت — 'buskool' | 'daymat' | null (بومی) */
   importSource: string | null;
@@ -97,7 +97,7 @@ export interface ImportedUsersSummary {
   cameAfterContact: number;
   /** ایمپورت ناقص/شکست‌خورده */
   failed: number;
-  /** (۱۹-۱۱) خودشان ایمپورت از وب را انجام داده‌اند — کاربران واقعی ایمچ */
+  /** (۱۹-۱۱) خودشان ایمپورت از وب را انجام داده‌اند — کاربران واقعی آیمچ */
   selfImported: number;
   /** رکوردهای قدیمی که هنوز سند b ندارند — دکمهٔ «مهاجرت ساختار b» */
   needsMigration: number;
@@ -274,7 +274,7 @@ export class ImportedUsersService {
     else if (query.failed === 'no') filter.failed_import = { $ne: true };
 
     // (۱۹-۱۱) «ایمپورت خودی» — کاربر خودش با دکمهٔ «ایمپورت از وب» کالاهایش
-    // را آورده (جلسهٔ کامل‌شده)؛ نشانهٔ کاربر واقعی ایمچ. فیلد روی خود کاربر
+    // را آورده (جلسهٔ کامل‌شده)؛ نشانهٔ کاربر واقعی آیمچ. فیلد روی خود کاربر
     // نیست و با $lookup در پایپ‌لاین ساخته می‌شود — اینجا فقط پرچم می‌گیریم.
     const wantSelfImport = query.selfImport === 'yes' || query.selfImport === 'no';
 
@@ -497,7 +497,7 @@ export class ImportedUsersService {
               { $count: 'n' },
             ],
             failed: [{ $match: { failed_import: true } }, { $count: 'n' }],
-            // (۱۹-۱۱) خودشان ایمپورت از وب را کامل کرده‌اند — کاربران واقعی ایمچ
+            // (۱۹-۱۱) خودشان ایمپورت از وب را کامل کرده‌اند — کاربران واقعی آیمچ
             selfImported: [
               {
                 $lookup: {

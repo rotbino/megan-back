@@ -2,7 +2,7 @@
 /**
  * فاز ۸b — بک‌فیل referral_code برای کاربران بدون کد (آماده‌سازی db push).
  *
- * چرا: User.referral_code یک ایندکس unique دارد؛ ثبت‌نام معمولی ایمچ کد نمی‌سازد
+ * چرا: User.referral_code یک ایندکس unique دارد؛ ثبت‌نام معمولی آیمچ کد نمی‌سازد
  * (فقط کارشناسان فروش از /marketing می‌سازند) و کاربران قدیمی/ایمپورتی
  * referral_code = null دارند. مونگو ایندکس unique را روی nullها هم می‌سازد —
  * «تنها یک null» یعنی E11000 duplicate key و کل `prisma db push` شکست

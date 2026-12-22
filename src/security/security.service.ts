@@ -103,7 +103,7 @@ export class SecurityService implements OnModuleDestroy {
     if (uc.attempts.length > dailyLimit * ABUSE_MULTIPLE) {
       await this.blockUser(userId, `AUTO_BLOCK: ${uc.attempts.length} contact-reveal attempts in 24h (limit ${dailyLimit})`);
       throw AppError.forbidden(
-        'دسترسی شما به اطلاعات تماس به دلیل فعالیت غیرعادی محدود شد؛ با پشتیبانی ایمچ تماس بگیرید.',
+        'دسترسی شما به اطلاعات تماس به دلیل فعالیت غیرعادی محدود شد؛ با پشتیبانی آیمچ تماس بگیرید.',
         'REVEAL_ABUSE_BLOCKED',
       );
     }

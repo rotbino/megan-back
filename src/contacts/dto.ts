@@ -15,7 +15,7 @@ export class ContactInputDto {
   phone!: string;
 }
 
-/** POST /contacts/import — لود یک‌بارهٔ مخاطبین گوشی در ایمچ */
+/** POST /contacts/import — لود یک‌بارهٔ مخاطبین گوشی در آیمچ */
 export class ImportContactsDto {
   @IsArray()
   @ArrayMinSize(1)

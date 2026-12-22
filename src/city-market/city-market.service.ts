@@ -84,7 +84,7 @@ export class CityMarketService {
         };
 
         // فیلتر دسته — خودش + درخت فرزندان (عین getProductList)
-        // (۲۶-۱۱): مقدار ASCII نقطه‌گذر = کلید v2 تاکسونومی ایمچ → ترجمهٔ
+        // (۲۶-۱۱): مقدار ASCII نقطه‌گذر = کلید v2 تاکسونومی آیمچ → ترجمهٔ
         // استاتیک به idهای باسکول (باسکول پشت صحنه)؛ فارسی = مسیر باسکول پشتیبان
         if (dto.categorySlug) {
           const ids = isTaxonomyKey(dto.categorySlug)
@@ -219,7 +219,7 @@ export class CityMarketService {
   ): ProductDto {
     const photos = gallery.map((f) => f.url);
     const photoThumbs = gallery.map((f) => f.thumbUrl ?? f.url);
-    // دستهٔ ایمچ (۲۶-۱۱) — عین products.service.toDto (این کپی آگاهانه است)
+    // دستهٔ آیمچ (۲۶-۱۱) — عین products.service.toDto (این کپی آگاهانه است)
     const v2Key = v2KeyForBuskol(
       p.subCategoryId,
       names.cats.get(p.subCategoryId) ?? null,

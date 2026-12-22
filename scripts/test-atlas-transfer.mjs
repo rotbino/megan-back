@@ -13,7 +13,7 @@
  *         روی سرور اجرا می‌شود (nest build).
  *
  * سناریوها:
- *   جاب۱ (limit=10): ۱۰ کاربر اول — ایمپورت اسناد + تصاویر + واترمارک ایمچ؛
+ *   جاب۱ (limit=10): ۱۰ کاربر اول — ایمپورت اسناد + تصاویر + واترمارک آیمچ؛
  *        تصویرِ ۴۰۴ همان لحظه «مرده» (کاربر done)؛ تصویرِ ۴۰۳ ناکامِ گذرا
  *        (کاربر partialImages)؛ آواتار؛ octet-stream؛ بدون تامبنیل.
  *   جاب۲ (limit=10): بازتلاش ناقص «جدا از سهمیه» + ۱۰ کاربر جدید.
@@ -103,7 +103,7 @@ async function seedSource(sdb) {
   await sdb.collection('Counter').insertOne({ _id: 'product', seq: 900000 });
   await sdb.collection('Plan').insertOne({ _id: 'p1', name: 'رایگان' });
   await sdb.collection('AdminUser').insertOne({ _id: new ObjectId(), username: 'admin' });
-  await sdb.collection('SiteSetting').insertOne({ _id: 'site', title: 'ایمچ' });
+  await sdb.collection('SiteSetting').insertOne({ _id: 'site', title: 'آیمچ' });
 
   const users = [];
   const mkUser = (i, extra = {}) => {
@@ -357,12 +357,12 @@ async function main() {
   const keyJ = `users/${u8._id}/products/${seed.products[9]._id}/gallery/j.jpg`;
   check(fileOnDisk(keyJ) && !fileOnDisk(keyJ.replace('gallery/', 'thumbs/')), 'فایل بدون کلید تامبنیل: فقط اصلی نوشته شد');
 
-  // واترمارک ایمچ — پیش‌فرض روشن: خروجی باید با ورودی فرق کند و decode شود
+  // واترمارک آیمچ — پیش‌فرض روشن: خروجی باید با ورودی فرق کند و decode شود
   const sharp = (await import('sharp')).default;
   const wmProbe = await sharp(await readFile(path.join(UPLOAD_DIR, keyOctet))).metadata();
   check(wmProbe.width <= 1200 && wmProbe.height <= 1200, `ریسایز ≤۱۲۰۰px — واقعی: ${wmProbe.width}×${wmProbe.height}`);
   const rawBuf = await readFile(path.join(UPLOAD_DIR, keyA));
-  check(!rawBuf.equals(goldenA), 'تصویر خروجی با ورودی فرق دارد (حذف واترمارک/ریسایز/واترمارک ایمچ)');
+  check(!rawBuf.equals(goldenA), 'تصویر خروجی با ورودی فرق دارد (حذف واترمارک/ریسایز/واترمارک آیمچ)');
 
   // سند پیشرفت ۴۰۴: همان لحظه مرده → کاربر done
   const u4 = seed.users[3];

@@ -1,8 +1,8 @@
 /**
- * مهاجرت دیمت → ایمچ (تسک ۳۵ — ۲۱-۱۱، خواستهٔ مالک):
+ * مهاجرت دیمت → آیمچ (تسک ۳۵ — ۲۱-۱۱، خواستهٔ مالک):
  * «سایت دیمت تعطیل می‌شود؛ کاربرانش (به‌جز دو شمارهٔ خودم) با کالاها و
- * تصاویرشان به ایمچ بیایند تا از صفر کاتالوگ نسازند — فقط فیلدهای مفید،
- * هماهنگ با ساختار ایمچ؛ کاربران دیمت در دیتا ایمپورت قابل فیلتر باشند.»
+ * تصاویرشان به آیمچ بیایند تا از صفر کاتالوگ نسازند — فقط فیلدهای مفید،
+ * هماهنگ با ساختار آیمچ؛ کاربران دیمت در دیتا ایمپورت قابل فیلتر باشند.»
  *
  * واقعیت‌های دیتای دیمت (کاوش ۲۱-۱۱):
  *   • دیتابیس روی همان کلاستر Atlas است (daymat_online_db) — مستقیم خوانده
@@ -12,7 +12,7 @@
  *     مالک غایب/حذف‌شده → سازندهٔ معتبر؛ هیچ‌کدام نبود → رد.
  *   • دسته‌های آگهی‌ها (44 یکتا) همهٔ dangling اند (کالکشن دستهٔ دیمت عوض
  *     شده) — نام دستهٔ برگ از «title = نام‌دسته + نام‌کالا» استخراج و با
- *     جدول نگاشت سرپرستی‌شده به دستهٔ ایمچ می‌رسد؛ پنج دستهٔ سوپرمارکتی
+ *     جدول نگاشت سرپرستی‌شده به دستهٔ آیمچ می‌رسد؛ پنج دستهٔ سوپرمارکتی
  *     جدید زیر درخت موجود ساخته می‌شود (شناسهٔ رنج 2001+).
  *   • تصاویر روی همان حباب Arvan این پروژه‌اند (daymatfilles/users/<uid>/<file>)
  *     و عمومی خواندنی‌اند (95% پوشش؛ غایب‌ها مال کاربران مستثنی‌اند) —
@@ -20,7 +20,7 @@
  *     پردازش/واترمارک آپلود عادی» (خواستهٔ مالک: مثل بقیهٔ کالاها).
  *
  * قواعد هویت (همراستا با تسک ۲۹):
- *   • userName ایمچ تصادفی و مستقل؛ isVerified هرگز true نمی‌شود (فقط مدارک)؛
+ *   • userName آیمچ تصادفی و مستقل؛ isVerified هرگز true نمی‌شود (فقط مدارک)؛
  *   • رمز دیمت (bcrypt) قابل انتقال به scrypt نیست — خالی می‌ماند؛ کاربر با
  *     فلوی موبایل وارد می‌شود و بعداً رمز تعیین می‌کند.
  *   • شمارهٔ تکراری (قبلاً پاسکالی): کاربر جدید ساخته نمی‌شود؛ کالاها به
@@ -47,7 +47,7 @@ function daymatDbName(): string {
   return process.env.DAYMAT_DB_NAME || 'daymat_online_db';
 }
 
-/** نام دیتابیس اصلی ایمچ — از مسیر DATABASE_URL استخراج می‌شود */
+/** نام دیتابیس اصلی آیمچ — از مسیر DATABASE_URL استخراج می‌شود */
 function imachDbName(): string {
   try {
     return new URL(process.env.DATABASE_URL || '').pathname.replace(/^\/+/, '') || 'megan_online_db';
@@ -63,7 +63,7 @@ function daymatFileBase(): string {
 }
 
 /**
- * جدول نگاشت دستهٔ دیمت → دستهٔ برگ ایمچ (شمارهٔ id موجود).
+ * جدول نگاشت دستهٔ دیمت → دستهٔ برگ آیمچ (شمارهٔ id موجود).
  * کلید = categoryId دیمت (رشته). مقدار = شناسهٔ برگ مگان؛ با «keyword»
  * نگاشت درون‌دسته‌ای برای «سایر …». دسته‌های پدر در زمان اجرا از جدول
  * Category خوانده می‌شوند (برگ → پدرش).
@@ -129,7 +129,7 @@ const CATEGORY_MAP: Record<string, { leaf: number; keyword?: Record<string, numb
   '6a78d21572aee46310168981': { leaf: 92 }, // رب ۷۰۰ شیشه → رب
 };
 
-/** دسته‌های جدید ایمچ که مهاجرت در صورت نبود می‌سازد — رنج 2001+ (مکس موجود 1092) */
+/** دسته‌های جدید آیمچ که مهاجرت در صورت نبود می‌سازد — رنج 2001+ (مکس موجود 1092) */
 const NEW_CATEGORIES: { id: number; name: string; slug: string; parent: number }[] = [
   { id: 2001, name: 'شربت', slug: 'sharbat', parent: 78 },
   { id: 2002, name: 'نوشیدنی بدون گاز', slug: 'nooshidani-bi-gazdar', parent: 78 },
@@ -264,7 +264,7 @@ export class DaymatService {
       const excluded = users.filter((u) => EXCLUDED_PHONES.has(u.phone)).length;
       const phones = users.filter((u) => !EXCLUDED_PHONES.has(u.phone)).map((u) => u.phone);
 
-      // شماره‌های تکراری در ایمچ (به آن حساب می‌چسبند)
+      // شماره‌های تکراری در آیمچ (به آن حساب می‌چسبند)
       const existing = await this.prisma.user.count({ where: { phone: { in: phones } } });
       // قبلاً مهاجرت‌شده‌ها
       const already = await this.prisma.user.count({ where: { importSource: 'daymat' } });
@@ -351,7 +351,7 @@ export class DaymatService {
         bizByOwner.get(k)!.push(b);
       }
 
-      // کاربران دائمِ مجاز: id دیمت → رکورد ایمچ
+      // کاربران دائمِ مجاز: id دیمت → رکورد آیمچ
       const imachByDmId = new Map<string, { id: string; isNew: boolean }>();
       const dmById = new Map<string, DmUser>();
       for (const u of dmUsers) {
@@ -431,7 +431,7 @@ export class DaymatService {
         logoByBiz.set(String(f.relatedId), f);
       }
 
-      // نگاشت شهر دیمت → id شهر ایمچ (بر پایهٔ نام — کدهای دو سیستم فرق دارند)
+      // نگاشت شهر دیمت → id شهر آیمچ (بر پایهٔ نام — کدهای دو سیستم فرق دارند)
       const dmCityByCode = new Map<string, string>();
       for (const l of (await ddb
         .collection('Location')
@@ -552,7 +552,7 @@ export class DaymatService {
         mdb.collection('User').countDocuments({ import_source: 'daymat' }),
         mdb.collection('Product').countDocuments({ 'd.source': 'daymat' }),
       ]);
-      this.log('success', `راستی‌آزمایی نهایی: ${uCount} کاربر و ${pCount} کالای دیمتی در ایمچ ثبت‌اند`);
+      this.log('success', `راستی‌آزمایی نهایی: ${uCount} کاربر و ${pCount} کالای دیمتی در آیمچ ثبت‌اند`);
     } finally {
       await client.close().catch(() => undefined);
     }
@@ -677,7 +677,7 @@ export class DaymatService {
 
     const unit = dmUnits.get(String(ad.unitId ?? '')) ?? ((ad.unitBaseTitle ?? '').trim() || 'عدد');
 
-    // ویژگی‌های مکمل دیمت که معادل ستونی در ایمچ ندارند
+    // ویژگی‌های مکمل دیمت که معادل ستونی در آیمچ ندارند
     const features: { key: string; value: string }[] = [];
     if (ad.singleUnitPrice && ad.singleUnitPrice > 0) features.push({ key: 'قیمت تک‌فروشی', value: `${ad.singleUnitPrice.toLocaleString('fa-IR')} تومان` });
     if (ad.consumerPrice && ad.consumerPrice > 0) features.push({ key: 'قیمت مصرف‌کننده', value: `${ad.consumerPrice.toLocaleString('fa-IR')} تومان` });

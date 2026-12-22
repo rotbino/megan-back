@@ -175,7 +175,7 @@ async function main() {
     await prisma.adminMessage.createMany({
       data: [
         // readAt صریح null — فیلتر «خوانده‌نشده» پرایسما فقط null صریح را می‌گیرد
-        { userId: buyer.userId, adminUsername: 'support', text: 'سلام، به ایمچ خوش آمدید. هر سوالی داشتید همین‌جا در خدمتیم.', readAt: null },
+        { userId: buyer.userId, adminUsername: 'support', text: 'سلام، به آیمچ خوش آمدید. هر سوالی داشتید همین‌جا در خدمتیم.', readAt: null },
         { userId: buyer.userId, adminUsername: 'support', text: 'پیشنهاد ویژه این هفته: انتشار آگهی نردبانی با ۲۰٪ تخفیف.', readAt: null },
       ],
     })

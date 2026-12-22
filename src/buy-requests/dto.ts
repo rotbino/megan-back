@@ -9,7 +9,7 @@ export class CreateBuyRequestDto {
   @IsInt()
   subCategoryId?: number;
 
-  /** (۲۶-۱۱) دستهٔ عمومی ایمچ — ویزارد فرانت درخت v2 را نشان می‌دهد و
+  /** (۲۶-۱۱) دستهٔ عمومی آیمچ — ویزارد فرانت درخت v2 را نشان می‌دهد و
    *  کلید برگ v2 را می‌فرستد؛ سرور نمایندهٔ باسکول را جایگزین می‌کند */
   @IsOptional()
   @IsString()
@@ -66,7 +66,7 @@ export class GetBuyRequestListDto {
   @IsInt()
   categoryId?: number;
 
-  /** (۲۶-۱۱) کلید v2 ایمچ — فیلتر درختی همان، روی تاکسونومی عمومی سایت */
+  /** (۲۶-۱۱) کلید v2 آیمچ — فیلتر درختی همان، روی تاکسونومی عمومی سایت */
   @IsOptional()
   @IsString()
   v2Key?: string;

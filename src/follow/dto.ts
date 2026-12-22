@@ -2,7 +2,7 @@ import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
 
 /**
- * DTOهای «پیگیری‌ها» — CRM کوچک ایمچ (خواسته مالک ۶-۱۱).
+ * DTOهای «پیگیری‌ها» — CRM کوچک آیمچ (خواسته مالک ۶-۱۱).
  *
  * فروشنده درخواست‌های خرید و خریدار آگهی‌های فروش را در «پرونده»های نام‌دار
  * ذخیره می‌کند و با قیف وضعیت + یادداشت‌های زمان‌دار پیگیری می‌کند.

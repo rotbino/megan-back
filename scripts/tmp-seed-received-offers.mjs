@@ -25,7 +25,7 @@ async function main() {
       activePakageType: 2,
       packageExpiresAt: new Date(Date.now() + 180 * 86400000),
       firstName: 'فروشنده',
-      lastName: 'تستی ایمچ',
+      lastName: 'تستی آیمچ',
     },
   });
 

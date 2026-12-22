@@ -6,7 +6,7 @@ import { UploadsModule } from '../uploads/uploads.module';
 import { FollowController } from './follow.controller';
 import { FollowService } from './follow.service';
 
-/** پیگیری‌ها — CRM کوچک ایمچ (پرونده + قیف وضعیت + یادداشت زمان‌دار) */
+/** پیگیری‌ها — CRM کوچک آیمچ (پرونده + قیف وضعیت + یادداشت زمان‌دار) */
 @Module({
   // AuthModule: JwtModule/JwtService را export می‌کند — کنترلر با
   // @UseGuards(JwtAuthGuard) گارد را در زمینهٔ همین ماژول می‌سازد؛ بدون

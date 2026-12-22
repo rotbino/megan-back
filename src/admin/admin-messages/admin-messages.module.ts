@@ -5,7 +5,7 @@ import { AdminMessagesController } from './admin-messages.controller';
 import { AdminMessagesService } from './admin-messages.service';
 
 /**
- * پیام مستقیم ادمین → کاربر («پشتیبانی ایمچ» سمت کاربر).
+ * پیام مستقیم ادمین → کاربر («پشتیبانی آیمچ» سمت کاربر).
  *
  * ارسال تکی/چندتایی/همه + تاریخچه. اطلاع‌رسانی لحظه‌ای با emitToUser
  * (بدون DI — نگهدارنده io) و وب‌پوش آفلاین‌ها با PushService.

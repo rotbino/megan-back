@@ -437,7 +437,7 @@ export class ChatService {
     emitToUser(receiverId, CHAT_EVENTS.NEW_MESSAGE, {
       threadId: thread.id,
       message: this.toMessageDto(message),
-      senderName: senderName || 'کاربر ایمچ',
+      senderName: senderName || 'کاربر آیمچ',
       productName: undefined,
     });
 
@@ -455,7 +455,7 @@ export class ChatService {
               : '📎 فایل';
       void this.push
         .sendToUser(receiverId, {
-          title: `پیام جدید از ${senderName || 'کاربر ایمچ'}`,
+          title: `پیام جدید از ${senderName || 'کاربر آیمچ'}`,
           body: preview,
           url: '/panel/messages',
         })

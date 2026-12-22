@@ -92,7 +92,7 @@ export class ChatController {
   }
 
   @Post('getMyAdminMessages')
-  @ApiOperation({ summary: 'پیام‌های پشتیبانی ایمچ من — ۵۰ پیام آخر + خوانده‌نشده' })
+  @ApiOperation({ summary: 'پیام‌های پشتیبانی آیمچ من — ۵۰ پیام آخر + خوانده‌نشده' })
   async getMyAdminMessages(@CurrentUser() user: AuthUser) {
     return ok(await this.chat.getMyAdminMessages(user));
   }

@@ -30,7 +30,7 @@ export interface BuyRequestDto {
   name: string | null;
   categoryId: number;
   subcategoryName: string;
-  /** (۲۶-۱۱) دستهٔ عمومی ایمچ — چیرپ‌های باسکول پشت صحنه */
+  /** (۲۶-۱۱) دستهٔ عمومی آیمچ — چیرپ‌های باسکول پشت صحنه */
   v2Key: string | null;
   v2Path: string[];
   requirementAmount: number;
@@ -57,7 +57,7 @@ export interface MyBuyRequestDto {
   subcategoryName: string;
   /** slug دسته — مقصد مستقیم دکمهٔ «فروشندگان پیشنهادی» هر ردیف:
    *  لیست محصولات همان دسته با تطابق نیاز (خواستهٔ مالک ۱۱-۱۱)
-   *  (۲۶-۱۱): کلید v2 تاکسونومی ایمچ — دستهٔ باسکول پشت صحنه است */
+   *  (۲۶-۱۱): کلید v2 تاکسونومی آیمچ — دستهٔ باسکول پشت صحنه است */
   categorySlug: string;
   productType: string;
   requirementAmount: number;
@@ -119,7 +119,7 @@ export class BuyRequestsService {
   async createBuyRequest(user: AuthUser, dto: CreateBuyRequestDto) {
     // انتخاب‌گرهای فرانت تا دسته برگ پایین می‌روند؛ نوع کالا (Good) جدول جدا
     // دارد و هرگز نود درخت نیست (خواسته مالک ۳۰-۱۰) — فقط وجود دسته چک می‌شود.
-    // (۲۶-۱۱): ویزارد فرانت درخت v2 ایمچ را نشان می‌دهد و v2Key می‌فرستد —
+    // (۲۶-۱۱): ویزارد فرانت درخت v2 آیمچ را نشان می‌دهد و v2Key می‌فرستد —
     // اینجا به دستهٔ باسکول نماینده ترجمه می‌شود (باسکول پشت صحنه می‌ماند)
     const subCategoryId =
       dto.subCategoryId ??
@@ -235,7 +235,7 @@ export class BuyRequestsService {
       ];
     }
     // فیلتر درختی دسته — تب دوم صفحه خریداران (خود دسته + زیر‌شاخه‌ها)
-    // (۲۶-۱۱): v2Key تاکسونومی ایمچ — همان درخت، ترجمهٔ استاتیک به idهای باسکول
+    // (۲۶-۱۱): v2Key تاکسونومی آیمچ — همان درخت، ترجمهٔ استاتیک به idهای باسکول
     if (dto.v2Key && isTaxonomyKey(dto.v2Key)) {
       const ids = buskolIdsForKey(dto.v2Key) ?? [];
       where.categoryId = { in: ids.length > 0 ? ids : [-1] };
@@ -313,7 +313,7 @@ export class BuyRequestsService {
       const myPakage = effectivePakageType(me?.activePakageType ?? 0, me?.packageExpiresAt);
       if (myPakage === 0) {
         throw AppError.forbidden(
-          'مشاهده اطلاعات تماس خریداران ویژه بسته اشتراک فعال دارد — برای دسترسی نامحدود به همه خریداران، یکی از بسته‌های ایمچ را فعال کنید.',
+          'مشاهده اطلاعات تماس خریداران ویژه بسته اشتراک فعال دارد — برای دسترسی نامحدود به همه خریداران، یکی از بسته‌های آیمچ را فعال کنید.',
           'PACKAGE_REQUIRED',
         );
       }
@@ -721,7 +721,7 @@ export class BuyRequestsService {
     names: NameMaps,
   ): BuyRequestDto {
     const buyer = names.users.get(r.userId);
-    // دستهٔ عمومی ایمچ (۲۶-۱۱) — نام باسکول فقط برای فالبک نمایش می‌ماند
+    // دستهٔ عمومی آیمچ (۲۶-۱۱) — نام باسکول فقط برای فالبک نمایش می‌ماند
     const v2Key = v2KeyForBuskol(r.categoryId, names.cats.get(r.categoryId) ?? null);
     return {
       id: r.id,

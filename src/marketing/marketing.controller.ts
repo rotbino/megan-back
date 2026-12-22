@@ -98,7 +98,7 @@ export class MarketingController {
       supporterId = s.id;
     }
 
-    let name = 'مدیر ایمچ';
+    let name = 'مدیر آیمچ';
     let categoryIds: number[] = [];
     let dailyTarget = 30;
     if (supporterId) {

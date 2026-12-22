@@ -130,7 +130,7 @@ export interface ProductDto {
   categoryName: string;
   subCategoryId: number;
   subCategoryName: string;
-  /** (۲۶-۱۱) دستهٔ عمومی ایمچ — مشتق از نگاشت استاتیک در لحظهٔ خواندن؛
+  /** (۲۶-۱۱) دستهٔ عمومی آیمچ — مشتق از نگاشت استاتیک در لحظهٔ خواندن؛
    *  فارسی‌های باسکول بالای پشت صحنه می‌مانند و سایت فقط این فیلدها را نشان
    *  می‌دهد (v2Path مثل [کشاورزی و باغبانی، حبوبات، نخود]) */
   v2Key: string | null;
@@ -251,7 +251,7 @@ export class ProductsService {
           ...(await this.activeUsers.productVisibleUserWhere()),
         };
 
-        // فیلتر دسته — «کلید v2 تاکسونومی ایمچ» (۲۶-۱۱): مقدار ASCII نقطه‌گذر
+        // فیلتر دسته — «کلید v2 تاکسونومی آیمچ» (۲۶-۱۱): مقدار ASCII نقطه‌گذر
         // است و مستقیم به idهای باسکولِ همان گره ترجمه می‌شود (باسکول پشت صحنه
         // می‌ماند). مقدار فارسی = slug/نام باسکول (مسیر پشتیبان ادمین/دیتای کهنه)
         if (dto.categorySlug) {
@@ -638,7 +638,7 @@ export class ProductsService {
 
   /** چیپ‌های دستهٔ فید — دسته‌های برگِ نیازها (یا ردپای فعالیت در فالبک) */
   private async feedCategories(ids: number[]): Promise<{ slug: string; name: string }[]> {
-    // (۲۶-۱۱) چیپ‌های دستهٔ فید فروشندگان = دستهٔ عمومی ایمچ (v2): هر id
+    // (۲۶-۱۱) چیپ‌های دستهٔ فید فروشندگان = دستهٔ عمومی آیمچ (v2): هر id
     // باسکول به کلید v2 ترجمه و یکتا می‌شود؛ slug چیپ = کلید v2 و name =
     // نام برگ v2. کلیک چیپ همان مسیر categorySlug=v2Key بالا را می‌رود.
     const seen = new Set<string>();
@@ -1896,7 +1896,7 @@ export class ProductsService {
   ): ProductDto {
     const photos = gallery.map((f) => f.url);
     const photoThumbs = gallery.map((f) => f.thumbUrl ?? f.url);
-    // دستهٔ ایمچ (۲۶-۱۱) — مشتق از id باسکول زیردسته؛ فالبک با نام باسکول
+    // دستهٔ آیمچ (۲۶-۱۱) — مشتق از id باسکول زیردسته؛ فالبک با نام باسکول
     // برای دسته‌های تازهٔ ایمپورت‌شدهٔ بیرون از نگاشت id
     const v2Key = v2KeyForBuskol(
       p.subCategoryId,

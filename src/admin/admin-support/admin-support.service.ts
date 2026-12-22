@@ -281,7 +281,7 @@ export class AdminSupportService {
           : text;
       void this.push
         .sendToUser(userId, {
-          title: 'پاسخ جدید از پشتیبانی ایمچ',
+          title: 'پاسخ جدید از پشتیبانی آیمچ',
           body: preview,
           url: '/panel/support',
         })

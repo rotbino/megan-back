@@ -3,7 +3,7 @@ import { AuthModule } from '../auth/auth.module';
 import { SurveyController } from './survey.controller';
 import { SurveyService } from './survey.service';
 
-/** نظرسنجی عملکرد ایمچ — یک پاسخ به ازای کاربر (upsert) */
+/** نظرسنجی عملکرد آیمچ — یک پاسخ به ازای کاربر (upsert) */
 @Module({
   imports: [AuthModule],
   controllers: [SurveyController],

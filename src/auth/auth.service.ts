@@ -117,7 +117,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     } else {
       // کاربر غیرفعال (A3) — ورود مسدود؛ داده‌ها حذف نشده‌اند
       if (!user.isActive) {
-        throw AppError.forbidden('این حساب توسط پشتیبانی غیرفعال شده است؛ با پشتیبانی ایمچ تماس بگیرید.');
+        throw AppError.forbidden('این حساب توسط پشتیبانی غیرفعال شده است؛ با پشتیبانی آیمچ تماس بگیرید.');
       }
       if (user.passwordHash) {
         if (!dto.password) {
@@ -189,7 +189,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
 
     const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
     if (!user || !user.isActive) {
-      throw AppError.forbidden('حساب این دعوت در دسترس نیست؛ با پشتیبانی ایمچ تماس بگیرید.');
+      throw AppError.forbidden('حساب این دعوت در دسترس نیست؛ با پشتیبانی آیمچ تماس بگیرید.');
     }
 
     // معرف = صاحب کد دعوتی که در توکن آمده (کارشناس فروشی که لینک را فرستاد)؛
@@ -665,7 +665,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       });
     } else {
       if (!user.isActive) {
-        throw AppError.forbidden('این حساب توسط پشتیبانی غیرفعال شده است؛ با پشتیبانی ایمچ تماس بگیرید.');
+        throw AppError.forbidden('این حساب توسط پشتیبانی غیرفعال شده است؛ با پشتیبانی آیمچ تماس بگیرید.');
       }
       await this.prisma.user
         .update({ where: { id: user.id }, data: { lastLoginAt: new Date() } })

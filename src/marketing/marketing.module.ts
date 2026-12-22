@@ -9,7 +9,7 @@ import { MarketingTaxonomyService } from './marketing-taxonomy.service';
 import { MarketingWalletService } from './marketing-wallet.service';
 
 /**
- * پنل بازاریابی ایمچ (۳۰-۱۱ طرح مالک): فعال‌سازی ۵۰ هزار
+ * پنل بازاریابی آیمچ (۳۰-۱۱ طرح مالک): فعال‌سازی ۵۰ هزار
  * کاربر ایمپورت‌شدهٔ باسکول توسط تیم کارشناس فروش.
  *
  *  · کارشناسان فروش: مدیر دسته/زیرگروه‌های کالا و سهمیهٔ تماس برایشان تعیین می‌کند؛

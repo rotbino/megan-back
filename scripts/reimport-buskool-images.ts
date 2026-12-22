@@ -10,7 +10,7 @@
  *   دانلود (هدر مرورگر، referer باسکول) → normalize
  *     → cleanPascalWatermark (همان موتور حذف واترمارک پاسکال — pascal-wm-clean)
  *     → انکود عین processFile بک‌اند:
- *          اصلی: rotate + ≤1200px + نشان ایمچ (فقط Product) + jpeg q84 پله‌ای تا ≤500KB
+ *          اصلی: rotate + ≤1200px + نشان آیمچ (فقط Product) + jpeg q84 پله‌ای تا ≤500KB
  *          تامبنیل: ≤500px + jpeg q78
  *     → ذخیرهٔ لوکال با «همان کلید آروان» (users/<uid>/products/<pid>/gallery/…)
  *
@@ -28,12 +28,12 @@
  *   --out=DIR          فولدر خروجی (پیش‌فرض: <ریپو>/image-restoration)
  *   --dry              بدون دانلود/نوشتن — فقط شمارش و گزارش
  *   --limit=N          حداکثر N گروه (آگهی/کاربر) در این اجرا
- *   --only=pid,pid     فقط این آگهی‌ها (id عددی باسکول/ایمچ)
+ *   --only=pid,pid     فقط این آگهی‌ها (id عددی باسکول/آیمچ)
  *   --concurrency=N    هم‌زمانی دانلود (پیش‌فرض ۴)
  *   --delay=MS         فاصلهٔ ادب بین شروع دو دانلود (پیش‌فرض ۵۰۰)
  *   --net-wait-min=M   حداکثر انتظار برای برگشت اینترنت، دقیقه (پیش‌فرض ۱۵)
  *   --no-wm            پاک‌سازی واترمارک باسکول خاموش
- *   --no-imach-wm      نشان ایمچ روی نسخهٔ بازسازی‌شده ننشین
+ *   --no-imach-wm      نشان آیمچ روی نسخهٔ بازسازی‌شده ننشین
  *   --selftest=PATH    تست پایپ‌لاین روی یک فایل تصویر لوکال (بدون DB)
  *
  * پیش‌نیاز: .env بک‌اند (DATABASE_URL آAtlas) + IP شما در Network Access آطلس
@@ -110,7 +110,7 @@ const DB_URL =
   envMap.APP_PROFILE === 'local'
     ? envMap.LOCAL_DATABASE_URL || 'mongodb://127.0.0.1:27017/megan_local'
     : envMap.DATABASE_URL || process.env.DATABASE_URL || '';
-// نشان ایمچ — پیش‌فرض روشن مثل بک‌اند (WATERMARK_ENABLED)؛ فقط تصاویر Product
+// نشان آیمچ — پیش‌فرض روشن مثل بک‌اند (WATERMARK_ENABLED)؛ فقط تصاویر Product
 const IMACH_WM =
   !hasFlag('no-imach-wm') &&
   String(envMap.WATERMARK_ENABLED ?? process.env.WATERMARK_ENABLED ?? 'true').toLowerCase() !== 'false';
@@ -197,7 +197,7 @@ async function fetchImage(url: string): Promise<{ buf: Buffer; mime: string } | 
   }
 }
 
-// ── لایهٔ نشان ایمچ — کپی watermarkLayer از uploads.service.ts ──────────────
+// ── لایهٔ نشان آیمچ — کپی watermarkLayer از uploads.service.ts ──────────────
 let wmTileCache: Buffer | null = null;
 async function watermarkTile(): Promise<Buffer> {
   wmTileCache ??= readFileSync(join(ROOT, 'assets', 'watermark-tile.png'));
@@ -332,7 +332,7 @@ async function buildImages(
   const hasAlpha = !!meta?.hasAlpha;
   const flatten = keyExt === 'jpeg' && hasAlpha;
 
-  // نشان ایمچ — فقط Product (عین سیاست آپلود)
+  // نشان آیمچ — فقط Product (عین سیاست آپلود)
   const useImachWm = IMACH_WM && isProduct;
   const mainFit = fittedSize(meta ?? {}, MAIN_MAX_WIDTH, MAIN_MAX_WIDTH);
   const wmMain = useImachWm ? await watermarkLayer(mainFit.w, mainFit.h) : null;
@@ -386,13 +386,13 @@ async function selftest(): Promise<void> {
   }
   const key = `users/selftest/products/0/gallery/sample.jpg`;
   console.log(`▸ سلف‌تست پایپ‌لاین (بدون دیتابیس) — ورودی: ${src}`);
-  console.log(`▸ پاک‌سازی واترمارک باسکول: ${NO_BK_WM ? 'خاموش' : 'روشن'} | نشان ایمچ: ${IMACH_WM ? 'روشن (فقط Product)' : 'خاموش'}`);
+  console.log(`▸ پاک‌سازی واترمارک باسکول: ${NO_BK_WM ? 'خاموش' : 'روشن'} | نشان آیمچ: ${IMACH_WM ? 'روشن (فقط Product)' : 'خاموش'}`);
   const built = await buildImages(readFileSync(src), 'image/jpeg', true, true, 'jpeg');
   const outMain = join(OUT_DIR, key);
   atomicWrite(outMain, built.main);
   atomicWrite(join(OUT_DIR, `${key}.thumb.jpg`), built.thumb!);
   console.log(`  واترمارک باسکول: ${built.bkWm}${built.bkWmScore != null ? ` (score=${built.bkWmScore})` : ''}`);
-  console.log(`  ابعاد: ${built.width}×${built.height} | نشان ایمچ: ${built.imachWm ? 'نشست' : 'ننشید'}`);
+  console.log(`  ابعاد: ${built.width}×${built.height} | نشان آیمچ: ${built.imachWm ? 'نشست' : 'ننشید'}`);
   console.log(`  اصلی: ${fmtMB(built.main.length)} → ${outMain}`);
   console.log(`  تامبنیل: ${fmtMB(built.thumb!.length)} → ${join(OUT_DIR, `${key}.thumb.jpg`)}`);
   console.log('✓ سلف‌تست کامل — موتور دانلود→پاک‌سازی→انکود سالم است.');
@@ -405,7 +405,7 @@ async function main(): Promise<void> {
   console.log('════════════════════════════════════════════════════════════════');
   console.log('  بازسازی تصاویر ایمپورت‌شده (باسکول/دیمت) — بعد از حذف بکت آروان');
   console.log(`  خروجی: ${OUT_DIR}${DRY ? '  [حالت خشک]' : ''}`);
-  console.log(`  واترمارک باسکول: ${NO_BK_WM ? 'خاموش' : 'روشن'} | نشان ایمچ: ${IMACH_WM ? 'روشن' : 'خاموش'} | هم‌زمانی: ${CONC} | گیت نرخ: ${DELAY_MS}ms`);
+  console.log(`  واترمارک باسکول: ${NO_BK_WM ? 'خاموش' : 'روشن'} | نشان آیمچ: ${IMACH_WM ? 'روشن' : 'خاموش'} | هم‌زمانی: ${CONC} | گیت نرخ: ${DELAY_MS}ms`);
   console.log('════════════════════════════════════════════════════════════════');
 
   if (SELFTEST) return selftest();

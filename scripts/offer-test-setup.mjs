@@ -43,7 +43,7 @@ async function main() {
       packageExpiresAt: new Date(Date.now() + 180 * 86400000),
       walletBalance: 100000,
       firstName: 'فروشنده',
-      lastName: 'تستی ایمچ',
+      lastName: 'تستی آیمچ',
     },
   });
 

@@ -109,7 +109,7 @@ export class PaymentService {
       }
       const charge = Math.round(amount * (1 + bonusPercent / 100));
       walletMeta = { packageKey, bonusPercent, charge };
-      description = `شارژ کیف پول ایمچ — ${amount.toLocaleString('fa-IR')} تومان`;
+      description = `شارژ کیف پول آیمچ — ${amount.toLocaleString('fa-IR')} تومان`;
     } else {
       const planKey = (dto.planKey || '').trim();
       const plan = await this.packages.findPlanByKey(planKey);
@@ -133,7 +133,7 @@ export class PaymentService {
         campaignId: campaign?.id ?? null,
         campaignTitle: percent > 0 && campaign ? campaign.title : null,
       };
-      description = `خرید بسته اشتراک ${plan.title} ایمچ — ${amount.toLocaleString('fa-IR')} تومان`;
+      description = `خرید بسته اشتراک ${plan.title} آیمچ — ${amount.toLocaleString('fa-IR')} تومان`;
     }
 
     if (amount < 1_000) {

@@ -61,7 +61,7 @@ const PUSH_BATCH = 50;
  * پیام می‌فرستد → برای هر گیرنده یک ردیف AdminMessage ساخته می‌شود
  * (خوانده‌شدن per-user دقیق می‌ماند) → رویداد WS chat:adminMessage به
  * گیرنده آنلاین و وب‌پوش به گیرنده آفلاین می‌رسد. کاربر پیام را در
- * مکالمه سنجاق‌شده «پشتیبانی ایمچ» (/panel/messages) می‌بیند.
+ * مکالمه سنجاق‌شده «پشتیبانی آیمچ» (/panel/messages) می‌بیند.
  */
 @Injectable()
 export class AdminMessagesService {
@@ -252,7 +252,7 @@ export class AdminMessagesService {
     if (!isUserOnline(payload.userId)) {
       void this.push
         .sendToUser(payload.userId, {
-          title: 'پیام جدید از پشتیبانی ایمچ',
+          title: 'پیام جدید از پشتیبانی آیمچ',
           body: this.preview(payload.message.text),
           url: '/panel/messages',
         })
@@ -272,7 +272,7 @@ export class AdminMessagesService {
           if (!isUserOnline(p.userId)) {
             await this.push
               .sendToUser(p.userId, {
-                title: 'پیام جدید از پشتیبانی ایمچ',
+                title: 'پیام جدید از پشتیبانی آیمچ',
                 body: this.preview(p.message.text),
                 url: '/panel/messages',
               })

@@ -130,7 +130,7 @@ async function main() {
     stock: 500,
     minSaleAmount: 100,
     minSalePrice: 3800000,
-    description: 'تست ثبت محصول از ویزارد شش مرحله‌ای ایمچ برای بررسی فلو کامل ثبت آگهی.',
+    description: 'تست ثبت محصول از ویزارد شش مرحله‌ای آیمچ برای بررسی فلو کامل ثبت آگهی.',
     features: [{ key: 'بسته‌بندی', value: 'کیسه' }],
   }, newAccess);
   const newId = created.json?.data?.id;

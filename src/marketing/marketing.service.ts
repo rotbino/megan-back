@@ -148,11 +148,11 @@ export interface InviteTabRow {
   name: string;
   provinceName: string | null;
   cityName: string | null;
-  /** تعداد آگهی‌های ایمچِ کاربر */
+  /** تعداد آگهی‌های آیمچِ کاربر */
   adsCount: number;
-  /** ثبت‌نام/عضویت کاربر در ایمچ */
+  /** ثبت‌نام/عضویت کاربر در آیمچ */
   createdAt: string;
-  /** آخرین ورود کاربر به ایمچ */
+  /** آخرین ورود کاربر به آیمچ */
   lastLoginAt: string | null;
   /** تیک «لینک ورود به پنل را ارسال کردم» — null یعنی هنوز تیک نخورده */
   linkSentAt: string | null;
@@ -1525,7 +1525,7 @@ export class MarketingService {
     this.assertAccess(actor, lead);
     const name = lead.phone;
     const text =
-      `${name} عزیز؛ ایمچ (imach.ir) بازار خرید و فروش عمده است. پنل شما و کالاهایتان آماده است — رایگان:\n` +
+      `${name} عزیز؛ آیمچ (imach.ir) بازار خرید و فروش عمده است. پنل شما و کالاهایتان آماده است — رایگان:\n` +
       `${referral.link}\n` +
       `کارشناس فروش شما: ${actor.supporterName}${referral.code ? ` — کد ${referral.code}` : ''}`;
     await this.addNote(lead, actor, 'SMS', text, { link: referral.link, code: referral.code });
@@ -1792,8 +1792,8 @@ export class MarketingService {
 
       type Ev = { stage: string; at: Date; label: string };
       const events: Ev[] = [];
-      if (loginAt && loginAt.getTime() > cutoff) events.push({ stage: 'LOGGED_IN', at: loginAt, label: `${'کاربر وارد پنل ایمچ شد'}` });
-      if (importDone && importDone.getTime() > cutoff) events.push({ stage: 'IMPORTED', at: importDone, label: 'کاربر کالاهایش را با «ایمپورت از وب» به ایمچ آورد' });
+      if (loginAt && loginAt.getTime() > cutoff) events.push({ stage: 'LOGGED_IN', at: loginAt, label: `${'کاربر وارد پنل آیمچ شد'}` });
+      if (importDone && importDone.getTime() > cutoff) events.push({ stage: 'IMPORTED', at: importDone, label: 'کاربر کالاهایش را با «ایمپورت از وب» به آیمچ آورد' });
       if (edit && edit.getTime() > cutoff) events.push({ stage: 'ACTIVE', at: edit, label: 'کاربر خودش قیمت/موجودی آگهی‌اش را آپدیت کرد (کاربر فعال)' });
 
       let changed = false;

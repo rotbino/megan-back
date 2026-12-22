@@ -469,7 +469,7 @@ export class ReviewFilesDto {
 
 /** POST /importer/update/scan — یک تکهٔ ۱۰۰۰تایی از جدیدترین آگهی‌های پاسکال:
  *  آپدیت قیمت/موجودی/حداقل‌سفارش آگهی‌های موجود + لیست کاربران تازه‌ثبت‌نامِ
- *  غایب در ایمچ. فرانت حلقهٔ بچ‌ها را می‌چرخاند (۵ث فاصله). */
+ *  غایب در آیمچ. فرانت حلقهٔ بچ‌ها را می‌چرخاند (۵ث فاصله). */
 export class UpdateScanDto {
   @Matches(/^09\d{9}$/, { message: 'شماره ادمین نامعتبر است' })
   adminPhone!: string;
@@ -591,7 +591,7 @@ export class PendingListDto {
 }
 
 /** POST /importer/update/extract-user — پیش‌ایمپورت یک یوزرنیم پاسکال:
- *  چک وجود در ایمچ (bUserName) + گرفتن شماره؛ ایمپورت کامل با startSingle */
+ *  چک وجود در آیمچ (bUserName) + گرفتن شماره؛ ایمپورت کامل با startSingle */
 export class ExtractUserDto {
   @Matches(/^09\d{9}$/, { message: 'شماره ادمین نامعتبر است' })
   adminPhone!: string;

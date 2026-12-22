@@ -119,8 +119,8 @@ async function bootstrap(): Promise<void> {
   // ── مستندات Swagger (در پروداکشن خاموش) ────────────────────────────────────
   if (env.SWAGGER_ENABLED) {
     const config = new DocumentBuilder()
-      .setTitle('Megan API — ایمچ')
-      .setDescription('مارکت‌پلیس B2B عمده‌فروشی ایمچ — NestJS + Fastify + Prisma + MongoDB')
+      .setTitle('Megan API — آیمچ')
+      .setDescription('مارکت‌پلیس B2B عمده‌فروشی آیمچ — NestJS + Fastify + Prisma + MongoDB')
       .setVersion('1.0')
       .addBearerAuth()
       .build();

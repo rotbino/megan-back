@@ -102,7 +102,7 @@ export class PriceUpdateController {
   @Post('extract-user')
   @ApiOperation({
     summary:
-      'پیش‌ایمپورت یک یوزرنیم پاسکال — اول چک bUserName در ایمچ (موجود = بدون تماس با پاسکال)؛ غایب = گرفتن شمارهٔ موبایل برای شروع ایمپورت کامل',
+      'پیش‌ایمپورت یک یوزرنیم پاسکال — اول چک bUserName در آیمچ (موجود = بدون تماس با پاسکال)؛ غایب = گرفتن شمارهٔ موبایل برای شروع ایمپورت کامل',
   })
   async extractUser(@Body() dto: ExtractUserDto) {
     return ok(await this.priceUpdate.extractUser(dto.adminPhone, { userName: dto.userName }));

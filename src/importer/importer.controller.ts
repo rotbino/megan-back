@@ -36,13 +36,13 @@ export class ImporterController {
   }
 
   @Get('stats')
-  @ApiOperation({ summary: 'آمار فعلی دیتابیس ایمچ' })
+  @ApiOperation({ summary: 'آمار فعلی دیتابیس آیمچ' })
   async stats() {
     return ok(await this.importer.stats());
   }
 
   @Get('source-info')
-  @ApiOperation({ summary: 'وضعیت کالکشن منبع user-buskool (همان دیتابیس ایمچ)' })
+  @ApiOperation({ summary: 'وضعیت کالکشن منبع user-buskool (همان دیتابیس آیمچ)' })
   async sourceInfo() {
     return ok(await this.importer.sourceInfo());
   }
@@ -128,7 +128,7 @@ export class ImporterController {
   }
 
   @Get('preview/:userName')
-  @ApiOperation({ summary: 'پیش‌نمایش دادهٔ ایمپورت‌شدهٔ یک کاربر در دیتابیس ایمچ' })
+  @ApiOperation({ summary: 'پیش‌نمایش دادهٔ ایمپورت‌شدهٔ یک کاربر در دیتابیس آیمچ' })
   async preview(@Param('userName') userName: string) {
     return ok(await this.importer.preview(userName));
   }

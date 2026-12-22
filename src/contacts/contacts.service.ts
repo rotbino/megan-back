@@ -9,7 +9,7 @@ export interface ContactDto {
   name: string | null;
   /** نرمال‌شده — هم‌شکل User.phone برای اعضای ایرانی */
   phone: string;
-  /** عضو ایمچ است؟ (تطبیق لحظه‌ای با User.phone) */
+  /** عضو آیمچ است؟ (تطبیق لحظه‌ای با User.phone) */
   isMember: boolean;
   /** فقط برای اعضا — برای لینک پروفایل/گفتگو در آینده */
   memberUserName: string | null;
@@ -20,7 +20,7 @@ export interface ContactDto {
  * ─── مخاطبین گوشی (۴-۱۱) ────────────────────────────────────────────────────
  * «ارسال به مخاطبین» — دکمهٔ فقط-موبایل جعبهٔ اشتراک: مخاطبین گوشی با
  * Contact Picker مرورگر (Android Chrome) یک‌بار خوانده و اینجا ذخیره
- * می‌شوند؛ از آن پس همیشه در ایمچ در دسترس‌اند. اعضا متمایز دیده می‌شوند
+ * می‌شوند؛ از آن پس همیشه در آیمچ در دسترس‌اند. اعضا متمایز دیده می‌شوند
  * و بقیه دکمهٔ «دعوت به آیمچ» (پیامک) می‌گیرند.
  */
 @Injectable()
@@ -74,7 +74,7 @@ export class ContactsService {
     return { imported };
   }
 
-  /** GET /contacts — لیست مخاطبین من + عضویت لحظه‌ای در ایمچ */
+  /** GET /contacts — لیست مخاطبین من + عضویت لحظه‌ای در آیمچ */
   async getMyContacts(user: AuthUser): Promise<{ items: ContactDto[]; total: number }> {
     const rows = await this.prisma.contact.findMany({
       where: { userId: user.id },

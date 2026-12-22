@@ -26,7 +26,7 @@ import {
 } from './dto';
 
 /**
- * ─── خریداران ایمچ (خواسته مالک ۳۱-۱۰) ───────────────────────────────────────
+ * ─── خریداران آیمچ (خواسته مالک ۳۱-۱۰) ───────────────────────────────────────
  *
  * «خریدار» = کاربری که در «دفتر خرید من» دسته‌های برگ + بازهٔ حجم خرید ماهانه
  * ثبت کرده است. دایرکتوری عمومی نام نمایشی خریدار + دسته‌ها/استان‌وشهر/
@@ -71,7 +71,7 @@ export interface BuyerDirectoryEntry {
   buyerName: string;
   role: string;
   categoryId: number;
-  /** (۲۶-۱۱) دستهٔ عمومی ایمچ — نمایشی همین است؛ باسکول پشت صحنه */
+  /** (۲۶-۱۱) دستهٔ عمومی آیمچ — نمایشی همین است؛ باسکول پشت صحنه */
   v2Key: string | null;
   v2Path: string[];
   categoryName: string;
@@ -136,7 +136,7 @@ export class BuyersService {
       max: BUYER_BOOK_MAX,
       items: rows.map((r) => {
         const cat = cats.get(r.categoryId);
-        // (۲۶-۱۱) نام‌های نمایشی = تاکسونومی ایمچ (فالبک باسکول)
+        // (۲۶-۱۱) نام‌های نمایشی = تاکسونومی آیمچ (فالبک باسکول)
         const v2Key = v2KeyForBuskol(r.categoryId, cat?.name ?? null);
         const v2Path = v2PathForKey(v2Key);
         return {
@@ -160,7 +160,7 @@ export class BuyersService {
 
   /** POST /buyers/saveMyBook — جایگزینی کامل (تیک برگ‌ها + حداقل + دوره) */
   async saveMyBook(userId: string, dto: SaveMyBookDto) {
-    // (۲۶-۱۱): فرانت درخت v2 ایمچ را نشان می‌دهد و v2Key می‌فرستد — اینجا
+    // (۲۶-۱۱): فرانت درخت v2 آیمچ را نشان می‌دهد و v2Key می‌فرستد — اینجا
     // به دستهٔ باسکول نماینده ترجمه می‌شود (باسکول پشت صحنه)؛ DTO همچنان
     // categoryId مستقیم را هم می‌پذیرد (مسیرهای قدیمی)
     const items: Array<BuyerBookItemDto & { categoryId: number }> = [];
@@ -295,7 +295,7 @@ export class BuyersService {
 
     // مجموعهٔ دسته‌های زیر دستهٔ انتخابی (خودش + زیر‌شاخه‌ها) — ردیف‌های دفتر
     // خرید همیشه برگ‌اند؛ فیلتر درختی درست درمی‌آید
-    // (۲۶-۱۱): v2Key تاکسونومی ایمچ — همان درخت، ترجمهٔ استاتیک به idهای باسکول
+    // (۲۶-۱۱): v2Key تاکسونومی آیمچ — همان درخت، ترجمهٔ استاتیک به idهای باسکول
     const leafSet = dto.v2Key && isTaxonomyKey(dto.v2Key)
       ? new Set(buskolIdsForKey(dto.v2Key) ?? [])
       : dto.categoryId
@@ -384,7 +384,7 @@ export class BuyersService {
       const u = userById.get(r.userId);
       if (!u) continue; // ردیف کاربر غیرفعال/غایب — رها
       const cat = cats.get(r.categoryId);
-      // (۲۶-۱۱) دستهٔ نمایشی دفتر خریداران = تاکسونومی ایمچ — مسیر v2
+      // (۲۶-۱۱) دستهٔ نمایشی دفتر خریداران = تاکسونومی آیمچ — مسیر v2
       // جایگزین مسیر باسکول؛ فالبک باسکول فقط وقتی نگاشت نباشد
       const v2Key = v2KeyForBuskol(r.categoryId, cat?.name ?? null);
       const v2Path = v2PathForKey(v2Key);
@@ -392,7 +392,7 @@ export class BuyersService {
       items.push({
         id: r.id,
         buyerId: u.id,
-        buyerName: `${u.firstName} ${u.lastName}`.trim() || 'خریدار ایمچ',
+        buyerName: `${u.firstName} ${u.lastName}`.trim() || 'خریدار آیمچ',
         role: buyerRole(r.unit, r.volumeMin),
         categoryId: r.categoryId,
         v2Key,
@@ -675,7 +675,7 @@ export class BuyersService {
       return {
         id: r.id,
         sellerId: r.sellerId,
-        sellerName: `${s?.firstName ?? ''} ${s?.lastName ?? ''}`.trim() || 'فروشنده ایمچ',
+        sellerName: `${s?.firstName ?? ''} ${s?.lastName ?? ''}`.trim() || 'فروشنده آیمچ',
         sellerVerified: s?.isVerified ?? false,
         categoryId: r.categoryId,
         categoryName: cat?.name ?? null,
@@ -768,7 +768,7 @@ export class BuyersService {
       return {
         id: r.id,
         buyerId: r.buyerId,
-        buyerName: `${b?.firstName ?? ''} ${b?.lastName ?? ''}`.trim() || 'خریدار ایمچ',
+        buyerName: `${b?.firstName ?? ''} ${b?.lastName ?? ''}`.trim() || 'خریدار آیمچ',
         buyerUserName: b?.userName ?? null,
         buyerVerified: b?.isVerified ?? false,
         categoryId: r.categoryId,
@@ -895,7 +895,7 @@ export class BuyersService {
       return {
         threadId: t.id,
         buyerId: counterpartId,
-        buyerName: `${u?.firstName ?? ''} ${u?.lastName ?? ''}`.trim() || 'خریدار ایمچ',
+        buyerName: `${u?.firstName ?? ''} ${u?.lastName ?? ''}`.trim() || 'خریدار آیمچ',
         buyerUserName: u?.userName ?? null,
         buyerVerified: u?.isVerified ?? false,
         request: req
@@ -1141,7 +1141,7 @@ export class BuyersService {
 
     // push زنده + اعلان وب‌پوش برای آفلاین‌ها — هرگز جریان اصلی را نمی‌شکنند
     const senderName =
-      `${seller?.firstName ?? ''} ${seller?.lastName ?? ''}`.trim() || 'فروشنده ایمچ';
+      `${seller?.firstName ?? ''} ${seller?.lastName ?? ''}`.trim() || 'فروشنده آیمچ';
     emitToUser(buyerId, CHAT_EVENTS.NEW_MESSAGE, {
       threadId: thread.id,
       message: { id: message.id, threadId: thread.id, senderId: sellerId, text, readAt: null, createdAt: message.createdAt },

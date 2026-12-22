@@ -22,13 +22,13 @@ const fmtDate = (d: Date | null | undefined): string =>
   d ? new Date(d).toISOString().slice(0, 19).replace('T', ' ') : '';
 
 /** تنظیمات کاتالوگِ حل‌شده — هم‌شکل CatalogSettings فرانت (lib/types.ts) و
- *  استاب سندباکس؛ مقدار null = پیش‌فرض ایمچ (رنگ/آیکون) */
+ *  استاب سندباکس؛ مقدار null = پیش‌فرض آیمچ (رنگ/آیکون) */
 export interface CatalogSettingsDto {
   /** بخش آخر لینک عمومی — پیش‌فرض userName فروشنده */
   catalogId: string;
   /** نام برند — پیش‌فرض نام کامل فروشنده */
   brandName: string | null;
-  /** رنگ برند hex — null = رنگ پیش‌فرض ایمچ */
+  /** رنگ برند hex — null = رنگ پیش‌فرض آیمچ */
   brandColor: string | null;
   /** کلید آیکون — پیش‌فرض 'store' */
   brandIcon: string;
@@ -347,7 +347,7 @@ export class CatalogService {
   // ─── خصوصی‌ها ────────────────────────────────────────────────────────
 
   /** حل تنظیمات — مقادیر ذخیره‌شده روی پیش‌فرض‌ها می‌نشینند (عین استاب):
-   *  آیدی = userName، برند = نام کامل، رنگ = null (ایمچ)، آیکون = store. */
+   *  آیدی = userName، برند = نام کامل، رنگ = null (آیمچ)، آیکون = store. */
   private resolvedSettings(user: UserBrief, row: CatalogRow | null): CatalogSettingsDto {
     return {
       catalogId: row?.catalogId ?? user.userName,

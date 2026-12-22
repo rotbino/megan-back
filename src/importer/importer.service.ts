@@ -1,6 +1,6 @@
 /**
  * سرویس ایمپورتر پاسکال — مهاجرت دادهٔ یک کاربر پاسکال (پروفایل، آواتار،
- * آگهی‌ها + عکس‌ها، کامنت‌ها) به دیتابیس ایمچ، با جاب پس‌زمینه و گزارش زنده.
+ * آگهی‌ها + عکس‌ها، کامنت‌ها) به دیتابیس آیمچ، با جاب پس‌زمینه و گزارش زنده.
  *
  * بازسازی ۱۳-۱۱ پس از گم‌شدن کد سشن قبل — قرارداد API عیناً از کلاینت فرانت
  * (megan-web src/lib/importer/client.ts) و تست E2E حفظ شده است؛ نگاشت فیلدها
@@ -290,7 +290,7 @@ export class ImporterService {
   }
 
   /**
-   * دیتابیس منبع — کالکشن user-buskool در «همان دیتابیس» ایمچ (خواستهٔ مالک
+   * دیتابیس منبع — کالکشن user-buskool در «همان دیتابیس» آیمچ (خواستهٔ مالک
    * ۱۳-۱۱: جدول را خودش با دامپ کاربران پاسکال ساخته؛ دیگر دیتابیس جانبی
    * لازم نیست). خواندن با $runCommandRaw تا شکل سندهای دامپ (فیلدهای اضافی)
    * مهم نباشد و فقط ستون‌های یوزرنیم/تلفن خوانده شود.
@@ -808,7 +808,7 @@ export class ImporterService {
     job: JobInternal,
     input: { offset?: number; limit?: number; maxProductsPerUser?: number },
   ) {
-    // خواندن لیست از کالکشن user-buskool — همان دیتابیس ایمچ (خواستهٔ مالک ۱۳-۱۱)
+    // خواندن لیست از کالکشن user-buskool — همان دیتابیس آیمچ (خواستهٔ مالک ۱۳-۱۱)
     const offset = input.offset ?? 0;
     const limit = input.limit ?? 5;
 
@@ -990,7 +990,7 @@ export class ImporterService {
       return;
     }
 
-    // ضدتکرار: آن‌هایی که همین حالا در ایمچ موجود‌اند (جای دیگر ایمپورت شده —
+    // ضدتکرار: آن‌هایی که همین حالا در آیمچ موجود‌اند (جای دیگر ایمپورت شده —
     // موفق یا ناقص failedImport) از صف خارج و از لیست انتظار هم پاک می‌شوند
     const existing = await this.netRetry(job, () =>
       this.prisma.user.findMany({
@@ -1076,7 +1076,7 @@ export class ImporterService {
     this.finishJob(job);
   }
 
-  /** یک کاربر پاسکال را کامل ایمپورت می‌کند — خروجی: رکورد User ایمچ.
+  /** یک کاربر پاسکال را کامل ایمپورت می‌کند — خروجی: رکورد User آیمچ.
    *
    * معماری سرعت (خواستهٔ مالک ۱۴-۱۱ — «سریع‌تر، بدون بلاک شدن پاسکال»):
    * درخواست‌های مستقل پاسکال (آمار، کامنت‌ها، لیست آگهی‌ها، آواتارِ
@@ -1297,7 +1297,7 @@ export class ImporterService {
     this.log(
       job,
       'success',
-      `کاربر ${ui.first_name} ${ui.last_name} (@${userName}) ثبت شد — یوزرنیم آیمچ: @${user.userName} • ایمچ #${user.id.slice(-6)} • پاسکال #${ui.id}${
+      `کاربر ${ui.first_name} ${ui.last_name} (@${userName}) ثبت شد — یوزرنیم آیمچ: @${user.userName} • آیمچ #${user.id.slice(-6)} • پاسکال #${ui.id}${
         ui.is_verified === 1 ? ' • احراز پاسکال → فقط دادهٔ رفتاری (b_verified)' : ''
       }`,
     );
@@ -1402,7 +1402,7 @@ export class ImporterService {
     // ── ۴. کامنت‌ها (قبل از تصاویر — پاسخ پاسکال از ابتدای جاب آماده بوده و
     //    ثبت DB سبک است؛ اگر وسط تصاویر جاب متوقف شود، این داده از قبل ثبت شده است) ──
     await this.waitWhilePaused(job);
-    // (خواستهٔ مالک ۱۳-۱۱) نویسندگان کامنت‌های پاسکال کاربر واقعی ایمچ نیستند —
+    // (خواستهٔ مالک ۱۳-۱۱) نویسندگان کامنت‌های پاسکال کاربر واقعی آیمچ نیستند —
     // دیگر برایشان User با شمارهٔ موبایل ساختگی ساخته نمی‌شود (اشغال شمارهٔ
     // واقعی + پر شدن جدول کاربران از کاربران الکی). نام/شهرشان در جدول
     // user_for_b_comment و خود کامنت در b_comment می‌نشیند؛ نمایش در
@@ -2204,14 +2204,14 @@ export class ImporterService {
 
   // ═══════════════════════════ پیش‌نمایش ═══════════════════════════
 
-  /** خواندن دادهٔ ایمپورت‌شدهٔ یک کاربر از دیتابیس ایمچ (قرارداد فرانت).
+  /** خواندن دادهٔ ایمپورت‌شدهٔ یک کاربر از دیتابیس آیمچ (قرارداد فرانت).
    *  ورودی یوزرنیم پاسکال است — تطبیق با bUserName (یوزرنیم آیمچ از ۲۰-۱۱
    *  تصادفی است)؛ fallback هم‌نامی با userName برای رکوردهای پیش از مهاجرت. */
   async preview(userName: string) {
     const user = await this.prisma.user.findFirst({
       where: { OR: [{ bUserName: userName }, { userName }] },
     });
-    if (!user) throw new ForbiddenException(`کاربر @${userName} در دیتابیس ایمچ نیست — اول ایمپورت کنید`);
+    if (!user) throw new ForbiddenException(`کاربر @${userName} در دیتابیس آیمچ نیست — اول ایمپورت کنید`);
 
     const [products, reviews, bComments, bCommentsTotal, buyRequests, photoRows] = await Promise.all([
       this.prisma.product.findMany({
@@ -2349,7 +2349,7 @@ export class ImporterService {
             firstName: r.author.firstName,
             lastName: r.author.lastName,
             city: r.author.city,
-            isStub: true, // نویسندهٔ پاسکالی — کاربر ایمچ نیست
+            isStub: true, // نویسندهٔ پاسکالی — کاربر آیمچ نیست
           },
         })),
       ],

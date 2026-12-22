@@ -39,11 +39,11 @@ function buyerRole(unit: string, volumeMin: number): 'عمده‌خریدار' |
 }
 
 /** تنظیمات دفترِ حل‌شده — هم‌شکل BuyerBookSettings فرانت (lib/types.ts) و
- *  استاب سندباکس؛ مقدار null = پیش‌فرض ایمچ (رنگ/لوگو) */
+ *  استاب سندباکس؛ مقدار null = پیش‌فرض آیمچ (رنگ/لوگو) */
 export interface BuyerBookSettingsDto {
   /** بخش آخر لینک عمومی — همیشه پس از ensure مقدار دارد */
   bookId: string | null;
-  /** رنگ برند hex — null = رنگ پیش‌فرض ایمچ */
+  /** رنگ برند hex — null = رنگ پیش‌فرض آیمچ */
   brandColor: string | null;
   /** URL لوگوی آپلودی — null = آواتار/حرف اول نام خریدار */
   logo: string | null;
@@ -68,7 +68,7 @@ export interface BuyerBookBuyerInfoDto {
 /** کالای دفتر — هم‌شکل BuyerBookItem فرانت؛ فقط confirmed عمومی است */
 export interface BuyerBookItemDto {
   categoryId: number;
-  /** (۲۶-۱۱) دستهٔ عمومی ایمچ — نام‌های نمایشی همین‌ها هستند و فارسی‌های
+  /** (۲۶-۱۱) دستهٔ عمومی آیمچ — نام‌های نمایشی همین‌ها هستند و فارسی‌های
    *  باسکول (name/rootName/parentName قبلی) پشت صحنه ماندند */
   v2Key: string | null;
   v2Path: string[];
@@ -459,7 +459,7 @@ export class BuyerBookService {
 
   // ─── خصوصی‌ها ────────────────────────────────────────────────────────
 
-  /** حل تنظیمات — عین استاب: مقادیر ذخیره‌شده؛ null رنگ/لوگو = پیش‌فرض ایمچ */
+  /** حل تنظیمات — عین استاب: مقادیر ذخیره‌شده؛ null رنگ/لوگو = پیش‌فرض آیمچ */
   private resolvedSettings(row: BookRow): BuyerBookSettingsDto {
     return { bookId: row.bookId, brandColor: row.brandColor, logo: row.logo };
   }
@@ -610,7 +610,7 @@ export class BuyerBookService {
     const goods = await this.goodNameMap(rows.map((r) => r.goodId));
     return rows.map((r) => {
       const cat = cats.get(r.categoryId);
-      // (۲۶-۱۱) دستهٔ نمایشی دفتر = تاکسونومی ایمچ — مسیر v2 جایگزین
+      // (۲۶-۱۱) دستهٔ نمایشی دفتر = تاکسونومی آیمچ — مسیر v2 جایگزین
       // مسیر باسکول می‌شود (فالبک باسکول فقط وقتی نگاشت نباشد)
       const v2Key = v2KeyForBuskol(r.categoryId, cat?.name ?? null);
       const v2Path = v2PathForKey(v2Key);

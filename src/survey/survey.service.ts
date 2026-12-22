@@ -12,7 +12,7 @@ export interface FeedbackRow {
   isMine: boolean;
   upvoteCount: number;
   hasUpvoted: boolean;
-  author: { firstName: string; lastName: string } | null; // isStaff ⇒ null (بج «تیم ایمچ»)
+  author: { firstName: string; lastName: string } | null; // isStaff ⇒ null (بج «تیم آیمچ»)
   createdAt: Date;
 }
 
@@ -28,7 +28,7 @@ const isCategory = (v: string): v is FeedbackCategory =>
   (FEEDBACK_CATEGORIES as readonly string[]).includes(v);
 
 /**
- * ─── نظرسنجی ایمچ — «تحقیقات بازار» ─────────────────────────────────────────
+ * ─── نظرسنجی آیمچ — «تحقیقات بازار» ─────────────────────────────────────────
  * به‌جای امتیاز ۵گانه یک‌بارمصرف: تخته بازخورد و نیازها.
  * کاربر نیاز/مشکل/انتقاد/پیشنهاد می‌فرستد (چندتایی)، فید عمومی را
  * می‌بیند (یادگیری اجتماعی) و با «من هم همین را دارم» موافقت می‌کند —

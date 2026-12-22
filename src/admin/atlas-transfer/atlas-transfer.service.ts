@@ -1311,7 +1311,7 @@ export class AtlasTransferService {
           const wm = await cleanPascalWatermark(res.buf);
           if (wm.status === 'removed') out = wm.buf;
         }
-        // واترمارک ایمچ (خواستهٔ مالک ۲۰-۱۲): عکس باسکول بعد از پاک‌شدن
+        // واترمارک آیمچ (خواستهٔ مالک ۲۰-۱۲): عکس باسکول بعد از پاک‌شدن
         // نشان پاسکال، نشانِ خودمان را می‌گیرد — عین آپلود عادی سایت.
         // TRANSFER_WATERMARK_ENABLED پیش‌فرض روشن؛ فقط تصاویر آگهی
         // (آواتار/مدارک نه).
@@ -1370,8 +1370,8 @@ export class AtlasTransferService {
 
   /**
    * ریسایز اصلی/تامبنیل — عین encodeMain/encodeThumb اسکریپت بازسازی.
-   * watermark=true: نشانِ ایمچ عین آپلود عادی روی خروجی نهایی می‌نشیند
-   * (حذف پاسکول → ریسایز → واترمارک ایمچ). applyImachWatermark خودش
+   * watermark=true: نشانِ آیمچ عین آپلود عادی روی خروجی نهایی می‌نشیند
+   * (حذف پاسکول → ریسایز → واترمارک آیمچ). applyImachWatermark خودش
    * تصاویر کوچک را رد می‌کند و best-effort است — هرگز خطا نمی‌دهد.
    */
   private async buildImageVariants(
@@ -1397,7 +1397,7 @@ export class AtlasTransferService {
       if (!watermark) return { main, thumb, clean: null };
       const mainOut = await applyImachWatermark(main);
       const thumbOut = thumb ? await applyImachWatermark(thumb) : null;
-      // clean = اصلِ بدون نشان ایمچ (حذف نشان پاسکال هم قبلاً انجام شده) —
+      // clean = اصلِ بدون نشان آیمچ (حذف نشان پاسکال هم قبلاً انجام شده) —
       // فقط وقتی نشان واقعاً نشسته؛ تصویر کوچکی که واترمارک نگرفته، اصلِ
       // خودش همان main است و نسخهٔ موازی نمی‌خواهد.
       const clean = Buffer.compare(mainOut, main) === 0 ? null : main;
