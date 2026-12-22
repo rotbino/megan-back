@@ -100,11 +100,55 @@ for (const gone of ['cluster_density', 'berry_attach']) {
   ok(!byKey(grape, gone), `انگور: ${gone} نیامد (فنی/کم‌کاربرد)`);
 }
 
-// ─── ۵) رقم عمومی برای بقیهٔ میوه‌ها ───
-for (const key of ['agri.fruit.quince', 'agri.fruit.pomegranate', 'agri.fruit.date', 'agri.fruit.olive', 'agri.fruit.tropical.banana']) {
+// ─── ۵) میوه‌های وارداتی کم‌بازار — رقم عمومی (سایرنویس) می‌ماند ───
+for (const key of [
+  'agri.fruit.tropical.pineapple',
+  'agri.fruit.tropical.coconut',
+  'agri.fruit.tropical.papaya',
+  'agri.fruit.tropical.lychee',
+  'agri.fruit.tropical.passionfruit',
+  'agri.fruit.tropical.guava',
+  'agri.fruit.tropical.dragon',
+]) {
   const eff = effectiveAttrs(key);
   const ct = byKey(eff, 'ctype');
   ok(!!ct && ct.options.length === 0 && ct.label === 'رقم / واریته', `${key}: رقم عمومی (خالی — سایرنویس)`);
+}
+
+// ─── ۵.۵) اختصاصی‌سازی دوم (۲۳-۱۲ عصر) — انار و بقیهٔ میوه‌ها ───
+const pom = effectiveAttrs('agri.fruit.pomegranate');
+ok(labels(byKey(pom, 'ctype')) === 'ملس یزدی،ملس‌ترش،ملس ساوه،رباب،ترش،نادری،شیشه‌کپ', 'انار: ۷ رقم متعارف بازار (خاص قبل از عمومی)');
+ok((byKey(pom, 'region')?.options.length ?? 0) === 9 && byKey(pom, 'region')?.filter === true, 'انار: ۹ منطقهٔ معروف (فیلتر اصلی)');
+ok(labels(byKey(pom, 'seed')) === 'نرم‌دانه،سفت‌دانه', 'انار: وضعیت دانه');
+ok(labels(byKey(pom, 'peel')).includes('ترک‌خورده') && labels(byKey(pom, 'peel')).includes('آفتاب‌سوخته'), 'انار: ترک‌خوردگی/آفتاب‌سوخته در سلامت میوه');
+ok(byKey(pom, 'ctype')?.filter === true, 'انار: رقم = فیلتر اصلی');
+
+const date = effectiveAttrs('agri.fruit.date');
+ok(labels(byKey(date, 'ctype')) === 'مضافتی،پیارم،زاهدی،کبکاب،شاهانی،کلوته،خاصویی،استعمران،مجهول', 'خرما: ۹ رقم متعارف');
+ok(labels(byKey(date, 'stage')) === 'خارک،رطب (تازه)،تمر (خشک)' && byKey(date, 'stage')?.filter === true, 'خرما: مرحلهٔ عرضه خارک/رطب/تمر (فیلتر اصلی)');
+
+const orange = effectiveAttrs('agri.fruit.orange');
+ok(labels(byKey(orange, 'ctype')) === 'تامسون،واشنگتن،والنسیا،سرخ (خونی)', 'پرتقال: ۴ رقم متعارف');
+
+const olive = effectiveAttrs('agri.fruit.olive');
+ok(labels(byKey(olive, 'ctype')) === 'طارم،زرد،روغنی،کنسروالیا', 'زیتون: ۴ رقم');
+ok(labels(byKey(olive, 'color')) === 'سبز،سیاه،مخلوط' && byKey(olive, 'color')?.filter === true, 'زیتون: رنگ سبز/سیاه (فیلتر اصلی)');
+
+for (const key of [
+  'agri.fruit.quince',
+  'agri.fruit.fig',
+  'agri.fruit.strawberry',
+  'agri.fruit.tangerine',
+  'agri.fruit.sour-lemon',
+  'agri.fruit.sweet-lemon',
+  'agri.fruit.grapefruit',
+  'agri.fruit.kiwi',
+  'agri.fruit.tropical.banana',
+  'agri.fruit.tropical.mango',
+  'agri.fruit.tropical.avocado',
+]) {
+  const ct = byKey(effectiveAttrs(key), 'ctype');
+  ok(!!ct && (ct.options?.length ?? 0) >= 2 && ct.filter === true, `${key}: رقم اختصاصی + پرچم فیلتر (${ct?.options.length} گزینه)`);
 }
 
 // ─── ۶) ترتیب نمایش فرم — نوع معامله اول ───
@@ -149,6 +193,20 @@ const r4 = resolveProductAttrs('آلبالو مجارستانی با دم شیر
 ok(r4.ctype === 'مجارستانی' && r4.stem === 'با دم', `«آلبالو مجارستانی با دم» → ctype=${r4.ctype}، دم=${r4.stem}`);
 const r5 = resolveProductAttrs('انگور عسکری بی‌دانه یاقوتی شیرین', [], grape);
 ok(r5.ctype === 'عسکری' && r5.seed === 'بی‌دانه', `«انگور عسکری بی‌دانه» → ctype=${r5.ctype}، دانه=${r5.seed}`);
+const r6 = resolveProductAttrs('انار ملس ساوه درشت', [], pom);
+ok(r6.ctype === 'ملس ساوه' && r6.region === 'ساوه', `«انار ملس ساوه» → ctype=${r6.ctype}، region=${r6.region}`);
+const r7 = resolveProductAttrs('انار ملس یزدی', [], pom);
+ok(r7.ctype === 'ملس یزدی', `«انار ملس یزدی» → ctype=${r7.ctype} (خاص قبل از عمومی)`);
+const r8 = resolveProductAttrs('انار ملس ترش', [], pom);
+ok(r8.ctype === 'ملس‌ترش', `«انار ملس ترش» → ctype=${r8.ctype}`);
+const r9 = resolveProductAttrs('انار ملس', [], pom);
+ok(r9.ctype === 'ملس ساوه', `«انار ملس» (بدون شهر) → ctype=${r9.ctype}`);
+const r10 = resolveProductAttrs('رطب مضافتی بم درجه یک', [], date);
+ok(r10.ctype === 'مضافتی' && r10.stage === 'رطب (تازه)', `«رطب مضافتی» → رقم=${r10.ctype}، مرحله=${r10.stage}`);
+const r11 = resolveProductAttrs('پرتقال تامسون فلسطینی شمال', [], orange);
+ok(r11.ctype === 'تامسون', `«پرتقال تامسون/فلسطینی» → ctype=${r11.ctype}`);
+const r12 = resolveProductAttrs('موز اکوادوری درجه یک', [], effectiveAttrs('agri.fruit.tropical.banana'));
+ok(r12.ctype === 'اکوادوری', `«موز اکوادوری» → ctype=${r12.ctype}`);
 
 // ─── ۸) یونیورسال و بسته‌بندی ───
 ok(
@@ -171,6 +229,15 @@ const emptyNumeric = flat.filter(
   (n) => (n.attrs ?? []).some((a) => a.type === 'number' && !a.strict),
 );
 ok(emptyNumeric.length === 0, `هیچ برگی اتریبیوت عددیِ پیش‌فرض ندارد (ساده‌سازی کامل: ${emptyNumeric.length})`);
+
+// ─── ۱۰) جملهٔ راهنما در درخت نیست (خواستهٔ مالک ۲۳-۱۲ عصر: جملات
+//     اضافی یوآی را کثیف نمی‌کنند — برچسب + چیپ خودشان گویایند) ───
+const hintedNodes = flat.filter((n) => (n.attrs ?? []).some((a) => (a.hint ?? '').trim() !== ''));
+const hintedUni = TAXONOMY_UNIVERSAL_ATTRS.filter((a) => (a.hint ?? '').trim() !== '');
+ok(
+  hintedNodes.length === 0 && hintedUni.length === 0,
+  `هیچ hint در درخت/یونیورسال نماند (${hintedNodes.length + hintedUni.length} باقی)`,
+);
 
 console.log(fail === 0 ? '\nALL PASS' : `\n${fail} FAILED`);
 process.exit(fail === 0 ? 0 : 1);

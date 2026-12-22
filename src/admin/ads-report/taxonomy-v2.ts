@@ -116,16 +116,15 @@ export interface TaxonomyNode {
 }
 
 /** کلیدهای این تاکسونومی — کوچک‌ترین واحد نگاشت */
-/** (۲۳-۱۲ ساده‌سازی) رقم عمومی میوه — برای برگ‌های میوه‌ای که هنوز لیست
- *  رقم تخصصی تحقیق‌شده ندارند (به، انار، مرکبات، زیتون، خرما، استوایی…).
- *  گزینهٔ استاتیک ندارد: فروشنده با چیپ «سایر» رقم را آزاد می‌نویسد و
- *  گزینهٔ پویا (CustomAttrOption) بعد از هر ثبت کنار لیست می‌آید و فیلترش
- *  کار می‌کند. تعریف عمداً روی خودِ برگ است (نه خانواده) تا گزینه‌های
- *  پویای هر میوه فقط برای همان میوه بیاید. */
+/** (۲۳-۱۲ ساده‌سازی) رقم عمومی میوه — فقط برای میوه‌های وارداتیِ کم‌بازار
+ *  که رقمِ متعارفِ بازار ایران ندارند (آناناس، نارگیل، پاپایا، لیچی،
+ *  ماراکویا، گوانا، اژدر). گزینهٔ استاتیک ندارد: فروشنده با چیپ «سایر»
+ *  نوع را آزاد می‌نویسد و گزینهٔ پویا (CustomAttrOption) بعد از هر ثبت
+ *  کنار لیست می‌آید و فیلترش کار می‌کند. تعریف عمداً روی خودِ برگ است
+ *  (نه خانواده) تا گزینه‌های پویای هر میوه فقط برای همان میوه بیاید. */
 const FRUIT_CTYPE_GENERIC: TaxonomyAttr = {
   key: 'ctype',
   label: 'رقم / واریته',
-  hint: 'اگر رقم در فهرست نیست، با «سایر» بنویسید',
   group: 'مشخصات کالا',
   options: [],
 };
@@ -138,7 +137,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
       {
         key: 'deal',
         label: 'نوع معامله',
-        hint: 'با انتخاب «خرید سر باغ» یا «پیش‌خرید (سلف)» بخش‌های مخصوص همان معامله باز می‌شود',
         group: 'معامله و تحویل',
         filter: true,
         options: [
@@ -389,7 +387,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
           {
             key: 'pack',
             label: 'بسته‌بندی',
-            hint: 'شکل عرضهٔ میوه در بازار عمده',
             group: 'کیفیت و بسته‌بندی',
             filter: true,
             options: [
@@ -412,7 +409,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
             // تازه‌خوری لزوماً برای فرآوری/خشک‌کردن مناسب نیست)
             key: 'usage',
             label: 'نوع مصرف',
-            hint: 'بار برای تازه‌خوری نیست؟ همین را علامت بزنید تا خریدار فرآوری شما را پیدا کند',
             group: 'کیفیت و بسته‌بندی',
             options: [
               { label: 'تازه‌خوری', match: ['تازه خوری', 'سر سفره'] },
@@ -425,7 +421,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
             // (۲۳-۱۲) از سیب/گلابی به خانواده رفت — لیست یکسان، یک تعریف
             key: 'pack_weight',
             label: 'وزن هر بسته',
-            hint: 'وزن هر کارتن/جعبه/سبد؛ فروش فله خالی می‌ماند',
             group: 'کیفیت و بسته‌بندی',
             options: [
               { label: '۵ کیلوگرم', match: ['۵ کیلو', '5 کیلو', '5kg'] },
@@ -440,7 +435,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
             // (خواستهٔ مالک ۲۳-۱۲: درجه ارزیابی کلی است، این عیبِ دیدنی)
             key: 'peel',
             label: 'وضعیت ظاهری',
-            hint: 'سلامت و عیب قابل‌مشاهدهٔ بار',
             group: 'کیفیت و بسته‌بندی',
             options: [
               { label: 'سالم', match: ['سالم'] },
@@ -468,7 +462,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               {
                 key: 'ctype',
                 label: 'رقم سیب',
-                hint: 'رقم‌های رایج بازار ایران؛ سیب خارجی = «وارداتی»',
                 group: 'مشخصات کالا',
                 filter: true,
                 options: [
@@ -499,7 +492,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               {
                 key: 'redness',
                 label: 'میزان رنگ‌گیری',
-                hint: 'درصد قرمزی — معیار صادراتی',
                 group: 'مشخصات کالا',
                 options: [
                   { label: 'زیر ۵۰٪', match: [] },
@@ -512,7 +504,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
                 // را می‌پرسد؛ چیپ تا نام‌های قدیمی («سیب ۱۰۰ عددی») هم resolve شود
                 key: 'count_per_pack',
                 label: 'تعداد عدد در بسته',
-                hint: 'سایز کارتن — مثل «سیب ۱۰۰ عددی»',
                 group: 'مشخصات کالا',
                 filter: true,
                 options: [
@@ -558,7 +549,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
                 //    کشورِ حذف‌شدهٔ یونیورسال (خواستهٔ مالک)
                 key: 'region',
                 label: 'منطقه تولید',
-                hint: 'مناطق معروف سیب ایران؛ خارجی = «وارداتی»',
                 group: 'تولید و مبدأ',
                 filter: true,
                 options: [
@@ -592,7 +582,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               {
                 key: 'ctype',
                 label: 'رقم گلابی',
-                hint: 'رقم‌های رایج بازار ایران؛ گلابی خارجی = «وارداتی»',
                 group: 'مشخصات کالا',
                 filter: true,
                 options: [
@@ -634,7 +623,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
                 // کوشیا زنگار طبیعی رقم است، نه عیب
                 key: 'rust',
                 label: 'وضعیت پوست',
-                hint: 'زنگار برای برخی رقم‌ها (بیروتی/کوشیا) طبیعی است',
                 group: 'کیفیت و بسته‌بندی',
                 options: [
                   { label: 'صاف (بدون زنگار)', match: ['صاف', 'بدون زنگار'] },
@@ -661,7 +649,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
                 // نطنزی (کاشان/گیلانِ جدول مالک از نتایج «گلاب» بود و حذف شد)
                 key: 'region',
                 label: 'منطقه تولید',
-                hint: 'مناطق معروف گلابی ایران؛ خارجی = «وارداتی»',
                 group: 'تولید و مبدأ',
                 filter: true,
                 options: [
@@ -676,7 +663,24 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               },
             ],
           },
-          { key: 'agri.fruit.quince', name: 'به', example: 'درجه یک', attrs: [FRUIT_CTYPE_GENERIC] },
+          {
+            // ── به (۲۳-۱۲ عصر) — «اصفهانی» معروف‌ترین رقم بازار؛ «قرمز» =
+            //    بهِ شمال (طالش/گلستان)؛ «محلی» سایر ارقام بومی ──
+            key: 'agri.fruit.quince', name: 'به', example: 'درجه یک',
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم به',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'اصفهانی', match: ['اصفهانی', 'اصفهان'] },
+                  { label: 'قرمز (شمال)', match: ['قرمز'] },
+                  { label: 'محلی', match: ['محلی', 'شمالی'] },
+                ],
+              },
+            ],
+          },
           {
             // ── هلو و شلیل (۲۳-۱۲) — «نوع میوه» اولین فیلد خریدار است چون
             //    دو کالای مختلف زیر یک برگ‌اند؛ رنگ گوشت و نوع هسته معیارهای
@@ -697,7 +701,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               {
                 key: 'ctype',
                 label: 'رقم هلو / شلیل',
-                hint: 'رقم‌های رایج؛ اگر نیست با «سایر» بنویسید',
                 group: 'مشخصات کالا',
                 filter: true,
                 options: [
@@ -734,7 +737,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               {
                 key: 'pit',
                 label: 'نوع هسته',
-                hint: 'هسته جدا = مغز و کنسرو راحت‌تر',
                 group: 'مشخصات میوه',
                 filter: true,
                 options: [
@@ -762,7 +764,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               {
                 key: 'ctype',
                 label: 'رقم زردآلو',
-                hint: 'رقم‌های رایج؛ اگر نیست با «سایر» بنویسید',
                 group: 'مشخصات کالا',
                 filter: true,
                 options: [
@@ -788,7 +789,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               {
                 key: 'pit',
                 label: 'نوع هسته',
-                hint: 'هسته جدا = مغز و قیسی راحت‌تر',
                 group: 'مشخصات میوه',
                 filter: true,
                 options: [
@@ -848,7 +848,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               {
                 key: 'sourness',
                 label: 'میزان ترشی',
-                hint: 'برای مربا/انجماد/صنعتی مهم است',
                 group: 'کیفیت و بسته‌بندی',
                 filter: true,
                 options: [
@@ -879,7 +878,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               {
                 key: 'ctype',
                 label: 'رقم گیلاس',
-                hint: 'رقم‌های رایج؛ اگر نیست با «سایر» بنویسید',
                 group: 'مشخصات کالا',
                 filter: true,
                 options: [
@@ -918,7 +916,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               {
                 key: 'firmness',
                 label: 'بافت گوشت',
-                hint: 'سفت و ترد = مناسب حمل و صادرات',
                 group: 'کیفیت و بسته‌بندی',
                 options: [
                   { label: 'نرم', match: ['نرم'] },
@@ -950,7 +947,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               {
                 key: 'ctype',
                 label: 'رقم انگور',
-                hint: 'رقم‌های رایج؛ اگر نیست با «سایر» بنویسید',
                 group: 'مشخصات کالا',
                 filter: true,
                 options: [
@@ -1015,7 +1011,6 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               {
                 key: 'peel',
                 label: 'سلامت خوشه',
-                hint: 'وضعیت حبه‌ها — له‌شدگی و قارچ مهم‌تر است',
                 group: 'کیفیت و بسته‌بندی',
                 options: [
                   { label: 'سالم', match: ['سالم'] },
@@ -1027,33 +1022,286 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
             ],
           },
           {
+            // ── انار (۲۳-۱۲ عصر) — ارقام از منابع بازار: ملس ساوه/ملس‌ترش/
+            //    ملس یزدی/رباب فارس/نادری بادرود/شیشه‌کپ + «ترش» (بهشهر)؛
+            //    «ملس/ترش» در بازار هم‌زمان رقم و طعم‌غالب است. منطقه برای
+            //    انار هویت کالاست (انار ساوه/ارسنجان/خفر — جهاد فارس: داراب،
+            //    خفر، نی‌ریز…). ترک‌خوردگی عیب شمارهٔ یک انار؛ «دانه نرم/سفت»
+            //    معیار تازه‌خوری ملس ساوه است. ترتیب: خاص قبل از عمومی
+            //    (ملس‌ترش قبل از ملس ساوه تا «ملس» لختی غلط نگیرد) ──
             key: 'agri.fruit.pomegranate', name: 'انار', example: 'ملس',
-            attrs: [FRUIT_CTYPE_GENERIC],
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم انار',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'ملس یزدی', match: ['ملس یزدی', 'یزدی'] },
+                  { label: 'ملس‌ترش', match: ['ملس ترش'] },
+                  { label: 'ملس ساوه', match: ['ملس ساوه', 'ساوه', 'ملس'] },
+                  { label: 'رباب', match: ['رباب'] },
+                  { label: 'ترش', match: ['ترش'] },
+                  { label: 'نادری', match: ['نادری'] },
+                  { label: 'شیشه‌کپ', match: ['شیشه کپ', 'شیشه‌کپ'] },
+                ],
+              },
+              {
+                key: 'region',
+                label: 'منطقه تولید',
+                group: 'تولید و مبدأ',
+                filter: true,
+                options: [
+                  { label: 'ساوه', match: ['ساوه'] },
+                  { label: 'شهرضا', match: ['شهرضا'] },
+                  { label: 'ارسنجان', match: ['ارسنجان'] },
+                  { label: 'خفر', match: ['خفر'] },
+                  { label: 'داراب', match: ['داراب'] },
+                  { label: 'نی‌ریز', match: ['نی ریز', 'نی‌ریز'] },
+                  { label: 'میبد', match: ['میبد'] },
+                  { label: 'فردوس', match: ['فردوس'] },
+                  { label: 'بهشهر', match: ['بهشهر'] },
+                ],
+              },
+              {
+                key: 'seed',
+                label: 'وضعیت دانه',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'نرم‌دانه', match: ['نرم‌دانه', 'نرم دانه'] },
+                  { label: 'سفت‌دانه', match: ['سفت‌دانه', 'سفت دانه', 'سخت دانه'] },
+                ],
+              },
+              {
+                // ترک‌خوردگی بعد از باران/آبیاری، عیب اصلی انار است
+                key: 'peel',
+                label: 'سلامت میوه',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'سالم', match: ['سالم'] },
+                  { label: 'ترک‌خورده', match: ['ترک'] },
+                  { label: 'آفتاب‌سوخته', match: ['آفتاب‌سوخته', 'آفتاب سوخته'] },
+                  { label: 'له‌شده', match: ['له'] },
+                ],
+              },
+            ],
           },
-          { key: 'agri.fruit.fig', name: 'انجیر', example: 'زرد', attrs: [FRUIT_CTYPE_GENERIC] },
-          { key: 'agri.fruit.strawberry', name: 'توت‌فرنگی', example: 'گلخانه', attrs: [FRUIT_CTYPE_GENERIC] },
           {
+            // ── انجیر (۲۳-۱۲ عصر) — بازار انجیر تازه بر رنگ می‌گیرد
+            //    (سیاه/زرد)؛ «دیم» = انجیر کوهی ارگانیک؛ انجیر خشک با
+            //    «نوع مصرف: خشک‌کردن» خانواده پوشیده می‌شود (استهبان) ──
+            key: 'agri.fruit.fig', name: 'انجیر', example: 'زرد',
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'نوع انجیر',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'سیاه', match: ['سیاه'] },
+                  { label: 'زرد', match: ['زرد'] },
+                  { label: 'دیم (کوهی)', match: ['دیم'] },
+                ],
+              },
+            ],
+          },
+          {
+            // ── توت‌فرنگی (۲۳-۱۲ عصر) — کاماروسا کشت غالب کشور (مازندران)؛
+            //    سلوا/آلبیون/سابرینا/گاویوتا ارقام گلخانه‌ای متعارف؛
+            //    «گلخانه» بودن از «روش تولید» ریشه می‌آید ──
+            key: 'agri.fruit.strawberry', name: 'توت‌فرنگی', example: 'گلخانه',
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم توت‌فرنگی',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'کاماروسا', match: ['کاماروسا', 'کاماروسو'] },
+                  { label: 'سلوا', match: ['سلوا'] },
+                  { label: 'آلبیون', match: ['آلبیون', 'البیون'] },
+                  { label: 'سابرینا', match: ['سابرینا'] },
+                  { label: 'گاویوتا', match: ['گاویوتا'] },
+                ],
+              },
+            ],
+          },
+          {
+            // ── پرتقال (۲۳-۱۲ عصر) — تامسون زودرسِ شمال (در بازار شمال
+            //    «فلسطینی» هم می‌گویند)؛ واشنگتن ناول دیرتر؛ والنسیا
+            //    دیررسِ جنوب؛ سرخ = پرتقال خونی/توسرخ ──
             key: 'agri.fruit.orange', name: 'پرتقال', example: 'تامسون',
-            attrs: [FRUIT_CTYPE_GENERIC],
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم پرتقال',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'تامسون', match: ['تامسون', 'فلسطینی'] },
+                  { label: 'واشنگتن', match: ['واشنگتن', 'واشینگتن'] },
+                  { label: 'والنسیا', match: ['والنسیا'] },
+                  { label: 'سرخ (خونی)', match: ['سرخ', 'خونی'] },
+                ],
+              },
+            ],
           },
           {
+            // ── نارنگی (۲۳-۱۲ عصر) — ژاپنی (آنشو) ناف پاییزِ شمال و
+            //    بی‌دانه؛ کینو دانه‌دار (پاکستان/سیستان) زمستان و بهار ──
             key: 'agri.fruit.tangerine', name: 'نارنگی', example: 'ژاپنی',
-            attrs: [FRUIT_CTYPE_GENERIC],
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم نارنگی',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'ژاپنی (آنشو)', match: ['ژاپنی', 'آنشو'] },
+                  { label: 'محلی', match: ['محلی'] },
+                  { label: 'کینو', match: ['کینو'] },
+                ],
+              },
+            ],
           },
           {
+            // ── لیمو ترش (۲۳-۱۲ عصر) — جهرم پایتخت لیموترش (۸۵٪ باغاتش)؛
+            //    لیسبون رقم غالب؛ «سنگی» = خارگل با پوست ضخیم ──
             key: 'agri.fruit.sour-lemon', name: 'لیمو ترش', example: 'لیسبون',
-            attrs: [FRUIT_CTYPE_GENERIC],
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم لیمو ترش',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'لیسبون', match: ['لیسبون'] },
+                  { label: 'سنگی (خارگل)', match: ['سنگی', 'خارگل'] },
+                  { label: 'محلی', match: ['محلی'] },
+                ],
+              },
+            ],
           },
-          { key: 'agri.fruit.sweet-lemon', name: 'لیمو شیرین', example: 'درجه یک', attrs: [FRUIT_CTYPE_GENERIC] },
-          { key: 'agri.fruit.grapefruit', name: 'گریپ فروت', example: 'درجه یک', attrs: [FRUIT_CTYPE_GENERIC] },
           {
+            // ── لیمو شیرین (۲۳-۱۲ عصر) — فارس ۸۶٪ تولید کشور و جهرم
+            //    بزرگ‌ترین مرکز جهان؛ در خوزستان «قصری/دزفولی» می‌گویند ──
+            key: 'agri.fruit.sweet-lemon', name: 'لیمو شیرین', example: 'درجه یک',
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم لیمو شیرین',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'قصری', match: ['قصری'] },
+                  { label: 'دزفولی', match: ['دزفولی', 'دزفول'] },
+                  { label: 'محلی', match: ['محلی'] },
+                ],
+              },
+            ],
+          },
+          {
+            // ── گریپ فروت (۲۳-۱۲ عصر) — دو نوع تجاری: گوشت سفید (مارش)
+            //    و گوشت قرمز (روبی/استار) ──
+            key: 'agri.fruit.grapefruit', name: 'گریپ فروت', example: 'درجه یک',
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم گریپ فروت',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'مارش (گوشت سفید)', match: ['مارش'] },
+                  { label: 'قرمز (روبی)', match: ['قرمز', 'روبی', 'استار'] },
+                ],
+              },
+            ],
+          },
+          {
+            // ── کیوی (۲۳-۱۲ عصر) — هایوارد کشت غالب کشور (مازندران)؛
+            //    «طلایی» = ارقام جدید داخلی + وارداتی (گلد/جی‌۳) ──
             key: 'agri.fruit.kiwi', name: 'کیوی', example: 'هایوارد',
-            attrs: [FRUIT_CTYPE_GENERIC],
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم کیوی',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'هایوارد', match: ['هایوارد', 'هیوارد'] },
+                  { label: 'طلایی (گلد)', match: ['طلایی', 'گلد'] },
+                ],
+              },
+            ],
           },
-          { key: 'agri.fruit.olive', name: 'زیتون', example: 'طارم', attrs: [FRUIT_CTYPE_GENERIC] },
           {
+            // ── زیتون (۲۳-۱۲ عصر) — طارم/رودبار دو مرکز عمده؛ «زرد» ۹۵٪
+            //    کشت طارم؛ روغنی برای روغن‌گیری؛ کنسروالیا = کنسرو؛
+            //    سبز/سیاه پرسش اول خریدار زیتون تازه (پرورده/سفره) ──
+            key: 'agri.fruit.olive', name: 'زیتون', example: 'طارم',
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم زیتون',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'طارم', match: ['طارم'] },
+                  { label: 'زرد', match: ['زرد'] },
+                  { label: 'روغنی', match: ['روغنی'] },
+                  { label: 'کنسروالیا', match: ['کنسروالیا', 'کرونیکی'] },
+                ],
+              },
+              {
+                key: 'color',
+                label: 'رنگ میوه',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'سبز', match: ['سبز'] },
+                  { label: 'سیاه', match: ['سیاه'] },
+                  { label: 'مخلوط', match: [] },
+                ],
+              },
+            ],
+          },
+          {
+            // ── خرما (۲۳-۱۲ عصر) — بازار خرما رقم‌محور است: مضافتی (بم)
+            //    بیشترین تولید/صادرات، پیارم (حاجی‌آباد)، زاهدی، کبکاب،
+            //    شاهانی، کلوته، خاصویی، استعمران (خوزستان)، مجهول؛
+            //    «خارک/رطب/تمر» مراحل عرضهٔ یک رقم‌اند و قیمت جدا دارند
+            //    (رطب مضافتی ≠ تمر مضافتی) ──
             key: 'agri.fruit.date', name: 'خرما', example: 'مضافتی',
-            attrs: [FRUIT_CTYPE_GENERIC],
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم خرما',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'مضافتی', match: ['مضافتی', 'مظفتی'] },
+                  { label: 'پیارم', match: ['پیارم'] },
+                  { label: 'زاهدی', match: ['زاهدی'] },
+                  { label: 'کبکاب', match: ['کبکاب'] },
+                  { label: 'شاهانی', match: ['شاهانی'] },
+                  { label: 'کلوته', match: ['کلوته', 'کلیته'] },
+                  { label: 'خاصویی', match: ['خاصویی'] },
+                  { label: 'استعمران', match: ['استعمران', 'استمران'] },
+                  { label: 'مجهول', match: ['مجهول', 'مجول'] },
+                ],
+              },
+              {
+                key: 'stage',
+                label: 'مرحله عرضه',
+                group: 'مشخصات کالا',
+                filter: true,
+                options: [
+                  { label: 'خارک', match: ['خارک'] },
+                  { label: 'رطب (تازه)', match: ['رطب'] },
+                  { label: 'تمر (خشک)', match: ['تمر', 'خشک'] },
+                ],
+              },
+            ],
           },
           {
             // (۲۳-۱۲ خواستهٔ مالک) میوه‌های استوایی — گروه جدید زیر میوه؛
@@ -1064,10 +1312,64 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
             // هرچند نیمه‌استوایی است در بازار غیربومی ایران همین‌جا می‌نشیند
             key: 'agri.fruit.tropical', name: 'میوه‌های استوایی',
             children: [
-              { key: 'agri.fruit.tropical.banana', name: 'موز', example: 'وارداتی اکوادور', attrs: [FRUIT_CTYPE_GENERIC] },
-              { key: 'agri.fruit.tropical.mango', name: 'انبه', example: 'پاکستانی', attrs: [FRUIT_CTYPE_GENERIC] },
+              {
+                // ── موز (۲۳-۱۲ عصر) — تجارت موز ایران مبدأمحور است:
+                //    هند/ترکیه بزرگ‌ترین فروشندگان، اکوادور/فیلیپین
+                //    برنده‌های اصلی + تولید گلخانه‌ای کوچک جنوب کشور ──
+                key: 'agri.fruit.tropical.banana', name: 'موز', example: 'وارداتی اکوادور',
+                attrs: [
+                  {
+                    key: 'ctype',
+                    label: 'نوع موز',
+                    group: 'مشخصات کالا',
+                    filter: true,
+                    options: [
+                      { label: 'اکوادوری', match: ['اکوادور', 'اکوادوری'] },
+                      { label: 'فیلیپینی', match: ['فیلیپین', 'فیلیپینی'] },
+                      { label: 'هندی', match: ['هند', 'هندی'] },
+                      { label: 'ترکیه‌ای', match: ['ترکیه', 'ترکیه‌ای'] },
+                      { label: 'ایرانی (گلخانه‌ای)', match: ['ایرانی', 'ایران'] },
+                    ],
+                  },
+                ],
+              },
+              {
+                // ── انبه (۲۳-۱۲ عصر) — انبه پاکستانی غالب بازار؛
+                //    چونسا/لنگرا/سندری ارقام متعارف صادرات پاکستان ──
+                key: 'agri.fruit.tropical.mango', name: 'انبه', example: 'پاکستانی',
+                attrs: [
+                  {
+                    key: 'ctype',
+                    label: 'رقم انبه',
+                    group: 'مشخصات کالا',
+                    filter: true,
+                    options: [
+                      { label: 'چونسا', match: ['چونسا', 'چاوسا'] },
+                      { label: 'لنگرا', match: ['لنگرا'] },
+                      { label: 'سندری', match: ['سندری'] },
+                    ],
+                  },
+                ],
+              },
               { key: 'agri.fruit.tropical.pineapple', name: 'آناناس', example: 'وارداتی', attrs: [FRUIT_CTYPE_GENERIC] },
-              { key: 'agri.fruit.tropical.avocado', name: 'آووکادو', example: 'هاس', attrs: [FRUIT_CTYPE_GENERIC] },
+              {
+                // ── آووکادو (۲۳-۱۲ عصر) — هاس تجاری‌ترین رقم جهان و
+                //    ایران (مازندران + وارداتی)؛ «پوست سبز» = ارقام
+                //    باکن/فورتهٔ ایرانیِ مازندران ──
+                key: 'agri.fruit.tropical.avocado', name: 'آووکادو', example: 'هاس',
+                attrs: [
+                  {
+                    key: 'ctype',
+                    label: 'رقم آووکادو',
+                    group: 'مشخصات کالا',
+                    filter: true,
+                    options: [
+                      { label: 'هاس', match: ['هاس'] },
+                      { label: 'پوست سبز', match: ['پوست سبز', 'باکن', 'فورته'] },
+                    ],
+                  },
+                ],
+              },
               { key: 'agri.fruit.tropical.coconut', name: 'نارگیل', example: 'وارداتی', attrs: [FRUIT_CTYPE_GENERIC] },
               { key: 'agri.fruit.tropical.papaya', name: 'پاپایا', example: 'وارداتی', attrs: [FRUIT_CTYPE_GENERIC] },
               { key: 'agri.fruit.tropical.lychee', name: 'لیچی', example: 'وارداتی', attrs: [FRUIT_CTYPE_GENERIC] },
