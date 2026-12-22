@@ -9,6 +9,7 @@ import { AppError } from '../../common/errors/app-error';
 import { BUSKOL_TO_V2, BUSKOL_NAME_TO_V2 } from './buskol-map.generated';
 import {
   TAXONOMY_V2_ROOTS,
+  canonicalV2Key,
   effectiveAttrs,
   findTaxonomyNode,
   flattenTaxonomy,
@@ -477,14 +478,107 @@ export class AdsReportService {
             return out;
           });
 
+        // (۲۳-۱۲) گزینه‌های پویای «سایر» — چیپ‌هایی که فروشنده‌ها خودشان
+        // نوشته‌اند به گرهٔ صاحبِ تعریفِ همان ویژگی می‌چسبند؛ فرم فروشنده
+        // و فیلتر عمومی هر دو درخت را می‌خوانند و همین‌جا می‌بینندشان
+        const roots = build(TAXONOMY_V2_ROOTS);
+        await this.mergeCustomOptionsIntoTree(roots);
+
         return {
           totalProducts: total,
           mapped,
           unmapped: total - mapped,
-          roots: build(TAXONOMY_V2_ROOTS),
+          roots,
         };
       },
     );
+  }
+
+  /** (۲۳-۱۲ خواستهٔ مالک) گزینه‌های پویای «سایر» در درخت getTree —
+   *  رکوردهای CustomAttrOption به گره‌ای می‌چسبند که تعریفِ همان ویژگی
+   *  را در زنجیرهٔ categoryKey «برده» است (تعریف ممکن است روی اجدادِ
+   *  categoryKey باشد — مثل pack روی agri.fruit) تا chainAttrs فرانت
+   *  همان گزینه‌ها را به‌صورت ارثی و بی‌تکرار ببیند؛ سقف ۱۵ گزینه
+   *  به‌ازای هر ویژگی، مرتب بر شمارش استفاده */
+  private async mergeCustomOptionsIntoTree(roots: TaxonomyCountNode[]) {
+    try {
+      const rows = await this.prisma.customAttrOption.findMany({
+        orderBy: { count: 'desc' },
+      });
+      if (!rows.length) return;
+      const byCat = new Map<string, Map<string, string[]>>();
+      for (const r of rows) {
+        let m = byCat.get(r.categoryKey);
+        if (!m) byCat.set(r.categoryKey, (m = new Map()));
+        let list = m.get(r.attrKey);
+        if (!list) m.set(r.attrKey, (list = []));
+        if (list.length < 15) list.push(r.label);
+      }
+      for (const [catKey, attrMap] of byCat) {
+        // زنجیرهٔ ریشه تا categoryKey — برای یافتن گرهٔ صاحبِ تعریف
+        const chain: TaxonomyCountNode[] = [];
+        const walkChain = (nodes: TaxonomyCountNode[]): boolean => {
+          for (const n of nodes) {
+            chain.push(n);
+            if (n.key === catKey) return true;
+            if (n.children?.length && catKey.startsWith(`${n.key}.`)) {
+              if (walkChain(n.children)) return true;
+            }
+            chain.pop();
+          }
+          return false;
+        };
+        if (!walkChain(roots)) continue;
+        for (const [attrKey, labels] of attrMap) {
+          for (let i = chain.length - 1; i >= 0; i--) {
+            const attr = chain[i].attrs?.find((a) => a.key === attrKey);
+            if (!attr) continue;
+            const known = new Set(attr.options.map((o) => o.label));
+            for (const label of labels) {
+              if (!known.has(label)) attr.options.push({ label });
+            }
+            break;
+          }
+        }
+      }
+    } catch {
+      /* درخت رسمی بدون گزینه‌های پویا هم معتبر است — گره‌ای نپرد */
+    }
+  }
+
+  /** (۲۳-۱۲ خواستهٔ مالک) اتریبیوت‌های مؤثر + گزینه‌های پویای «سایر» —
+   *  مقدارهایی که فروشنده‌های همین گره یا زیردرختش نوشته‌اند، کنار
+   *  گزینه‌های رسمی همان ویژگی می‌آیند تا فیلتر عمومی هم بتواندشان
+   *  بزند (sanitizeAttrSelection فقط گزینه‌های واقعی را رد می‌کند) */
+  private async attrsWithCustomOptions(nodeKey: string): Promise<TaxonomyAttr[]> {
+    const attrs = effectiveAttrs(nodeKey);
+    if (!attrs.length) return attrs;
+    try {
+      const rows = await this.prisma.customAttrOption.findMany({
+        where: {
+          OR: [{ categoryKey: nodeKey }, { categoryKey: { startsWith: `${nodeKey}.` } }],
+        },
+        orderBy: { count: 'desc' },
+      });
+      if (!rows.length) return attrs;
+      const byAttr = new Map<string, string[]>();
+      for (const r of rows) {
+        const list = byAttr.get(r.attrKey) ?? [];
+        if (list.length < 15) list.push(r.label);
+        byAttr.set(r.attrKey, list);
+      }
+      return attrs.map((a) => {
+        const labels = byAttr.get(a.key);
+        if (!labels?.length) return a;
+        const known = new Set(a.options.map((o) => o.label));
+        const extra = labels
+          .filter((l) => !known.has(l))
+          .map((label) => ({ label, match: [] as string[] }));
+        return extra.length ? { ...a, options: [...a.options, ...extra] } : a;
+      });
+    } catch {
+      return attrs;
+    }
   }
 
   // ─── لیست آگهی‌ها با فیلترهای گزارش ────────────────────────────────────────
@@ -513,7 +607,8 @@ export class AdsReportService {
     }
 
     // اتریبیوت‌های مؤثر گره + پاک‌سازی انتخاب کاربر
-    const attrs = nodeKey ? effectiveAttrs(nodeKey) : [];
+    // (۲۳-۱۲) گزینه‌های پویای «سایر» هم می‌آیند — فیلتر ادمین هم بتواندشان بزند
+    const attrs = nodeKey ? await this.attrsWithCustomOptions(nodeKey) : [];
     const attrSelection = this.sanitizeAttrSelection(attrs, dto.attrs);
     const attrActive = Object.keys(attrSelection).length > 0;
 
@@ -674,7 +769,7 @@ export class AdsReportService {
       base.push({ OR: [{ subCategoryId: { in: nodeIds } }, { categoryId: { in: nodeIds } }] });
     }
 
-    const attrs = nodeKey ? effectiveAttrs(nodeKey) : [];
+    const attrs = nodeKey ? await this.attrsWithCustomOptions(nodeKey) : [];
     const attrSelection = this.sanitizeAttrSelection(attrs, dto.attrs);
 
     /** (۲۸-۱۱ دور ۵) شرایط معامله — پاک‌سازی‌شده روی مقادیر مجاز */
@@ -1364,7 +1459,9 @@ export class AdsReportService {
     if (!findTaxonomyNode(nodeKey)) {
       throw AppError.notFound('گره دسته‌بندی جدید یافت نشد.');
     }
-    return { key: nodeKey };
+    // (۲۳-۱۲) کلیدهای قدیمیِ جابه‌جاشده (مثل agri.fruit.banana) → کلید فعلی؛
+    // شمارش/فیلتر/فاست همه روی نگاشت بازتولیدشدهٔ کلیدهای جدید کار می‌کنند
+    return { key: canonicalV2Key(nodeKey) };
   }
 
   /** انتخاب اتریبیوت کاربر را به گزینه‌های واقعی تاکسونومی محدود می‌کند */

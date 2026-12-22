@@ -25,6 +25,7 @@ import type {
 } from './dto';
 import { effectivePakageType, FREE_PRODUCT_CAPACITY } from '../packages/packages.service';
 import { notifyProductChanged } from '../common/web-revalidate';
+import { effectiveAttrs } from '../admin/ads-report/taxonomy-v2';
 import {
   ELEVATED_BOOST,
   LADDER_BOOST,
@@ -910,8 +911,49 @@ export class ProductsService {
       },
     });
 
+    // (۲۳-۱۲) گزینه‌های پویای «سایر» — متن آزاد فروشنده به لیست همان دسته می‌پیوندد
+    await this.recordCustomAttrOptions(
+      dto.v2Key ?? v2KeyForBuskol(sub.id, sub.category_name),
+      dto.features,
+    );
+
     this.cache.invalidateTag('products');
     return { id: product.id, status: product.status as string };
+  }
+
+  /** (۲۳-۱۲ خواستهٔ مالک) مقدار آزاد «سایر» → گزینهٔ پویای همان دسته:
+   *  متنِ خودِ فروشنده که به هیچ گزینهٔ رسمیِ ویژگی نمی‌خورد در جدول
+   *  CustomAttrOption ذخیره می‌شود تا از ثبت بعدی کنار گزینه‌های رسمیِ همان
+   *  بخش به‌صورت چیپ دیده شود و فیلترش هم کار کند؛ شمارش = تعداد آگهی‌هایی
+   *  که همین مقدار را نوشته‌اند. مقدار رسمی/«سایر»/طولانی ثبت نمی‌شود.
+   *  هیچ خطایی اینجا نباید ثبت/ویرایش آگهی را بند بیاورد */
+  private async recordCustomAttrOptions(
+    leafKey: string | null | undefined,
+    features: Array<{ key: string; value: string }> | undefined,
+  ) {
+    try {
+      if (!leafKey || !isTaxonomyKey(leafKey)) return;
+      if (!Array.isArray(features) || !features.length) return;
+      const attrs = effectiveAttrs(leafKey);
+      if (!attrs.length) return;
+      for (const f of features) {
+        if (!f || typeof f.key !== 'string' || typeof f.value !== 'string') continue;
+        const label = f.value.trim().replace(/\s+/g, ' ');
+        if (!label || label === 'سایر' || label.length > 40) continue;
+        const attr = attrs.find((a) => a.key === f.key || a.label === f.key);
+        if (!attr || attr.type === 'number') continue;
+        if (attr.options.some((o) => o.label === label || o.match.includes(label))) continue;
+        await this.prisma.customAttrOption.upsert({
+          where: {
+            categoryKey_attrKey_label: { categoryKey: leafKey, attrKey: attr.key, label },
+          },
+          create: { categoryKey: leafKey, attrKey: attr.key, label, count: 1 },
+          update: { count: { increment: 1 }, updatedAt: new Date() },
+        });
+      }
+    } catch {
+      /* گزینهٔ پویا جانبی است — آگهی در هر حالتی باید ثبت شود */
+    }
   }
 
   // ─── پنل ───────────────────────────────────────────────────────────────────
@@ -1344,6 +1386,12 @@ export class ProductsService {
         },
       });
     }
+
+    // (۲۳-۱۲) گزینه‌های پویای «سایر» — عین ثبت جدید؛ ویرایش هم لیست را تغذیه می‌کند
+    await this.recordCustomAttrOptions(
+      dto.v2Key ?? v2KeyForBuskol(sub.id, sub.category_name),
+      dto.features,
+    );
 
     this.cache.invalidateTag('products');
     this.cache.invalidateTag(`product:${dto.id}`);

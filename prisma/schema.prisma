@@ -2153,3 +2153,32 @@ model CrmWithdrawal {
   @@index([supporterId, createdAt])
 }
 
+
+// ─── گزینه‌های پویای «سایر» (۲۳-۱۲ خواستهٔ مالک) ─────────────────────────────
+//
+// کاربر در فرم ثبت آگهی وقتی گزینه‌ای که لیست ندارد را با «سایر» می‌نویسد
+// (مثل بسته‌بندی «جعبه فلزی» یا برند واقعی)، همان متن به‌عنوان گزینهٔ
+// کاربرمحورِ همان دسته ذخیره می‌شود و از ثبت آگهی بعدی به‌صورت چیپ کنار
+// گزینه‌های رسمی همان بخش دیده می‌شود — «اضافه کنن و بعد توی این قسمت
+// ظاهر بشه». شمارش = چند آگهی تا حالا همین مقدار را نوشته‌اند؛ مدیر
+// می‌تواند هر وقت خواست مقدار پرتکرار را به لیست رسمی تاکسونومی بیاورد
+// و رکورد را حذف کند. مقادیر گزافه/تبلیغاتی به‌مرور از دیتابیس پاک می‌شوند.
+model CustomAttrOption {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  /// کلید v2 برگِ ثبت‌کننده — مثل agri.fruit.apple
+  categoryKey String @map("category_key")
+  /// کلید ویژگی — مثل pack / brand / ctype
+  attrKey String @map("attr_key")
+  /// متن خودِ فروشنده (نرمال‌شده: trim + فاصله‌های تکراری)
+  label String
+  /// چند آگهی این مقدار را نوشته‌اند
+  count Int @default(1)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([categoryKey, attrKey, label])
+  @@index([categoryKey, attrKey, count])
+  @@map("custom_attr_options")
+}

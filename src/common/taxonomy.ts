@@ -13,7 +13,7 @@
  */
 
 import { BUSKOL_NAME_TO_V2, BUSKOL_TO_V2 } from '../admin/ads-report/buskol-map.generated';
-import { findTaxonomyNode, taxonomyPath } from '../admin/ads-report/taxonomy-v2';
+import { canonicalV2Key, findTaxonomyNode, taxonomyPath } from '../admin/ads-report/taxonomy-v2';
 
 // ─── نرمال‌سازی فارسی — هم‌ارغ ads-report.service (منبع واحد در common) ──────
 
@@ -57,9 +57,10 @@ export function isTaxonomyKey(value: string | undefined | null): value is string
   return Boolean(value) && findTaxonomyNode(value as string) !== null;
 }
 
-/** idهای باسکولِ زیر یک کلید v2 — خالی یعنی «گره بدون آگهی»، undefined یعنی کلید نامعتبر */
+/** idهای باسکولِ زیر یک کلید v2 — خالی یعنی «گره بدون آگهی»، undefined یعنی کلید نامعتبر
+ *  (۲۳-۱۲) کلیدهای قدیمیِ جابه‌جاشده (مثل agri.fruit.banana) هم به گرهٔ جدید می‌رسند */
 export function buskolIdsForKey(key: string): number[] | undefined {
-  return keyToBuskolIds.get(key);
+  return keyToBuskolIds.get(canonicalV2Key(key));
 }
 
 /** همهٔ idهای دارای نگاشت (عمومی برای گزارش‌ها) */

@@ -223,6 +223,7 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
             group: 'کیفیت و بسته‌بندی',
             options: [
               { label: 'تازه برداشت (نوبر)', match: ['تازه برداشت', 'نوبر', 'تازه'] },
+              { label: 'انبار معمولی', match: ['انبار'] },
               { label: 'سردخانه معمولی', match: ['سردخانه'] },
               { label: 'سردخانه اتمسفری', match: ['اتمسفری', 'اتمسفر'] },
             ],
@@ -353,10 +354,13 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
               { label: 'ندارد', match: [] },
             ],
           },
-          // ── بسته‌بندی میوه (۲۲-۱۲ — خواستهٔ مالک: «به ازای هر زیرگروه ویژگیها
-          //    اختصاصی شود تا با بازار منطبق باشد»؛ بشکه/گونی/پالت منطق
-          //    میوه نیست) — همان کلید pack یونیورسال، تعریف عمیق‌تر بر ریشه
-          //    مقدم است (effectiveAttrs) و همهٔ برگ‌های میوه همین لیست را می‌گیرند ──
+          // ── بسته‌بندی میوه (۲۲-۱۲ خواستهٔ مالک؛ ۲۳-۱۲ نهایی با تحقیق بازار
+          //    واقعی ایران: جعبه کارتنی رایج‌ترین، سبد پلاستیکی در ۳ سایز
+          //    (کوچک/متوسط/بزرگ)، جعبه چوبی (جامج) قدیمی و الان کم —
+          //    گونی/پالت/شرینک/بشکه منطق میوه نیست؛ کشاورزی که در ظرف
+          //    غیراستاندارد (مثل گونی) ریخته باید «سایر» بزند و خودش بنویسد) —
+          //    همان کلید pack یونیورسال، تعریف عمیق‌تر بر ریشه مقدم است
+          //    (effectiveAttrs) و همهٔ برگ‌های میوه همین لیست را می‌گیرند ──
           {
             key: 'pack',
             label: 'بسته‌بندی',
@@ -364,9 +368,11 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
             group: 'کیفیت و بسته‌بندی',
             options: [
               { label: 'فله (بدون بسته‌بندی)', match: ['فله'] },
-              { label: 'کارتن', match: ['کارتن'] },
-              { label: 'جامد', match: ['جامد', 'جامب'] },
-              { label: 'سبد', match: ['سبد'] },
+              { label: 'جعبه کارتنی (کارتن)', match: ['کارتن', 'جعبه کارتنی'] },
+              { label: 'جعبه چوبی (جامج)', match: ['جعبه چوبی', 'جامج', 'جامد', 'جامب'] },
+              { label: 'سبد پلاستیکی کوچک', match: ['سبد کوچک', 'سبد پلاستیکی کوچک'] },
+              { label: 'سبد پلاستیکی متوسط', match: ['سبد متوسط', 'سبد پلاستیکی متوسط'] },
+              { label: 'سبد پلاستیکی بزرگ', match: ['سبد بزرگ', 'سبد پلاستیکی بزرگ'] },
               { label: 'سایر', match: [] },
             ],
           },
@@ -562,7 +568,203 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
             ],
           },
           {
+            // ── گلابی — بهینه‌سازی نهایی (۲۳-۱۲؛ جدول تحقیقی مالک +
+            //    راستی‌آزمایی منابع نهالستانی و کلکسیون ژرم‌پلاسم کشور:
+            //    لوئیزبون/بیروتی/اسپادونا/ویلیامز = چهار تجاریِ در حال تکثیر؛
+            //    درگزی = درگزِ خراسان شمالی؛ پیغمبری=سردرودی=تبریزی (آذربایجان)؛
+            //    نطنزی/سبری = اصفهان؛ سه‌فصله/محمدعلی/سیف/فلسطینی = بومی) ──
             key: 'agri.fruit.pear', name: 'گلابی', example: 'درگزی',
+            attrs: [
+              {
+                key: 'ctype',
+                label: 'رقم گلابی',
+                hint: 'رقم‌های رایج بازار ایران؛ گلابی خارجی = «وارداتی»',
+                group: 'مشخصات کالا',
+                options: [
+                  { label: 'درگزی', match: ['درگزی', 'درگز'] },
+                  { label: 'کوشیا', match: ['کوشیا', 'کوشی'] },
+                  { label: 'لوئیزبون', match: ['لوئیزبون', 'لوئیز بون', 'لوئیس بون'] },
+                  { label: 'بیروتی', match: ['بیروتی'] },
+                  { label: 'اسپادونا', match: ['اسپادونا', 'اسپادانا', 'اسپادونه'] },
+                  { label: 'ویلیامز (دوشس)', match: ['ویلیامز', 'ویلیام', 'دوشس'] },
+                  { label: 'شاه‌میوه', match: ['شاه‌میوه', 'شاه میوه'] },
+                  { label: 'دم‌کج', match: ['دم‌کج', 'دم کج'] },
+                  { label: 'سه‌فصله', match: ['سه‌فصله', 'سه فصله'] },
+                  { label: 'محمدعلی', match: ['محمدعلی', 'محمد علی'] },
+                  { label: 'فلسطینی', match: ['فلسطینی'] },
+                  { label: 'سیف‌تبریز', match: ['سیف‌تبریز', 'سیف تبریز', 'سیف'] },
+                  { label: 'سبری', match: ['سبری', 'سیبری'] },
+                  { label: 'نطنزی', match: ['نطنزی', 'نطنز', 'طامه'] },
+                  { label: 'پیغمبری (سردرودی)', match: ['پیغمبری', 'سردرودی', 'تبریزی'] },
+                  { label: 'وارداتی', match: ['وارداتی', 'چینی', 'ایتالیایی'] },
+                ],
+              },
+              {
+                key: 'color',
+                label: 'رنگ پوست',
+                group: 'مشخصات کالا',
+                options: [
+                  { label: 'سبز', match: ['سبز'] },
+                  { label: 'زرد', match: ['زرد'] },
+                  { label: 'زردسبز', match: ['زردسبز', 'زرد سبز'] },
+                  { label: 'قرمز', match: ['قرمز'] },
+                  { label: 'دو رنگ', match: ['دو رنگ', 'دورنگ'] },
+                ],
+              },
+              {
+                // (۲۳-۱۲) مثل سیب: در گلابی قطر عددی همان «اندازه» است —
+                // تعریف برگ بر خانواده مقدم؛ کلید size حفظ شد تا دادهٔ قبلی
+                // features با همین کلید معنی‌دار بماند
+                key: 'size',
+                label: 'قطر میوه',
+                hint: 'سایز واقعی میوه در بازار',
+                group: 'مشخصات کالا',
+                type: 'number',
+                unit: 'میلی‌متر',
+                options: [],
+                bands: [
+                  { label: 'زیر ۵۵', to: 55 },
+                  { label: '۵۵ تا ۶۰', from: 55, to: 60 },
+                  { label: '۶۰ تا ۶۵', from: 60, to: 65 },
+                  { label: '۶۵ تا ۷۰', from: 65, to: 70 },
+                  { label: '۷۰ تا ۷۵', from: 70, to: 75 },
+                  { label: 'بالای ۷۵', from: 75 },
+                ],
+              },
+              {
+                key: 'fruit_weight',
+                label: 'وزن هر میوه',
+                group: 'مشخصات کالا',
+                type: 'number',
+                unit: 'گرم',
+                options: [],
+                bands: [
+                  { label: 'زیر ۱۵۰', to: 150 },
+                  { label: '۱۵۰ تا ۲۰۰', from: 150, to: 200 },
+                  { label: '۲۰۰ تا ۲۵۰', from: 200, to: 250 },
+                  { label: '۲۵۰ تا ۳۰۰', from: 250, to: 300 },
+                  { label: 'بالای ۳۰۰', from: 300 },
+                ],
+              },
+              {
+                key: 'rust',
+                label: 'زنگار پوست',
+                hint: 'زبری/لکهٔ قهوه‌ای روی پوست — معیار مهم کیفیت گلابی',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'صاف (بدون زنگار)', match: ['صاف', 'بدون زنگار'] },
+                  { label: 'زنگار کم', match: ['زنگار کم'] },
+                  { label: 'زنگار متوسط', match: ['زنگار متوسط'] },
+                  { label: 'زنگار زیاد', match: ['زنگار زیاد'] },
+                ],
+              },
+              {
+                key: 'firmness',
+                label: 'بافت گوشت',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'ترد', match: ['ترد'] },
+                  { label: 'سفت', match: ['سفت'] },
+                  { label: 'متوسط', match: [] },
+                  { label: 'نرم و کره‌ای', match: ['نرم', 'کره‌ای', 'کتری'] },
+                ],
+              },
+              {
+                key: 'grit',
+                label: 'احساس شنی در گوشت',
+                hint: 'سلول‌های سنگیِ زیر دندان — معیار مهم کیفیت گلابی ایرانی',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'ندارد', match: [] },
+                  { label: 'کم', match: [] },
+                  { label: 'متوسط', match: [] },
+                  { label: 'زیاد', match: ['شنی'] },
+                ],
+              },
+              {
+                key: 'juicy',
+                label: 'میزان آبداری',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'کم', match: [] },
+                  { label: 'متوسط', match: [] },
+                  { label: 'زیاد', match: ['آبدار'] },
+                ],
+              },
+              {
+                // (۲۳-۱۲) مثل سیب: بریکس = شیرینی عددی/آزمایشگاهی؛ چیپ
+                // «میزان شیرینی» سطح میوه را می‌پوشاند؛ کلید حفظ شد
+                key: 'sweetness',
+                label: 'درجه قند',
+                hint: 'بریکس — شاخص شیرینی',
+                group: 'کیفیت و بسته‌بندی',
+                type: 'number',
+                unit: 'بریکس',
+                options: [],
+                bands: [
+                  { label: 'زیر ۱۱', to: 11 },
+                  { label: '۱۱ تا ۱۳', from: 11, to: 13 },
+                  { label: '۱۳ تا ۱۵', from: 13, to: 15 },
+                  { label: 'بالای ۱۵', from: 15 },
+                ],
+              },
+              {
+                key: 'pack_weight',
+                label: 'وزن هر بسته',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: '۵ کیلوگرم', match: ['۵ کیلو', '5 کیلو', '5kg'] },
+                  { label: '۱۰ کیلوگرم', match: ['۱۰ کیلو', '10 کیلو', '10kg'] },
+                  { label: '۱۲ کیلوگرم', match: ['۱۲ کیلو', '12 کیلو', '12kg'] },
+                  { label: '۱۵ کیلوگرم', match: ['۱۵ کیلو', '15 کیلو', '15kg'] },
+                  { label: '۲۰ کیلوگرم', match: ['۲۰ کیلو', '20 کیلو', '20kg'] },
+                ],
+              },
+              {
+                // (۲۳-۱۲) وابستگی سطح ویژگی — فقط وقتی دیده می‌شود که
+                // «وضعیت نگهداری» سردخانه باشد (خواستهٔ مالک: عدد روز/ماه)
+                key: 'cold_days',
+                label: 'مدت نگهداری در سردخانه',
+                group: 'کیفیت و بسته‌بندی',
+                type: 'number',
+                unit: 'روز',
+                options: [],
+                when: { key: 'state', any: ['سردخانه معمولی', 'سردخانه اتمسفری'] },
+                bands: [
+                  { label: 'زیر ۳۰', to: 30 },
+                  { label: '۳۰ تا ۶۰', from: 30, to: 60 },
+                  { label: '۶۰ تا ۹۰', from: 60, to: 90 },
+                  { label: 'بالای ۹۰', from: 90 },
+                ],
+              },
+              {
+                key: 'export_ok',
+                label: 'مناسب صادرات',
+                group: 'کیفیت و بسته‌بندی',
+                options: [
+                  { label: 'بله', match: ['صادراتی', 'صادرات'] },
+                  { label: 'خیر', match: [] },
+                ],
+              },
+              {
+                // (۲۳-۱۲) مناطق گلابی‌خیز راستی‌آزمایی‌شده: دماوند/ارومیه/
+                // سنندج/خراسان(درگز) از منابع باغدارانه؛ نطنز = خاستگاه رقم
+                // نطنزی (کاشان/گیلانِ جدول مالک از نتایج «گلاب» بود و حذف شد)
+                key: 'region',
+                label: 'منطقه تولید',
+                hint: 'مناطق معروف گلابی ایران؛ خارجی = «وارداتی»',
+                group: 'تولید و مبدأ',
+                options: [
+                  { label: 'ارومیه', match: ['ارومیه'] },
+                  { label: 'دماوند', match: ['دماوند'] },
+                  { label: 'سمیرم', match: ['سمیرم'] },
+                  { label: 'نطنز (اصفهان)', match: ['نطنز', 'نطنزی', 'اصفهان'] },
+                  { label: 'سنندج', match: ['سنندج'] },
+                  { label: 'خراسان (درگز)', match: ['خراسان', 'درگز'] },
+                  { label: 'وارداتی', match: ['وارداتی', 'چینی', 'ایتالیایی'] },
+                ],
+              },
+            ],
           },
           { key: 'agri.fruit.quince', name: 'به', example: 'درجه یک' },
           { key: 'agri.fruit.peach', name: 'هلو و شلیل', example: 'درجه یک' },
@@ -591,14 +793,30 @@ export const TAXONOMY_V2_ROOTS: TaxonomyNode[] = [
           {
             key: 'agri.fruit.kiwi', name: 'کیوی', example: 'هایوارد',
           },
-          {
-            key: 'agri.fruit.banana', name: 'موز', example: 'هندی',
-          },
-          { key: 'agri.fruit.mango', name: 'انبه', example: 'پاکستانی' },
-          { key: 'agri.fruit.pineapple', name: 'آناناس', example: 'درجه یک' },
           { key: 'agri.fruit.olive', name: 'زیتون', example: 'طارم' },
           {
             key: 'agri.fruit.date', name: 'خرما', example: 'مضافتی',
+          },
+          {
+            // (۲۳-۱۲ خواستهٔ مالک) میوه‌های استوایی — گروه جدید زیر میوه؛
+            // موز/آناناس/انبه از فرزندان مستقیم میوه به اینجا منتقل شدند —
+            // کلیدهای قدیمی با LEGACY_V2_KEY_ALIASES (همین فایل) و ریدایرکت
+            // ۳۰۸ فرانت زنده‌اند؛ ارث‌بری بسته‌بندی میوه/رسیدگی/معامله/سر
+            // باغ از agri.fruit به فرزندان استوایی هم ادامه دارد؛ آووکادو
+            // هرچند نیمه‌استوایی است در بازار غیربومی ایران همین‌جا می‌نشیند
+            key: 'agri.fruit.tropical', name: 'میوه‌های استوایی',
+            children: [
+              { key: 'agri.fruit.tropical.banana', name: 'موز', example: 'وارداتی اکوادور' },
+              { key: 'agri.fruit.tropical.mango', name: 'انبه', example: 'پاکستانی' },
+              { key: 'agri.fruit.tropical.pineapple', name: 'آناناس', example: 'وارداتی' },
+              { key: 'agri.fruit.tropical.avocado', name: 'آووکادو', example: 'هاس' },
+              { key: 'agri.fruit.tropical.coconut', name: 'نارگیل', example: 'وارداتی' },
+              { key: 'agri.fruit.tropical.papaya', name: 'پاپایا', example: 'وارداتی' },
+              { key: 'agri.fruit.tropical.lychee', name: 'لیچی', example: 'وارداتی' },
+              { key: 'agri.fruit.tropical.passionfruit', name: 'ماراکویا (پشن‌فروت)', example: 'وارداتی' },
+              { key: 'agri.fruit.tropical.guava', name: 'گوانا', example: 'وارداتی' },
+              { key: 'agri.fruit.tropical.dragon', name: 'اژدر (دراگون‌فروت)', example: 'وارداتی' },
+            ],
           },
         ],
       },
@@ -1919,27 +2137,43 @@ export function flattenTaxonomy(roots: TaxonomyNode[] = TAXONOMY_V2_ROOTS): Flat
   return out;
 }
 
+/** کلیدهای قدیمی که جابه‌جا شده‌اند (۲۳-۱۲: موز/آناناس/انبه به گروه
+ *  استوایی منتقل شدند) — resolveSlug و لینک‌های ایندکس‌شدهٔ قدیمی با
+ *  این نگاشت شفاف به گرهٔ جدید می‌رسند؛ فرانت هم همین را دارد تا ۳۰۸ بزند */
+export const LEGACY_V2_KEY_ALIASES: Readonly<Record<string, string>> = {
+  'agri.fruit.banana': 'agri.fruit.tropical.banana',
+  'agri.fruit.mango': 'agri.fruit.tropical.mango',
+  'agri.fruit.pineapple': 'agri.fruit.tropical.pineapple',
+};
+
+/** کلید قدیمی → کلید فعلی (ناشناخته = خودش) */
+export function canonicalV2Key(key: string): string {
+  return LEGACY_V2_KEY_ALIASES[key] ?? key;
+}
+
 /** کلیدهای معتبر تاکسونومی */
 export function validTaxonomyKeys(): Set<string> {
   return new Set(flattenTaxonomy().map((n) => n.key));
 }
 
-/** گره با کلید داده‌شده (یا null) */
+/** گره با کلید داده‌شده (یا null) — کلیدهای قدیمی هم به گرهٔ جدید می‌رسند */
 export function findTaxonomyNode(key: string): FlatTaxonomyNode | null {
-  return flattenTaxonomy().find((n) => n.key === key) ?? null;
+  return flattenTaxonomy().find((n) => n.key === canonicalV2Key(key)) ?? null;
 }
 
 /** کلید خود گره + همهٔ فرزندان — با پیشوند نقطه‌گذر */
 export function taxonomySubtreeKeys(key: string): string[] {
-  const prefix = `${key}.`;
+  const k = canonicalV2Key(key);
+  const prefix = `${k}.`;
   return flattenTaxonomy()
-    .filter((n) => n.key === key || n.key.startsWith(prefix))
+    .filter((n) => n.key === k || n.key.startsWith(prefix))
     .map((n) => n.key);
 }
 
 /** زنجیرهٔ اتریبیوت‌های مؤثر روی یک گره — از ریشه تا خود گره (ارث‌بری) */
 export function effectiveAttrs(key: string): TaxonomyAttr[] {
-  const chain = flattenTaxonomy().filter((n) => key === n.key || key.startsWith(`${n.key}.`));
+  const cKey = canonicalV2Key(key);
+  const chain = flattenTaxonomy().filter((n) => cKey === n.key || cKey.startsWith(`${n.key}.`));
   // (۲۲-۱۲) کلید تکراری = اتریبیوت عمومیِ خانواده + نسخهٔ تخصصیِ برگ
   // (مثل pack یونیورسال و pack میوه‌ای) — «تعریف» برگ بر خانواده مقدم است
   // ولی «جای» هر کلید = اولین ظهور در سطح عمومی‌تر؛ نتیجه: ترتیب از عمومی
@@ -1964,7 +2198,8 @@ export function effectiveAttrs(key: string): TaxonomyAttr[] {
 
 /** مسیر نمایشی نام‌ها — مثل «کشاورزی و باغبانی ← حبوبات ← نخود» */
 export function taxonomyPath(key: string): string[] {
+  const k = canonicalV2Key(key);
   return flattenTaxonomy()
-    .filter((n) => key === n.key || key.startsWith(`${n.key}.`))
+    .filter((n) => k === n.key || k.startsWith(`${n.key}.`))
     .map((n) => n.name);
 }
