@@ -24,6 +24,7 @@ import type {
   UpdateMyProductDto,
 } from './dto';
 import { effectivePakageType, FREE_PRODUCT_CAPACITY } from '../packages/packages.service';
+import { notifyProductChanged } from '../common/web-revalidate';
 import {
   ELEVATED_BOOST,
   LADDER_BOOST,
@@ -657,18 +658,27 @@ export class ProductsService {
 
   // ─── جزئیات ────────────────────────────────────────────────────────────────
 
-  /** POST /products/getProductById — عمومی (confirmed).
+  /** POST /products/getProductById — عمومی.
    *  شمارش بازدید اینجا نیست — SSR/ISR با کش صدا زده می‌شود و خزنده/پیش‌رندر
-   *  چندباره می‌شمارد؛ بازدید واقعی از ping کلاینت → reportView ثبت می‌شود. */
+   *  چندباره می‌شمارد؛ بازدید واقعی از ping کلاینت → reportView ثبت می‌شود.
+   *  (۲۲-۱۲ خواستهٔ مالک — سئو) آگهیِ حذف‌شده یا «عدم‌نمایش» هم برگردانده می‌شود
+   *  تا ورودی گوگل به‌جای ۴۰۴، صفحهٔ آگهی + بنر توضیح («این محصول توسط
+   *  فروشنده حذف/غیرفعال شده است…») ببیند؛ رتبهٔ صفحه حفظ و کاربر به
+   *  محصولات مشابه هدایت می‌شود. pending/rejected همچنان ۴۰۴ می‌مانند و
+   *  تماس/چت هم برای آگهیِ پنهان از مسیر خودش بسته است. */
   async getProductById(id: number) {
     return this.cache.wrap(
       `product:${id}`,
       { ttlMs: TTL.MINUTE, tags: ['products', `product:${id}`] },
       async () => {
         const p = await this.prisma.product.findFirst({
-          where: { id, status: 'confirmed', ownerPaused: false, ...(await this.activeUsers.activeUserWhere()) },
+          where: { id, ...(await this.activeUsers.activeUserWhere()) },
         });
         if (!p) {
+          throw AppError.notFound('محصول یافت نشد.');
+        }
+        // فقط confirmed و deleted برای عمومی معنا دارند؛ در انتظار/ردشده ۴۰۴
+        if (p.status !== 'confirmed' && p.status !== 'deleted') {
           throw AppError.notFound('محصول یافت نشد.');
         }
         const gallery = await this.uploads.galleryMap([id]);
@@ -1197,8 +1207,9 @@ export class ProductsService {
    *  می‌شوند — فرایند دعوت بدون گام ایمپورت است؛ فروشنده مستقیم و حاضر
    *  کالاهایش را می‌بیند و قیمت/موجودی‌شان را به‌روز می‌کند. */
   async getMyProducts(userId: string) {
-    // همه وضعیت‌ها (حتی حذف‌شده) — تب «حذف شده» باید ردیف‌ها را هم نشان دهد،
-    // نه فقط شمارنده را (باگ ۲۸-۱۰-۲۰۲۶: تب حذف‌شده همیشه خالی بود).
+    // همه وضعیت‌ها (حتی حذف‌شده) — ردیف‌های حذف‌شده دیگر در پنل نمایش
+    // داده نمی‌شوند (۲۲-۱۲: تب «حذف شده» حذف شد) ولی برای سازگاری پاسخ و
+    // محاسبهٔ ظرفیت سمت کلاینت (status !== 'deleted') همان‌طور برمی‌گردند.
     // ظرفیت سمت کلاینت با فیلتر status !== 'deleted' محاسبه می‌شود.
     const rows = await this.prisma.product.findMany({
       where: { userId },
@@ -1481,13 +1492,17 @@ export class ProductsService {
     });
     this.cache.invalidateTag('products');
     this.cache.invalidateTag(`product:${dto.id}`);
+    // تأیید/رد ادمین هم نمای عمومی همان آگهی را عوض می‌کند — فرانت فوری تازه شود
+    notifyProductChanged(dto.id);
     return { id: updated.id, status: updated.status };
   }
 
-  /** POST /products/deleteMyProduct — حذف نرم (تب «حذف شده» عین پاسکال)؛
+  /** POST /products/deleteMyProduct — حذف نرم (۲۲-۱۲: بدون تب پنل؛ از نظر
+   *  فروشنده/بازار حذف است و فقط سوابقش نزد آیمچ می‌ماند)؛
    *  سوابق قیمت/موجودی/حداقل فروش در ProductEditHistory می‌ماند تا در موارد
    *  اختلاف قابل رجوع باشد (خواسته مالک ۳-۱۱ — فروشنده‌ای که بعد از فروش
-   *  آگهی را حذف کند، تاریخ از بین نمی‌رود). */
+   *  آگهی را حذف کند، تاریخ از بین نمی‌رود). صفحهٔ عمومی آگهی (ورودی گوگل)
+   *  حذف نمی‌شود؛ بنر «حذف شده» + محصولات مشابه نشان می‌دهد (سئو حفظ). */
   async deleteMyProduct(user: AuthUser, id: number) {
     const p = await this.prisma.product.findUnique({ where: { id } });
     if (!p || p.userId !== user.id) throw AppError.notFound('محصول یافت نشد.');
@@ -1509,6 +1524,8 @@ export class ProductsService {
     });
     this.cache.invalidateTag('products');
     this.cache.invalidateTag(`product:${id}`);
+    // فرانت هم بلافاصله تازه کند — صفحهٔ عمومی آگهی از این پس بنر «حذف شده» نشان می‌دهد
+    notifyProductChanged(id);
     return { ok: true as const };
   }
 
@@ -1521,7 +1538,7 @@ export class ProductsService {
     const p = await this.prisma.product.findUnique({ where: { id: dto.id } });
     if (!p || p.userId !== user.id) throw AppError.notFound('محصول یافت نشد.');
     if (p.status === 'deleted') {
-      throw AppError.badRequest('آگهی حذف‌شده قابل نمایش نیست — اول از تب «حذف شده» آن را بازیابی کنید.', 'DELETED');
+      throw AppError.badRequest('آگهی حذف‌شده قابل نمایش نیست.', 'DELETED');
     }
     const ownerPaused = !dto.visible;
     if (p.ownerPaused === ownerPaused) return { id: p.id, ownerPaused };
@@ -1542,6 +1559,8 @@ export class ProductsService {
     });
     this.cache.invalidateTag('products');
     this.cache.invalidateTag(`product:${dto.id}`);
+    // فرانت هم بلافاصله تازه کند — به‌روزرسانی فوری نمای عمومی (کش Next)
+    notifyProductChanged(dto.id);
     return { id: updated.id, ownerPaused };
   }
 
@@ -1566,9 +1585,13 @@ export class ProductsService {
     if (dto.id != null) {
       const product = await this.prisma.product.findUnique({
         where: { id: dto.id },
-        select: { id: true, userId: true, status: true },
+        select: { id: true, userId: true, status: true, ownerPaused: true },
       });
-      if (!product || product.status !== 'confirmed') throw AppError.notFound('آگهی یافت نشد.');
+      // (۲۲-۱۲) آگهیِ «عدم‌نمایش» هم مثل حذف‌شده شماره نمی‌دهد: مالکش
+      // خودش آن را از دید کنار گذاشته — تماس ناگهانی نقض عمد اوست
+      if (!product || product.status !== 'confirmed' || product.ownerPaused === true) {
+        throw AppError.notFound('آگهی یافت نشد.');
+      }
       sellerId = product.userId;
       productId = product.id;
     } else if (dto.userName?.trim()) {

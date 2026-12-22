@@ -420,8 +420,10 @@ export class AdsReportService {
       }> => {
         // select خام — findMany مثل mapRows لیست، سندهای بی‌فیلد را هم
         // برمی‌گرداند (groupBy اسنادِ فاقد فیلد را می‌انداخت = ریشهٔ بگ)
+        // (۲۲-۱۲) «عدم نمایش» هم مثل وضعیت‌های غیر confirmed از شمارش کنار
+        // است — عدد هر گره عین همان چیزی است که لیستِ همان گره نشان می‌دهد
         const rows = await this.prisma.product.findMany({
-          where: { status: 'confirmed' },
+          where: { status: 'confirmed', ownerPaused: false },
           select: { subCategoryId: true, categoryId: true },
         });
 
@@ -654,8 +656,11 @@ export class AdsReportService {
     // «base» عمداً فاقد بازه‌ها و گاردهای سورت است: بازه‌ها در مسیر SQL به
     // whereٔ لیست می‌روند و در مسیر اتریبیوتی در حافظه اعمال می‌شوند؛ گاردهای
     // «قیمت/حجم تعیین‌نشده» فقط ترتیبِ لیست را صاف می‌کنند و نباید شمارش فاست را خراب کنند
+    // (۲۲-۱۲ باگ: «عدم نمایش» فیلتر نشده بود و آگهیِ پنهان‌شدهٔ مالک هنوز در
+    // بازار دیده می‌شد — شرطِ عمدِ او باید همه‌جا رعایت شود)
     const base: Prisma.ProductWhereInput[] = [
       { status: 'confirmed' },
+      { ownerPaused: false },
       ...(dto.provinceId ? [{ provinceId: dto.provinceId }] : []),
       ...(dto.cityId ? [{ cityId: dto.cityId }] : []),
     ];
@@ -1198,6 +1203,7 @@ export class AdsReportService {
           _count: { _all: true },
           where: {
             status: 'confirmed',
+            ownerPaused: false,
             OR: [{ subCategoryId: { in: nodeIds } }, { categoryId: { in: nodeIds } }],
           },
           orderBy: { _count: { unit: 'desc' } },

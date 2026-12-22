@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.module';
 import { CacheService } from '../../common/cache/cache.module';
 import { AppError } from '../../common/errors/app-error';
+import { notifyProductChanged } from '../../common/web-revalidate';
 import { CategoriesService } from '../../categories/categories.service';
 import { LocationsService } from '../../locations/locations.service';
 import { UploadsService } from '../../uploads/uploads.service';
@@ -412,9 +413,12 @@ export class AdminProductsService {
     return files.map((f) => f.url);
   }
 
-  /** ابطال کش لیست عمومی + جزئیات همان آگهی */
+  /** ابطال کش لیست عمومی + جزئیات همان آگهی — به‌علاوه فرانت: هر جهش ادمین
+   *  (حذف/وضعیت/نردبان/عکس) نمای عمومی همان آگهی را عوض می‌کند، پس وبهوک
+   *  ابطال کش Next (on-demand revalidation) هم fire-and-forget صدا می‌شود. */
   private bustCaches(id: number): void {
     this.cache.invalidateTag('products');
     this.cache.invalidateTag(`product:${id}`);
+    notifyProductChanged(id);
   }
 }

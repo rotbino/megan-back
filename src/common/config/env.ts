@@ -241,3 +241,13 @@ export const zibal = Object.freeze({
   /** دامنهٔ عمومی سایت — callbackUrl و ریدایرکت به صفحهٔ نتیجه */
   WEB_URL: (process.env.PUBLIC_WEB_URL ?? 'https://imach.ir').replace(/\/+$/, ''),
 });
+
+// ─── فرانت مگان‌وب + راز وبهوک ابطال کش (on-demand revalidation — ۲۲-۱۲) ────
+// بعد از حذف/«عدم نمایش»/تغییر وضعیت آگهی، بک‌اند POST /api/revalidate فرانت
+// را صدا می‌زند تا صفحهٔ عمومی همان آگهی بلافاصله تازه شود (رفع شکایت مالک:
+// «آگهی حذف شده بود ولی انگار کش‌شده دوباره نمایش داده می‌شد»). پیش‌فرض‌ها
+// بدون هیچ .envی روی سرور کار می‌کنند؛ با متغیرهای زیر قابل بازنویسی‌اند.
+export const web = Object.freeze({
+  URL: (process.env.PUBLIC_WEB_URL ?? 'https://imach.ir').replace(/\/+$/, ''),
+  REVALIDATE_SECRET: process.env.REVALIDATE_SECRET ?? 'megan-revalidate',
+});

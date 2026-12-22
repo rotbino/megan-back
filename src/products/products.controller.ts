@@ -150,7 +150,7 @@ export class ProductsController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @Post('deleteMyProduct')
-  @ApiOperation({ summary: 'حذف نرم آگهی (تب «حذف شده») — عین پاسکال' })
+  @ApiOperation({ summary: 'حذف نرم آگهی (۲۲-۱۲: بدون تب پنل؛ صفحهٔ عمومی برای سئو بنر «حذف شده» می‌گیرد)' })
   async deleteMyProduct(@CurrentUser() user: AuthUser, @Body() dto: DeleteMyProductDto) {
     return ok(await this.products.deleteMyProduct(user, dto.id), 'آگهی حذف شد.');
   }
