@@ -76,15 +76,42 @@ export const BRAND_BOOKS: BrandBook[] = [
   makeBrandBook('violet', 'بنفش', '#7c3aed'),
   makeBrandBook('rose', 'رز طلایی', '#be3455'),
   makeBrandBook('slate', 'خاکستری-آبی اداری', '#475569'),
+  // (۲۴-۱۲ خواستهٔ مالک) «قرمز دیوار» و «قرمز» اضافه شدند
+  makeBrandBook('divar', 'قرمز دیوار', '#a6234f'),
+  makeBrandBook('red', 'قرمز کلاسیک', '#dc2626'),
 ];
 
 export const DEFAULT_BRAND_KEY = 'blue';
 
-export function brandBookByKey(key: string | null | undefined): BrandBook {
-  return BRAND_BOOKS.find((b) => b.key === key) ?? BRAND_BOOKS[0];
+/** پیشوند رنگ دلخواه — «custom:#RRGGBB» (۲۴-۱۲ خواستهٔ مالک: امکان انتخاب
+ *  رنگ دلخواه). سرویس با makeBrandBook از همان رنگ پالت کامل می‌سازد؛
+ *  نرمال‌سازی هگز را اعتبارسنجی می‌کند. */
+export const CUSTOM_PREFIX = 'custom:';
+
+export function isCustomBrandKey(key: string): boolean {
+  return key.startsWith(CUSTOM_PREFIX);
 }
 
-/** نرمال‌سازی مقدار ذخیره‌شده در SiteSetting */
+/** هگز معتبر ۶رقمی → '#RRGGBB' کوچک؛ بی‌اعتبار → null */
+export function normalizeCustomHex(raw: unknown): string | null {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  const m = /^#?([0-9a-fA-F]{6})$/.exec(s);
+  return m ? `#${m[1].toLowerCase()}` : null;
+}
+
+/** برندبوکِ کلید دلخواه — از هگز ساخته می‌شود؛ بی‌اعتبار → null */
+export function customBrandBook(key: string): BrandBook | null {
+  if (!isCustomBrandKey(key)) return null;
+  const hex = normalizeCustomHex(key.slice(CUSTOM_PREFIX.length));
+  return hex ? makeBrandBook(key, 'رنگ دلخواه', hex) : null;
+}
+
+export function brandBookByKey(key: string | null | undefined): BrandBook {
+  const k = typeof key === 'string' ? key : '';
+  return customBrandBook(k) ?? BRAND_BOOKS.find((b) => b.key === k) ?? BRAND_BOOKS[0];
+}
+
+/** نرمال‌سازی مقدار ذخیره‌شده در SiteSetting — کتاب شناخته‌شده یا دلخواه معتبر */
 export function normalizeBrandTheme(raw: unknown): { key: string } {
   const key = typeof raw === 'string' ? raw.trim() : '';
   return { key: brandBookByKey(key).key };

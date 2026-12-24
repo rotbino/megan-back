@@ -1913,11 +1913,11 @@ export class ImporterService {
         // مهر غایب = مقدار موجود حفظ می‌شود (null ننویس — کارت به مهر قدیمی
         // تکیه می‌کند)
         ...(priceUpdatedAt ? { priceUpdatedAt } : {}),
-        // پنجرهٔ اعتبار ۳روزه برای آگهی پاسکالی بی‌معناست — قیمتش ماه‌ها/سال‌ها
-        // قدیمی است و بج «قیمت منقضی شده» پنل بلافاصله می‌افتاد؛ کهنگی عمومی
-        // با متن قرمز «بیش از یک ماه آپدیت نشده» در صفحهٔ آگهی گفته می‌شود.
-        // با اولین ویرایش واقعی فروشنده، پنجرهٔ انتخابی خودش فعال می‌شود.
-        priceValidityDays: 3650,
+        // (۲۴-۱۲ خواستهٔ مالک) اعتبار پیش‌فرض ۱۵ روز — نه ۳ روز نه ۱۰ سال:
+        // قیمت ایمپورت‌شدهٔ پاسکال اگر ۱۵ روز از مهرش بگذرد، برچسب «ممکن
+        // است به روز نباشد» می‌خورد. با اولین ویرایش واقعی فروشنده، پنجرهٔ
+        // انتخابی خودش (۱ تا ۱۵ روز) فعال می‌شود.
+        priceValidityDays: 15,
         categoryId,
         subCategoryId: m.sub_category_id,
         unit: m.unit || 'کیلوگرم',
@@ -1939,7 +1939,8 @@ export class ImporterService {
         slug: `فروش-عمده-${name}-${m.id}`,
         description,
         priceUpdatedAt: priceUpdatedAt ?? updatedAt,
-        priceValidityDays: 3650,
+        // (۲۴-۱۲ خواستهٔ مالک) ۱۵ روز پیش‌فرض برای آگهی ایمپورت‌شده
+        priceValidityDays: 15,
         categoryId,
         subCategoryId: m.sub_category_id,
         unit: m.unit || 'کیلوگرم',

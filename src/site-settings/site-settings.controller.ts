@@ -5,13 +5,20 @@ import { AdminJwtAuthGuard } from '../admin/admin-auth/admin-jwt.guard';
 import { AdminId } from '../admin/admin-auth/admin-auth.controller';
 import { SiteSettingsService } from './site-settings.service';
 import { ok } from '../common/api-response';
-import { IsIn, IsOptional, IsString } from 'class-validator';
+import { IsOptional, IsString, Matches } from 'class-validator';
 
-/** انتخاب برندبوک — admin/site-settings/setBrandTheme */
+/** انتخاب برندبوک — admin/site-settings/setBrandTheme
+ *  (۲۴-۱۲) کلید دلخواه «custom:#RRGGBB» پذیرفته می‌شود — کتاب شناخته‌شده یا
+ *  هگز معتبر؛ نامعتبر → نرمالایزر به blue برمی‌گردد. */
 class SetBrandThemeDto {
   @IsOptional()
   @IsString()
-  @IsIn(['blue', 'gold', 'amber', 'teal', 'green', 'violet', 'rose', 'slate'])
+  @Matches(/^custom:#[0-9a-fA-F]{6}$/, { message: 'رنگ دلخواه باید به شکل custom:#RRGGBB باشد.' })
+  custom?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^(blue|gold|amber|teal|green|violet|rose|slate|divar|red)$/)
   key?: string;
 }
 
@@ -60,6 +67,7 @@ export class AdminSiteSettingsController {
   async setBrandTheme(@AdminId() adminId: string, @Body() dto: SetBrandThemeDto) {
     // (۲۴-۱۲) updatedBy ستون ObjectId است — رشتهٔ ثابت «admin» خطای
     // Malformed ObjectID می‌داد؛ id واقعی ادمینِ احرازشده پاس می‌شود.
-    return ok(await this.settings.setBrandTheme(dto.key, adminId));
+    // کلید دلخواه custom:#hex یا کلید کتاب شناخته‌شده — سرویس نرمال می‌کند.
+    return ok(await this.settings.setBrandTheme(dto.custom ?? dto.key, adminId));
   }
 }

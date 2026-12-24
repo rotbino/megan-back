@@ -218,7 +218,7 @@ export class CreateProductDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(30, { message: 'اعتبار قیمت حداکثر ۳۰ روز می‌تواند باشد.' })
+  @Max(15, { message: 'اعتبار قیمت حداکثر ۱۵ روز می‌تواند باشد.' })
   priceValidityDays?: number;
 
   @IsString()
@@ -413,7 +413,7 @@ export class BulkPriceItemDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(30, { message: 'اعتبار قیمت حداکثر ۳۰ روز می‌تواند باشد.' })
+  @Max(15, { message: 'اعتبار قیمت حداکثر ۱۵ روز می‌تواند باشد.' })
   priceValidityDays?: number;
 }
 
@@ -435,7 +435,7 @@ export class UpdateMyPriceDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(30, { message: 'اعتبار قیمت حداکثر ۳۰ روز می‌تواند باشد.' })
+  @Max(15, { message: 'اعتبار قیمت حداکثر ۱۵ روز می‌تواند باشد.' })
   priceValidityDays?: number;
 }
 

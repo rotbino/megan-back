@@ -2171,7 +2171,8 @@ export class AtlasTransferService implements OnModuleInit {
           stock: ad.availableQuantity ?? 0,
           min_sale_amount: ad.minQuantity ?? 0,
           min_sale_price: ad.unitPrice ?? 0,
-          price_validity_days: 3650,
+          // (۲۴-۱۲ خواستهٔ مالک) ۱۵ روز پیش‌فرض — نه ۱۰ سال؛ کهنه = برچسب «ممکن است به روز نباشد»
+          price_validity_days: 15,
           price_updated_at: ad.updatedAt instanceof Date ? ad.updatedAt : new Date(),
           status: 'confirmed',
           is_ladder: false,

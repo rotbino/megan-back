@@ -702,7 +702,8 @@ export class DaymatService {
       stock: ad.availableQuantity ?? 0,
       minSaleAmount: ad.minQuantity ?? 0,
       minSalePrice: ad.unitPrice ?? 0,
-      priceValidityDays: 3650,
+      // (۲۴-۱۲ خواستهٔ مالک) ۱۵ روز پیش‌فرض — نه ۱۰ سال؛ کهنه = برچسب «ممکن است به روز نباشد»
+      priceValidityDays: 15,
       priceUpdatedAt,
       ...(features.length ? { features: features as unknown as Prisma.InputJsonValue } : {}),
       status: 'confirmed',

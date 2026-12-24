@@ -82,7 +82,7 @@ const NATURAL_ORDER: Prisma.ProductOrderByWithRelationInput[] = [
 /** قیمت معتبر است؟ — مهر قیمت هست و پنجرهٔ اعتبارش نگذشته (۲۴-۱۲) */
 const isPriceFresh = (p: { priceUpdatedAt: Date | null; priceValidityDays?: number | null }): boolean =>
     p.priceUpdatedAt
-      ? Date.now() <= new Date(p.priceUpdatedAt).getTime() + (p.priceValidityDays ?? 3) * DAY_MS
+      ? Date.now() <= new Date(p.priceUpdatedAt).getTime() + (p.priceValidityDays ?? 15) * DAY_MS
       : false;
 
 /** رتبهٔ بستهٔ سورت طبیعی (کوچک‌تر = بالاتر): [fresh, ladder, elevated] */
@@ -132,7 +132,7 @@ interface ActivitySignals {
  *  اعتبار گذشته باشد ⇒ منقضی. آگهی‌های قدیمیِ بدون مهر منقضی فرض نمی‌شوند. */
 const isPriceExpired = (p: { priceUpdatedAt: Date | null; priceValidityDays?: number | null }): boolean =>
   p.priceUpdatedAt
-    ? Date.now() > new Date(p.priceUpdatedAt).getTime() + (p.priceValidityDays ?? 3) * DAY_MS
+    ? Date.now() > new Date(p.priceUpdatedAt).getTime() + (p.priceValidityDays ?? 15) * DAY_MS
     : false;
 
 /** اسنپ‌شات فیلدهای حساسِ تاریخچه — قیمت/حداقل فروش/موجودی (خواسته مالک ۳-۱۱) */
@@ -931,7 +931,7 @@ export class ProductsService {
         minSaleAmount: dto.minSaleAmount,
         minSalePrice: dto.minSalePrice,
         // اعتبار قیمت (۷-۱۱ دور هفدهم) — پیش‌فرض ۳ روز؛ مهر تغییر قیمت = الان
-        priceValidityDays: dto.priceValidityDays ?? 3,
+        priceValidityDays: dto.priceValidityDays ?? 15,
         priceUpdatedAt: new Date(),
         features: (dto.features ?? []) as unknown as object,
         // (۲۸-۱۱ دور ۵) شرایط معاملهٔ عمده — فیلتر پیشرفته همین‌ها را فیلتر می‌کند؛
@@ -1401,7 +1401,7 @@ export class ProductsService {
         minSalePrice: dto.minSalePrice,
         // اعتبار قیمت (۷-۱۱ دور هفدهم): همیشه از فرم می‌آید (پیش‌فرض ۳)؛
         // مهر تغییر قیمت فقط وقتی تازه می‌شود که خود قیمت واقعاً عوض شده باشد
-        priceValidityDays: dto.priceValidityDays ?? p.priceValidityDays ?? 3,
+        priceValidityDays: dto.priceValidityDays ?? p.priceValidityDays ?? 15,
         ...(dto.minSalePrice !== p.minSalePrice ? { priceUpdatedAt: new Date() } : {}),
         features: (dto.features ?? []) as unknown as object,
         // (۲۸-۱۱ دور ۵) شرایط معامله — مثل بقیهٔ فیلدهای فرم از فرانت می‌آید؛
@@ -1478,7 +1478,7 @@ export class ProductsService {
       const p = byId.get(it.id);
       if (!p) continue; // آگهی خودم نیست/حذف شده — بی‌صدا رد
       // اعتبار ارسال‌شده = همان مقدار قبلی وقتی کلاینت تغییرش نداده است
-      const nextValidity = it.priceValidityDays ?? p.priceValidityDays ?? 3;
+      const nextValidity = it.priceValidityDays ?? p.priceValidityDays ?? 15;
       if (
         p.minSalePrice === it.minSalePrice &&
         p.stock === it.stock &&
@@ -1540,7 +1540,7 @@ export class ProductsService {
       where: { id: dto.id },
       data: {
         minSalePrice: dto.minSalePrice,
-        priceValidityDays: dto.priceValidityDays ?? p.priceValidityDays ?? 3,
+        priceValidityDays: dto.priceValidityDays ?? p.priceValidityDays ?? 15,
         // مهر زمانی قیمت همیشه تازه می‌شود (خواسته مالک ۱۹-۱۱ عصر): ذخیرهٔ
         // «همان قیمت» هم باید انقضا را صفر کند و تازگی آگهی را در امتیاز
         // تطابق/نردبانِ مشابه‌ها برگرداند — دکمهٔ «آپدیت با همین قیمت» مدال
@@ -2071,7 +2071,7 @@ export class ProductsService {
       ownerPaused: p.ownerPaused === true,
       // اعتبار قیمت + مهر آخرین تغییر + پرچم انقضا (۷-۱۱ دور هفدهم) — پنل
       // «محصولات من» بج «قیمت منقضی شده» را با همین می‌سازد
-      priceValidityDays: p.priceValidityDays ?? 3,
+      priceValidityDays: p.priceValidityDays ?? 15,
       priceUpdatedAt: fmtDate(p.priceUpdatedAt ?? null),
       priceExpired: isPriceExpired({
         priceUpdatedAt: p.priceUpdatedAt ?? null,
