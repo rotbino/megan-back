@@ -76,8 +76,9 @@ export const BRAND_BOOKS: BrandBook[] = [
   makeBrandBook('violet', 'بنفش', '#7c3aed'),
   makeBrandBook('rose', 'رز طلایی', '#be3455'),
   makeBrandBook('slate', 'خاکستری-آبی اداری', '#475569'),
-  // (۲۴-۱۲ خواستهٔ مالک) «قرمز دیوار» و «قرمز» اضافه شدند
-  makeBrandBook('divar', 'قرمز دیوار', '#a6234f'),
+  // (۲۴-۱۲ خواستهٔ مالک) «قرمز دیوار» و «قرمز» اضافه شدند؛ (۲۴-۱۲ عصر) کد
+  // رسمی دیوار #c32e2e — «زرشکی برای سایت صنعتی مناسب نیست»
+  makeBrandBook('divar', 'قرمز دیوار', '#c32e2e'),
   makeBrandBook('red', 'قرمز کلاسیک', '#dc2626'),
 ];
 
