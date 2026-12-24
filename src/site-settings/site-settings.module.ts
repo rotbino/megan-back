@@ -1,4 +1,5 @@
 import { Global, Module } from '@nestjs/common';
+import { AdminAuthModule } from '../admin/admin-auth/admin-auth.module';
 import { AdminSiteSettingsController, SiteSettingsController } from './site-settings.controller';
 import { SiteSettingsService } from './site-settings.service';
 
@@ -8,6 +9,7 @@ import { SiteSettingsService } from './site-settings.service';
  */
 @Global()
 @Module({
+  imports: [AdminAuthModule], // (۲۴-۱۲) گارد ادمین برندبوک (JwtService)
   controllers: [SiteSettingsController, AdminSiteSettingsController],
   providers: [SiteSettingsService],
   exports: [SiteSettingsService],

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AdminAuthModule } from '../admin/admin-auth/admin-auth.module';
 import {
   AdminSiteChatController,
   SiteChatController,
@@ -15,8 +16,10 @@ import { SiteChatService } from './site-chat.service';
  *
  * پیام‌ها همان SupportMessage‌اند (گفتگوی کاربر ↔ پشتیبان) — ویجت عمومی
  * فقط سومین «درِ» ورود به همان گفتگوست؛ همه‌چیز یک جا می‌ماند.
+ * AdminAuthModule برای گارد کنترلر ادمین (روشن/خاموش).
  */
 @Module({
+  imports: [AdminAuthModule],
   controllers: [SiteChatController, SiteChatOperatorController, AdminSiteChatController],
   providers: [SiteChatService],
 })
