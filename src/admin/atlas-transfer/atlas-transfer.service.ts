@@ -1,5 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { randomUUID, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -160,6 +160,15 @@ const logLine = (msg: string, level: TransferLogLine['level'] = 'info'): Transfe
   level,
 });
 
+/** (۲۴-۱۲) سند job-state ماندگار در مقصد — resume-after-restart */
+interface PersistedJobState extends AtlasTransferJob {
+  /** جاب با تصاویر بود؟ (start دوباره همین را پاس می‌دهد) */
+  images?: boolean;
+  /** bootId پروسه‌ای که سند را آخرین بار نوشت */
+  bootId?: string;
+  savedAt?: string;
+}
+
 /** سقف لاگ جاب — فقط LOG_CAP خط آخر در حافظه/پاسخ می‌ماند (خواستهٔ مالک
  *  ۲۱-۱۲ برای جاب ۱۰۰۰کاربرهٔ مرحلهٔ بعد): نظرسنجی ۱.۵ثانیه‌ای هرگز با
  *  مگابایت‌ها متن صفحه را قفل نمی‌کند؛ قدیمی‌ها ساده فراموش می‌شوند. */
@@ -314,7 +323,7 @@ const BROWSER_HEADERS: Record<string, string> = {
 };
 
 @Injectable()
-export class AtlasTransferService {
+export class AtlasTransferService implements OnModuleInit {
   private readonly logger = new Logger(AtlasTransferService.name);
   private current: AtlasTransferJob | null = null;
   private stopRequested = false;
@@ -322,6 +331,133 @@ export class AtlasTransferService {
   private paused = false;
   /** دروازهٔ نرخ مشترک دانلودها — تمام جاب‌ها و کارگرها از همین یک نمی‌گذرند */
   private readonly rateGate = new RateGate();
+  /** شناسهٔ بوتِ همین پروسه — جابِ runningِ پروسهٔ قبلی (restart/sleep) این‌جا شناخته می‌شود */
+  private readonly bootId = randomUUID();
+  /** (۲۴-۱۲) شمار خودثبت‌نام‌های مبدأ — آخرین getInfo برای نمایش پنل */
+  private organicRemaining = 0;
+  /** (۲۴-۱۲) تایمر persist — سند job-state را در مقصد زنده نگه می‌دارد */
+  private persistTimer: ReturnType<typeof setInterval> | null = null;
+  /** _id سند job-state در کالکشن پیشرفت مقصد */
+  private readonly jobStateId = '__jobState__' as never;
+
+  /**
+   * (۲۴-۱۲ — خواستهٔ مالک «وقتی سرور دوباره وصل شد فرایند متوقف‌شده ادامه پیدا
+   * کند») بعد از بالا آمدن پروسه: سند جابِ ماندگار را می‌خوانیم؛ اگر جابی
+   * «running» بود که bootId دیگری دارد یعنی پروسهٔ قبلی (قطعی/ری‌استارت)
+   * وسط کار خوابیده — با سهمیهٔ باقی‌مانده خودکار ادامه می‌دهیم. اسناد
+   * idempotent (upsert) و bookmark خودشان دقیق‌ترین ادامه را می‌سازند.
+   */
+  async onModuleInit(): Promise<void> {
+    void this.autoResumeAfterRestart();
+  }
+
+  /** سند job-state مقصد — snapshot جاب + bootId */
+  private async readPersistedJobState(): Promise<PersistedJobState | null> {
+    try {
+      const dst = await this.connect(parsMongoUrl(), 6000);
+      if (!dst.client) return null;
+      try {
+        const row = (await dst.client
+            .db(parsMongoDb())
+            .collection(PROGRESS_COLL)
+            .findOne({ _id: this.jobStateId })) as unknown as PersistedJobState | null;
+        return row ?? null;
+      } finally {
+        await dst.client.close().catch(() => {});
+      }
+    } catch {
+      return null; // مقصد خواب — شاید بعداً بالا آمد؛ start دستی همیشه ممکن است
+    }
+  }
+
+  /** هر تغییر مهم جاب → سند job-state را در «مقصد» هم‌زمان نگه می‌دارد */
+  private async persistJobState(job: AtlasTransferJob, images: boolean): Promise<void> {
+    try {
+      const dst = await this.connect(parsMongoUrl(), 5000);
+      if (!dst.client) return;
+      try {
+        const { log, ...snapshot } = job;
+        await dst.client
+            .db(parsMongoDb())
+            .collection(PROGRESS_COLL)
+            .updateOne(
+                { _id: this.jobStateId },
+                {
+                  $set: {
+                    ...snapshot,
+                    images,
+                    bootId: this.bootId,
+                    savedAt: new Date().toISOString(),
+                  },
+                },
+                { upsert: true },
+            );
+      } finally {
+        await dst.client.close().catch(() => {});
+      }
+    } catch {
+      /* مقصد موقتاً در دسترس نیست — bookmark خودش تضمین ادامه است */
+    }
+  }
+
+  /** پاک‌کردن سند job-state فقط اگر متعلق به همین jobId است (null = بی‌قید) */
+  private async clearJobStateIfOwner(jobId: string | null): Promise<void> {
+    try {
+      const dst = await this.connect(parsMongoUrl(), 4000);
+      if (!dst.client) return;
+      try {
+        const db = dst.client.db(parsMongoDb());
+        await db
+            .collection(PROGRESS_COLL)
+            .deleteOne(jobId ? { _id: this.jobStateId, id: jobId } : { _id: this.jobStateId });
+      } finally {
+        await dst.client.close().catch(() => {});
+      }
+    } catch {
+      /* مهم نیست */
+    }
+  }
+
+  /**
+   * قلب resume-after-restart: سندِ runningِ پروسهٔ دیگری را می‌گیرد و
+   * همین پروسه با همان تنظیمات (limit باقی‌مانده + images) ادامه می‌دهد.
+   */
+  private async autoResumeAfterRestart(): Promise<void> {
+    const persisted = await this.readPersistedJobState();
+    if (!persisted) return;
+    const stale = persisted.status === 'running' && persisted.bootId && persisted.bootId !== this.bootId;
+    if (!stale) return;
+    const remaining = Math.max(1, (persisted.limit ?? 15000) - (persisted.usersDone ?? 0) - (persisted.retriedUsers ?? 0));
+    this.logger.log(
+        `atlas-transfer: جابِ runningِ پروسهٔ قبلی پیدا شد (bootId دیگر) — خودکار ادامه با ${remaining} کاربر باقی‌مانده`,
+    );
+    try {
+      await this.start({ limit: remaining, images: persisted.images !== false });
+      const job = this.current;
+      if (job) {
+        this.pushLog(job, logLine('سرور بالا آمد و جاب متوقف‌شدهٔ پروسهٔ قبلی پیدا شد — خودکار از همان‌جا ادامه می‌یابد', 'success'));
+      }
+    } catch (err) {
+      this.logger.warn(`atlas-transfer auto-resume ناموفق: ${friendlyError(err)}`);
+    }
+  }
+
+  /** هر ۲۰ ثانیه snapshot جاب جاری را در سند job-state مقصد تازه نگه می‌دارد */
+  private startPersistLoop(job: AtlasTransferJob, images: boolean): void {
+    this.stopPersistLoop();
+    this.persistTimer = setInterval(() => {
+      void this.persistJobState(job, images);
+    }, 20_000);
+    // تایمر فقط سند را تازه می‌کند — پروسه را نگه ندارد
+    (this.persistTimer as unknown as { unref?: () => void }).unref?.();
+  }
+
+  private stopPersistLoop(): void {
+    if (this.persistTimer) {
+      clearInterval(this.persistTimer);
+      this.persistTimer = null;
+    }
+  }
 
   /** لاگ حلقه‌ای — push + هرس تا سقف LOG_CAP خط آخر (خواستهٔ مالک ۲۱-۱۲) */
   private pushLog(job: AtlasTransferJob, line: TransferLogLine): void {
@@ -337,7 +473,12 @@ export class AtlasTransferService {
     // حفظ شده است (env.ts موقع سوییچ منتقلش می‌کند).
     const srcUrl = atlasSourceUrl();
     const dstUrl = parsMongoUrl();
-    const [src, dst] = await Promise.all([this.connect(srcUrl, 8000), this.connect(dstUrl, 5000)]);
+    const [src, dst, daymatInfo] = await Promise.all([
+      this.connect(srcUrl, 8000),
+      this.connect(dstUrl, 5000),
+      // (۲۴-۱۲) وضعیت دیمت — همان پنل، شمارش زنده
+      this.getDaymatInfo().catch(() => null),
+    ]);
     try {
       let srcUsers = 0;
       let transferred = 0;
@@ -350,6 +491,14 @@ export class AtlasTransferService {
       let failedList: { userId: string; userName: string; error: string }[] = [];
       if (src.client) {
         srcUsers = await src.client.db().collection('User').countDocuments().catch(() => 0);
+        // (۲۴-۱۲) خودثبت‌نام‌های آیمچ در مبدأ — پشتِ کاربران باسکولی، در
+        // انتهای لیست؛ bookmark هرگز آن‌ها را جا نمی‌اندازد
+        const organics = await src.client
+            .db()
+            .collection('User')
+            .countDocuments({ b_user_name: null, import_source: null })
+            .catch(() => 0);
+        if (organics > 0) this.organicRemaining = organics;
       }
       if (dst.client) {
         const db = dst.client.db(parsMongoDb());
@@ -415,6 +564,8 @@ export class AtlasTransferService {
           failed: failedUsers,
           partialImages: partialUsers,
           remaining: Math.max(0, srcUsers - transferred - failedUsers - partialUsers),
+          /** (۲۴-۱۲) خودثبت‌نام‌های آیمچِ مبدأ — پوشش کامل انتقال را نشان می‌دهد */
+          selfRegistered: this.organicRemaining,
           products,
           imagesDone,
           imagesFailed,
@@ -422,6 +573,8 @@ export class AtlasTransferService {
         },
         failedList,
         currentJobId: this.current?.status === 'running' ? this.current.id : null,
+        /** (۲۴-۱۲) مهاجرت دیمت — شمارش منبع/مقصد برای پنل همان صفحه */
+        daymat: daymatInfo,
       };
     } finally {
       await src.client?.close().catch(() => {});
@@ -474,7 +627,9 @@ export class AtlasTransferService {
       id: randomUUID(),
       status: 'running',
       startedAt: new Date().toISOString(),
-      limit: Math.max(1, Math.min(Number(dto.limit) || 10, 100000)),
+      // (۲۴-۱۲ — خواستهٔ مالک) پیش‌فرض جاب = ۱۵۰۰۰ کاربر — کل باقی‌ماندهٔ مهاجرت
+      // در یک جاب می‌رود؛ bookmark/sweep خودشان تمام‌شده‌ها را رد می‌کنند.
+      limit: Math.max(1, Math.min(Number(dto.limit) || 15000, 100000)),
       offset: Math.max(0, Number(dto.offset) || 0),
       usersDone: 0,
       usersFailed: 0,
@@ -495,12 +650,22 @@ export class AtlasTransferService {
     this.pauseRequested = false;
     this.paused = false;
 
+    // (۲۴-۱۲) سند job-state در مقصد — snapshotِ زندهٔ جاب؛ restart سرور وسط
+    // کار → سند می‌ماند → onModuleInit همان‌جا ادامه می‌دهد
+    await this.persistJobState(job, dto.images !== false);
+    this.startPersistLoop(job, dto.images !== false);
+
     void this.runWithNetGuard(job, srcUrl, dstUrl, dto.images !== false).catch((err: unknown) => {
       job.status = 'failed';
       job.error = friendlyError(err);
       job.finishedAt = new Date().toISOString();
       this.pushLog(job, logLine(`خطای کشنده: ${job.error}`, 'error'));
       this.logger.error(`atlas-transfer: ${job.error}`);
+    }).finally(() => {
+      void this.stopPersistLoop();
+      // سند job-state فقط اگر هنوز مالِ همین جاب است پاک شود (اگر سرویس
+      // دیگری ادامهٔ auto-resume را گرفته، سند مال اوست — دست نمی‌زنیم)
+      void this.clearJobStateIfOwner(job.id);
     });
 
     return { jobId: job.id };
@@ -514,6 +679,10 @@ export class AtlasTransferService {
   stop(jobId: string) {
     if (this.current?.id === jobId) {
       this.stopRequested = true;
+      // (۲۴-۱۲) توقف «خواستهٔ کاربر» است نه خواب پروسه — سندِ همین جاب پاک
+      // شود تا auto-resume بعد از restart دوباره آن را برنگرداند
+      void this.stopPersistLoop();
+      void this.clearJobStateIfOwner(jobId);
       return { stopped: true, status: this.current.status };
     }
     return { stopped: false, status: 'unknown' };
@@ -644,11 +813,25 @@ export class AtlasTransferService {
    * از بازگشت اتصال، run را از نو اجرا می‌کند که خودش از bookmark ادامه
    * می‌دهد — یعنی دقیقاً همان کاربری که وسطش قطع شد. فقط خطای منطقی و
    * JOB_STOPPED به بیرون می‌روند.
+   * (۲۴-۱۲) daymat=true یعنی هستهٔ اجرا runDaymat است (مهاجرت دیمت) —
+   * همان نگهبان، مسیر دیمت را هم در برابر قطعی می‌پوشاند.
    */
-  private async runWithNetGuard(job: AtlasTransferJob, srcUrl: string, dstUrl: string, images: boolean): Promise<void> {
+  private async runWithNetGuard(job: AtlasTransferJob, srcUrl: string, dstUrl: string, images: boolean, daymat = false): Promise<void> {
     let firstAttempt = true;
     for (;;) {
       try {
+        if (daymat) {
+          // مسیر دیمت — اتصال‌های خودش را با همان تحمل قطعی می‌سازد
+          const src = await this.connectWithRetryFor(job, srcUrl, 10_000);
+          const dst = await this.connectWithRetryFor(job, dstUrl, 8_000);
+          try {
+            await this.runDaymat(job, src, dst);
+            return;
+          } finally {
+            await src.close().catch(() => {});
+            await dst.close().catch(() => {});
+          }
+        }
         return await this.run(job, srcUrl, dstUrl, images, firstAttempt);
       } catch (err) {
         if ((err as Error).message === 'JOB_STOPPED') throw err;
@@ -825,12 +1008,17 @@ export class AtlasTransferService {
               'success',
           ),
       );
+      // (۲۴-۱۲) پایان طبیعی — سند job-state پاک شود (auto-resume نباید جابِ
+      // تمام‌شده را ادامه بدهد)
+      await this.persistJobState(job, images).catch(() => {});
+      await this.clearJobStateIfOwner(job.id);
     } catch (err) {
       if ((err as Error).message === 'JOB_STOPPED') {
         job.status = 'stopped';
         this.clearNetWaiting(job);
         job.finishedAt = new Date().toISOString();
         this.pushLog(job, logLine('جاب متوقف شد — ادامه با «شروع» بعدی از همان کاربر', 'warn'));
+        // توقف خواسته‌شده — سند job-state قبلاً در stop() پاک شد
       } else {
         throw err; // خطای منطقی به بیرون (failed)؛ خطای شبکه را نگهبان بالاتر می‌گیرد
       }
@@ -1652,5 +1840,457 @@ export class AtlasTransferService {
 
   private async waitWhilePaused(): Promise<void> {
     while (this.paused) await new Promise((r) => setTimeout(r, 500));
+  }
+
+  /** اتصال مونگو با بازتلاشِ قطعی — سهمِ مسیر دیمت (۲۴-۱۲) */
+  private async connectWithRetryFor(job: AtlasTransferJob, url: string, ms: number): Promise<MongoClient> {
+    for (;;) {
+      try {
+        const c = new MongoClient(url, { serverSelectionTimeoutMS: ms, maxPoolSize: 20 });
+        await c.connect();
+        await c.db('admin').command({ ping: 1 });
+        return c;
+      } catch (err) {
+        if ((err as Error).message === 'JOB_STOPPED') throw err;
+        if (!this.isNetWait(err)) throw err;
+        this.markNetWaiting(job, err);
+        await this.waitOnline(job);
+      }
+    }
+  }
+
+  // ═══════════════════════ مهاجرت دیمت (۲۴-۱۲) ═══════════════════════
+  //
+  // خواستهٔ مالک: «یه سری کاربرا هم از دیمت کپی شدن. بعضی‌ها آگهی هم دارن اما
+  // تصاویرشون برای همیشه از دست رفته (دیمت دیگه بالا نیست). این‌ها رو هم خودشون
+  // و آگهی‌هاشون رو بدون تصویر عیناً کپی کن تا خودشون بیان و تصاویر رو یه بار
+  // دیگه آپلود کنن.»
+  //
+  // منبع: daymat_online_db روی همان کلاستر مبدأ (اطلس) — با DAYMAT_DB_NAME
+  // قابل تغییر. مقصد: همان مونگوی پارس‌پک. نگاشت‌ها عین daymat.service.ts
+  // (تسک ۳۵) اما «خام مونگو» — هم‌شکل با مسیر انتقال اطلس، idempotent با
+  // upsert و قابل اجرای مکرر. تصاویر دانلود نمی‌شوند: سرچشمهٔ آروان دیمت
+  // مرده است؛ File هم کپی نمی‌شود (فایل بدون بایتِ روی دیسک فقط کادرِ خطا
+  // می‌سازد) — کاربر بعداً خودش عکس آپلود می‌کند.
+
+  /** شماره‌هایی که مالک صریحاً از مهاجرت دیمت خارج کرد (خودش + ادمین دیمت) */
+  private static readonly DAYMAT_EXCLUDED = new Set(['09120000000', '09196421264']);
+
+  private daymatDbName(): string {
+    return process.env.DAYMAT_DB_NAME || 'daymat_online_db';
+  }
+
+  /** وضعیت دیمت در getInfo — شمارش کاربران/آگهی‌های قابل انتقال */
+  async getDaymatInfo() {
+    const srcUrl = atlasSourceUrl();
+    if (!srcUrl) return { ok: false, error: 'آدرس مبدأ در دسترس نیست.', users: 0, ads: 0, migratedUsers: 0, migratedProducts: 0 };
+    const src = await this.connect(srcUrl, 8000);
+    if (!src.client) return { ok: false, error: src.error, users: 0, ads: 0, migratedUsers: 0, migratedProducts: 0 };
+    try {
+      const ddb = src.client.db(this.daymatDbName());
+      const [users, ads] = await Promise.all([
+        ddb.collection('User').countDocuments({}).catch(() => 0),
+        ddb.collection('Ad').countDocuments({ status: 'active' }).catch(() => 0),
+      ]);
+      // واقعیِ مستثنی‌ها را بشمار (نه عدد ثابت) — شمارش «قابل انتقال»
+      const excluded = await ddb
+          .collection('User')
+          .countDocuments({ phone: { $in: [...AtlasTransferService.DAYMAT_EXCLUDED] } } as never)
+          .catch(() => 0);
+      // مقصد: چند کاربر/آگهی دیمیتی از قبل آمده‌اند
+      const dst = await this.connect(parsMongoUrl(), 5000);
+      let migratedUsers = 0;
+      let migratedProducts = 0;
+      if (dst.client) {
+        try {
+          const dstDb = dst.client.db(parsMongoDb());
+          migratedUsers = await dstDb.collection('User').countDocuments({ 'd.source': 'daymat' }).catch(() => 0);
+          migratedProducts = await dstDb.collection('Product').countDocuments({ 'd.source': 'daymat' }).catch(() => 0);
+        } finally {
+          await dst.client.close().catch(() => {});
+        }
+      }
+      return { ok: true, users: Math.max(0, users - excluded), ads, migratedUsers, migratedProducts };
+    } finally {
+      await src.client.close().catch(() => {});
+    }
+  }
+
+  /** اجرای مهاجرت دیمت — خروجی همان شکل جاب اطلس برای UI مشترک */
+  startDaymat(): { jobId: string } {
+    if (this.current?.status === 'running') {
+      throw AppError.conflict('یک جاب در حال اجراست — منتظر بمانید یا متوقفش کنید.', 'ATLAS_BUSY');
+    }
+    const job: AtlasTransferJob = {
+      id: randomUUID(),
+      status: 'running',
+      startedAt: new Date().toISOString(),
+      limit: 1, // واحد جاب = «کل مهاجرت دیمت»
+      offset: 0,
+      usersDone: 0,
+      usersFailed: 0,
+      usersSkipped: 0,
+      docsCopied: 0,
+      productsDone: 0,
+      imagesDone: 0,
+      imagesFailed: 0,
+      imagesSkipped: 0,
+      imagesDead: 0,
+      retriedUsers: 0,
+      waitingForNet: false,
+      netWaitSince: null,
+      log: [logLine('مهاجرت دیمت شروع شد — کاربران و آگهی‌ها بدون تصویر (سرچشمهٔ عکس مرده است)')],
+    };
+    this.current = job;
+    this.stopRequested = false;
+    this.pauseRequested = false;
+    this.paused = false;
+
+    void (async () => {
+      await this.persistJobState(job, false);
+      this.startPersistLoop(job, false);
+      try {
+        await this.runWithNetGuard(job, atlasSourceUrl(), parsMongoUrl(), false, true);
+        job.status = 'done';
+        job.finishedAt = new Date().toISOString();
+        this.pushLog(
+            job,
+            logLine(
+                `مهاجرت دیمت به پایان رسید ✓ — ${job.usersDone} کاربر، ${job.productsDone} آگهی بدون تصویر`,
+                'success',
+            ),
+        );
+        await this.persistJobState(job, false);
+        await this.clearJobStateIfOwner(job.id);
+      } catch (err: unknown) {
+        job.status = 'failed';
+        job.error = friendlyError(err);
+        job.finishedAt = new Date().toISOString();
+        this.pushLog(job, logLine(`خطای کشنده: ${job.error}`, 'error'));
+      } finally {
+        this.stopPersistLoop();
+      }
+    })();
+
+    return { jobId: job.id };
+  }
+
+  /**
+   * هستهٔ مهاجرت دیمت — نگاشت فیلدها عین daymat.service.ts (تسک ۳۵) ولی
+   * خام مونگو. idempotency: شماره تلفن (کاربر) و d.daymatAdId (آگهی).
+   */
+  private async runDaymat(job: AtlasTransferJob, srcRoot: MongoClient, dstRoot: MongoClient): Promise<void> {
+    const ddb = srcRoot.db(this.daymatDbName());
+    const dstdb = dstRoot.db(parsMongoDb());
+
+    // ── کاربران دیمت → User آیمچ (عین ساختار اسکیمای User) ──
+    type DmUser = { _id: unknown; phone: string; fullName?: string; gender?: string; status?: string; membershipTier?: string; isPhoneVerified?: boolean; bio?: string; email?: string; createdAt?: Date; provinceCode?: string; cityCode?: string };
+    const dmUsers = (await ddb.collection('User').find({}).toArray()) as unknown as DmUser[];
+    type DmBusiness = { _id: unknown; ownerUserId: unknown; name: string; shortDescription?: string; description?: string; type?: string; phone?: string };
+    const dmBusinesses = (await ddb.collection('Business').find({}).toArray()) as unknown as DmBusiness[];
+    const bizByOwner = new Map<string, DmBusiness>();
+    for (const b of dmBusinesses) {
+      const k = String(b.ownerUserId);
+      if (!bizByOwner.has(k)) bizByOwner.set(k, b);
+    }
+
+    // شهر دیمت → id شهر آیمچ (همدان=427 پیش‌فرض — عین daymat.service)
+    const dmCities = await ddb
+        .collection('Location')
+        .find({ type: 'city' })
+        .project({ cityCode: 1, title: 1 })
+        .toArray()
+        .catch(() => [] as Document[]);
+    const dmCityByCode = new Map<string, string>();
+    for (const l of dmCities) {
+      if (l.cityCode) dmCityByCode.set(String(l.cityCode), String(l.title ?? ''));
+    }
+    const imachCities = await dstdb
+        .collection('Location')
+        .find({ type: 'city' }, { projection: { name: 1, buskool_id: 1 } })
+        .toArray()
+        .catch(() => [] as Document[]);
+    const imachCityByName = new Map<string, number>();
+    for (const l of imachCities) {
+      imachCityByName.set(String(l.name ?? '').trim(), Number(l.buskol_id));
+    }
+
+    // Counter محصول مقصد — idهای تازهٔ آگهی
+    const counterRow = await dstdb.collection('Counter').findOne({ _id: 'product' as never });
+    let nextId = Math.max(Number(counterRow?.seq ?? 0), 0);
+    if (!counterRow) {
+      const max = await dstdb
+          .collection('Product')
+          .find({}, { projection: { _id: 1 } })
+          .sort({ _id: -1 })
+          .limit(1)
+          .next()
+          .catch(() => null);
+      nextId = (max ? Number(max._id) : 0) + 1000;
+    }
+
+    const jobs: { dmUser: DmUser; biz?: DmBusiness }[] = [];
+    for (const u of dmUsers) {
+      if (AtlasTransferService.DAYMAT_EXCLUDED.has(u.phone)) continue;
+      jobs.push({ dmUser: u, biz: bizByOwner.get(String(u._id)) });
+    }
+    this.pushLog(job, logLine(`${jobs.length} کاربر دیمت قابل انتقال (شماره‌های مستثنی کنار)`));
+
+    // نگاشت id دیمت → سند User مقصد
+    const imachByDmId = new Map<string, { _id: unknown; isNew: boolean }>();
+    const usedUserNames = new Set<string>();
+    for (const { dmUser: u, biz } of jobs) {
+      if (this.stopRequested) throw new Error('JOB_STOPPED');
+      await this.waitWhilePaused();
+      const dmId = String(u._id);
+      try {
+        // idempotent — قبلاً مهاجرت‌شده؟
+        const existing = await dstdb.collection('User').findOne({ 'd.daymatUserId': dmId } as never, { projection: { _id: 1 } });
+        if (existing) {
+          imachByDmId.set(dmId, { _id: existing._id, isNew: false });
+          job.usersSkipped++;
+          continue;
+        }
+        // شمارهٔ تکراری؟ (مثلاً قبلاً باسکولی/خودی آمده) — کالاها به همان حساب می‌چسبند
+        const byPhone = await dstdb.collection('User').findOne({ phone: u.phone } as never);
+        if (byPhone) {
+          // d و import_source فقط اگر خالی‌اند پر می‌شوند — منبع قبلی دست نمی‌خورد
+          const patch: Document = { d: this.dmUserData(u, dmId, biz) };
+          if (!byPhone.import_source) patch.import_source = 'daymat';
+          await dstdb.collection('User').updateOne({ _id: byPhone._id as never }, { $set: patch });
+          imachByDmId.set(dmId, { _id: byPhone._id, isNew: false });
+          job.usersDone++;
+          job.docsCopied++;
+          this.pushLog(job, logLine(`↷ ${u.phone} از قبل در آیمچ بود — آگهی‌هایش به همین حساب می‌چسبند`));
+          continue;
+        }
+        // کاربر تازه — عین فیلدهای اسکیمای User (raw keys)
+        const tokens = (u.fullName ?? '').trim().split(/\s+/).filter(Boolean);
+        let userName = '';
+        while (!userName || usedUserNames.has(userName)) userName = this.genUserName();
+        usedUserNames.add(userName);
+        const doc: Document = {
+          _id: new ObjectId(),
+          phone: u.phone,
+          user_name: userName,
+          first_name: tokens.length > 1 ? tokens[0] : (tokens[0] ?? ''),
+          last_name: tokens.length > 1 ? tokens.slice(1).join(' ') : '',
+          ...(u.gender === 'male' || u.gender === 'female' ? { sex: u.gender === 'male' ? 'آقا' : 'خانم' } : {}),
+          role: 'USER',
+          is_buyer: true,
+          is_seller: true,
+          is_active: true,
+          is_verified: false,
+          wallet_balance: 0,
+          province_id: 30,
+          import_source: 'daymat',
+          d: this.dmUserData(u, dmId, biz),
+          ...(biz?.description?.trim() || biz?.shortDescription?.trim()
+              ? { business_desc: (biz.description ?? biz.shortDescription ?? '').trim() }
+              : {}),
+          profile: {
+            isCompany: !!biz,
+            ...(biz?.name ? { companyName: biz.name } : {}),
+            ...(biz?.type ? { activityDomain: biz.type } : {}),
+          },
+          created_at: u.createdAt instanceof Date ? u.createdAt : new Date(),
+          updated_at: new Date(),
+        };
+        await dstdb.collection('User').insertOne(doc as never);
+        imachByDmId.set(dmId, { _id: doc._id, isNew: true });
+        job.usersDone++;
+        job.docsCopied++;
+      } catch (err) {
+        if ((err as Error).message === 'JOB_STOPPED') throw err;
+        job.usersFailed++;
+        this.pushLog(job, logLine(`✖ کاربر دیمت ${u.phone}: ${friendlyError(err).slice(0, 120)}`, 'error'));
+      }
+    }
+    this.pushLog(job, logLine(`کاربران دیمت: ${job.usersDone} آمده (${job.usersSkipped} از قبل، ${job.usersFailed} خطا)`, 'success'));
+
+    // ── آگهی‌های فعال دیمت → Product آیمچ ──
+    type DmAd = { _id: unknown; businessId?: unknown; createdByUserId?: unknown; categoryId?: string; title: string; productType?: string; description?: string; unitId?: unknown; unitBaseTitle?: string; unitQty?: number; unitPrice?: number; singleUnitPrice?: number; consumerPrice?: number; minQuantity?: number; availableQuantity?: number; provinceCode?: string; cityCode?: string; createdAt?: Date; updatedAt?: Date };
+    const dmAds = (await ddb.collection('Ad').find({ status: 'active' }).toArray()) as unknown as DmAd[];
+    const dmUnits = new Map<string, string>();
+    for (const unit of await ddb.collection('Unit').find({}).project({ title: 1 }).toArray().catch(() => [] as Document[])) {
+      dmUnits.set(String(unit._id), String(unit.title ?? ''));
+    }
+    // دسته‌های مقصد برای نگاشت برگ/پدر
+    const dstCats = await dstdb
+        .collection('Category')
+        .find({}, { projection: { _id: 1, parent_id: 1, category_name: 1 } })
+        .toArray()
+        .catch(() => [] as Document[]);
+    const catById = new Map<number, { parentId: number | null; name: string }>();
+    for (const c of dstCats) {
+      catById.set(Number(c._id), { parentId: c.parent_id == null ? null : Number(c.parent_id), name: String(c.category_name ?? '') });
+    }
+    const catByName = new Map<string, number>();
+    for (const c of dstCats) catByName.set(String(c.category_name ?? ''), Number(c._id));
+
+    let adsDone = 0;
+    for (const ad of dmAds) {
+      if (this.stopRequested) throw new Error('JOB_STOPPED');
+      await this.waitWhilePaused();
+      const adId = String(ad._id);
+      try {
+        const existing = await dstdb.collection('Product').findOne({ 'd.daymatAdId': adId } as never, { projection: { _id: 1 } });
+        if (existing) continue; // idempotent
+        // مالک: صاحب بیزینس → سازنده؛ غایب/مستثنی → رد
+        const biz = dmBusinesses.find((b) => String(b._id) === String(ad.businessId ?? ''));
+        const bizOwner = biz ? jobs.find((j) => String(j.dmUser._id) === String(biz.ownerUserId))?.dmUser : undefined;
+        const creator = jobs.find((j) => String(j.dmUser._id) === String(ad.createdByUserId ?? ''))?.dmUser;
+        const owner = bizOwner ?? creator;
+        if (!owner) {
+          this.pushLog(job, logLine(`↷ آگهی «${(ad.title ?? '').slice(0, 40)}» رد شد — مالک در دسترس نیست`, 'warn'));
+          continue;
+        }
+        const imach = imachByDmId.get(String(owner._id));
+        if (!imach) continue;
+        nextId += 1;
+        const name = ((ad.productType ?? '').trim() || (ad.title ?? '').trim()).slice(0, 180);
+        // نگاشت دسته — جدول دیمت روی درخت مقصد
+        const leaf = this.mapDaymatCategory(ad, name, catByName);
+        const parent = catById.get(leaf)?.parentId ?? 77;
+        const city = imachCityByName.get((dmCityByCode.get(String(ad.cityCode ?? '')) ?? '').trim()) ?? 427;
+        const unit = dmUnits.get(String(ad.unitId ?? '')) ?? ((ad.unitBaseTitle ?? '').trim() || 'عدد');
+        const features: { key: string; value: string }[] = [];
+        if (ad.singleUnitPrice && ad.singleUnitPrice > 0) features.push({ key: 'قیمت تک‌فروشی', value: `${ad.singleUnitPrice.toLocaleString('fa-IR')} تومان` });
+        if (ad.consumerPrice && ad.consumerPrice > 0) features.push({ key: 'قیمت مصرف‌کننده', value: `${ad.consumerPrice.toLocaleString('fa-IR')} تومان` });
+        if (ad.unitQty && ad.unitQty > 0) features.push({ key: 'تعداد در بسته', value: String(ad.unitQty) });
+        const doc: Document = {
+          _id: nextId,
+          product_name: name || 'کالای دیمت',
+          slug: `فروش-عمده-${name || 'کالا'}-${nextId}`.slice(0, 190),
+          description: (ad.description ?? '').trim(),
+          category_id: parent,
+          sub_category_id: leaf,
+          unit,
+          province_id: 30,
+          city_id: city,
+          stock: ad.availableQuantity ?? 0,
+          min_sale_amount: ad.minQuantity ?? 0,
+          min_sale_price: ad.unitPrice ?? 0,
+          price_validity_days: 3650,
+          price_updated_at: ad.updatedAt instanceof Date ? ad.updatedAt : new Date(),
+          status: 'confirmed',
+          is_ladder: false,
+          is_elevated: false,
+          has_video: false,
+          is_old: false,
+          view_count: 0,
+          user_id: imach._id,
+          ...(features.length ? { features } : {}),
+          d: {
+            source: 'daymat',
+            daymatAdId: adId,
+            daymatBusinessId: ad.businessId ? String(ad.businessId) : null,
+            daymatUserId: ad.createdByUserId ? String(ad.createdByUserId) : null,
+            title: (ad.title ?? '').slice(0, 200),
+          },
+          created_at: ad.createdAt instanceof Date ? ad.createdAt : new Date(),
+          updated_at: ad.updatedAt instanceof Date ? ad.updatedAt : new Date(),
+        };
+        await dstdb.collection('Product').insertOne(doc as never);
+        adsDone++;
+        job.productsDone++;
+        job.docsCopied++;
+      } catch (err) {
+        if ((err as Error).message === 'JOB_STOPPED') throw err;
+        this.pushLog(job, logLine(`✖ آگهی «${(ad.title ?? '').slice(0, 40)}»: ${friendlyError(err).slice(0, 120)}`, 'error'));
+      }
+    }
+    // Counter مقصد را به آخرین id ببریم (آگهی‌های بعدی سایت از همان ادامه می‌دهند)
+    if (nextId > 0) {
+      await dstdb
+          .collection('Counter')
+          .updateOne({ _id: 'product' as never }, { $set: { seq: nextId } }, { upsert: true })
+          .catch(() => {});
+    }
+    this.pushLog(job, logLine(`آگهی‌های دیمت: ${adsDone} عدد بدون تصویر منتقل شد — کاربران بعداً خودشان عکس می‌گذارند`, 'success'));
+  }
+
+  /** دادهٔ d کاربر دیمت — عین daymat.service.ts */
+  private dmUserData(u: { _id: unknown; phone: string; membershipTier?: string; isPhoneVerified?: boolean; bio?: string; email?: string; createdAt?: Date }, dmId: string, biz?: { _id: unknown; name: string; type?: string }): Document {
+    return {
+      source: 'daymat',
+      daymatUserId: dmId,
+      businessId: biz ? String(biz._id) : null,
+      businessName: biz?.name ?? null,
+      membershipTier: u.membershipTier ?? null,
+      isPhoneVerified: u.isPhoneVerified === true,
+      bio: u.bio ?? null,
+      email: u.email ?? null,
+      daymatCreatedAt: u.createdAt instanceof Date ? u.createdAt.toISOString() : null,
+      importedAt: new Date().toISOString(),
+    };
+  }
+
+  /** یوزرنیم تصادفی آیمچ — الفبای uniqueUserName (بدون Prisma؛ یکتایی با used set) */
+  private genUserName(): string {
+    const alphabet = 'abcdefghijkmnpqrstuvwxyz23456789';
+    const bytes = randomBytes(8);
+    return Array.from(bytes, (b: number) => alphabet[b % alphabet.length]).join('');
+  }
+
+  /** نگاشت دستهٔ دیمت → id برگ آیمچ — جدول عین daymat.service.ts (تسک ۳۵) */
+  private mapDaymatCategory(ad: { categoryId?: string; productType?: string; title?: string }, name: string, catByName: Map<string, number>): number {
+    const CATEGORY_MAP: Record<string, { leaf: string; keyword?: Record<string, string> }> = {
+      cat_2012: { leaf: 'آبمیوه' },
+      cat_2013: { leaf: 'شربت' },
+      cat_2044: { leaf: 'نوشابه' },
+      cat_2049: { leaf: 'نوشابه' },
+      cat_2019: { leaf: 'نوشیدنی بدون گاز' },
+      cat_1054: { leaf: 'قهوه' },
+      cat_6011: { leaf: 'تن ماهی' },
+      cat_6012: { leaf: 'کنسرو حبوبات و سبزیجات' },
+      cat_6015: { leaf: 'کنسرو حبوبات و سبزیجات' },
+      cat_8012: { leaf: 'شوریجات' },
+      cat_6013: { leaf: 'رب' },
+      cat_109: { leaf: 'رب' },
+      cat_1500: { leaf: 'چای', keyword: { چای: 'چای', مربا: 'مربا', سویا: 'سویا', اسپری: 'مواد شوینده', حشره: 'مواد شوینده' } },
+      cat_1011: { leaf: 'پاستا و لازانیا' },
+      cat_1013: { leaf: 'پاستا و لازانیا' },
+      cat_1019: { leaf: 'پاستا و لازانیا' },
+      cat_1031: { leaf: 'روغن جامد' },
+      cat_1032: { leaf: 'روغن جامد' },
+      cat_1041: { leaf: 'برنج خارجی' },
+      cat_3099: { leaf: 'اسنک و چیپس' },
+      cat_3092: { leaf: 'پفک' },
+      cat_3109: { leaf: 'بیسکویت و ویفر' },
+      cat_1409: { leaf: 'بیسکویت و ویفر' },
+      cat_3019: { leaf: 'پاستیل و ژله' },
+      cat_3041: { leaf: 'شکلات' },
+      cat_3051: { leaf: 'کیک و کلوچه' },
+      cat_3062: { leaf: 'لواشک' },
+      cat_11012: { leaf: 'غلات صبحانه' },
+      cat_5021: { leaf: 'بهداشت دهان و دندان' },
+      cat_5022: { leaf: 'محصولات مو' },
+      cat_5029: { leaf: 'بهداشت شخصی' },
+      cat_5025: { leaf: 'مواد شوینده' },
+      cat_7012: { leaf: 'مواد شوینده' },
+      cat_7014: { leaf: 'مواد شوینده' },
+      cat_7022: { leaf: 'مواد شوینده' },
+      cat_7029: { leaf: 'مواد شوینده' },
+      cat_7033: { leaf: 'مواد شوینده' },
+      cat_10013: { leaf: 'بازی سرگرمی' },
+      '6a78d22172aee4631016918e': { leaf: 'بلوک' },
+      '6a78d22172aee46310169186': { leaf: 'آجر' },
+      '6a7ece2b4aa09a5768b7fb89': { leaf: 'زیورآلات' },
+      '6a78d21572aee4631016899d': { leaf: 'خیارشور' },
+      '6a78d21572aee46310168987': { leaf: 'تن ماهی' },
+      '6a78d21572aee46310168981': { leaf: 'رب' },
+    };
+    const entry = CATEGORY_MAP[String(ad.categoryId ?? '')];
+    let leafName = entry?.leaf ?? 'سایر';
+    if (entry?.keyword) {
+      for (const [kw, n] of Object.entries(entry.keyword)) {
+        if (name.includes(kw)) {
+          leafName = n;
+          break;
+        }
+      }
+    }
+    return catByName.get(leafName) ?? catByName.get('سایر') ?? 40;
   }
 }

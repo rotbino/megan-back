@@ -3,7 +3,7 @@ import { IsBoolean, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-va
 
 /** POST /admin/atlas-transfer/start — شروع/ادامهٔ انتقال per-user */
 export class AtlasTransferStartDto {
-  /** چند کاربر در این جاب (پیش‌فرض ۱۰) */
+  /** چند کاربر در این جاب (پیش‌فرض ۱۵۰۰۰ — خواستهٔ مالک ۲۴-۱۲: کل باقی‌مانده در یک جاب) */
   @IsOptional()
   @Type(() => Number)
   @IsInt()

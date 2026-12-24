@@ -424,9 +424,290 @@ async function main() {
   check(j5.status === 'done', 'جاب ۵ کامل شد');
   check(j5.usersDone === 0 && j5.usersSkipped === seed.users.length, `جاب ۵: ۰ انجام، ${j5.usersSkipped} رد (همه) — کاربر جدید شمرده نشد`);
 
+  // ═══ (۲۴-۱۲) تست‌های جدید: default limit + restart/auto-resume + دیمت ═══
+
+  // ─── تست A: start بدون limit → ۱۵۰۰۰ (خواستهٔ مالک) ────────────────────────
+  console.log('\n▶ تست A — start بدون limit → جاب با limit=15000');
+  {
+    const { jobId } = await svc.start({});
+    let job = null;
+    for (;;) {
+      job = svc.getJob(jobId);
+      if (job && job.status !== 'running') break;
+      await sleep(120);
+    }
+    check(job.limit === 15000, `جاب بدون limit → ۱۵۰۰۰ — واقعی: ${job.limit}`);
+    const st = await ddb.collection('__atlasTransfer').findOne({ _id: '__jobState__' });
+    check(st === null, 'سند job-state بعد از پایان طبیعی پاک شد');
+  }
+
+  // ─── تست B: restart وسط جاب → سرویس تازه خودکار ادامه می‌دهد ────────────────
+  console.log('\n▶ تست B — restart سرور وسط جاب: سرویس تازه باید خودکار ادامه دهد');
+  {
+    const newU = {
+      _id: new ObjectId(),
+      user_name: 'کاربر رستارت',
+      b_user_name: 'restart-user',
+      phone: '09120000999',
+      avatar_url: '',
+      created_at: new Date(),
+    };
+    await sdb.collection('User').insertOne(newU);
+    await sdb.collection('Product').insertOne({
+      _id: 777001,
+      user_id: newU._id,
+      product_name: 'آگهی کاربر رستارت',
+      slug: 'p-777001',
+      status: 'active',
+      city_id: 11,
+      created_at: new Date(),
+    });
+    await sdb.collection('File').insertOne({
+      _id: new ObjectId(),
+      owner_id: newU._id,
+      related_model: 'Product',
+      related_id: '777001',
+      field_key: 'gallery',
+      storage_key: `users/${newU._id}/products/777001/gallery/r.jpg`,
+      thumb_storage_key: `users/${newU._id}/products/777001/thumbs/r.jpg`,
+      url: 'https://dead.example/x.jpg',
+      // ۴۰۳ = بک‌آف نمایی داخل fetchImage (۳s،۹s،۲۵s،۵۰s ≈ ۹۰s) — جاب
+      // به‌اندازهٔ کافی طول می‌کشد تا سرویس دوم وسط کار onModuleInit بگیرد
+      metadata: { originalUrl: `http://127.0.0.1:${IMG_PORT}/img/403.jpg`, importedFrom: 'buskool' },
+      created_at: new Date(),
+    });
+    // کاربر دوم — بدون عکس؛ svc1 به آن نمی‌رسد (عکس ۴۰۳ اول قفلش کرده)
+    // → جاب ادامه‌یابندهٔ svc2 باید همین را از bookmark به بعد بگیرد
+    const newU2 = {
+      _id: new ObjectId(),
+      user_name: 'کاربر رستارت ۲',
+      b_user_name: 'restart-user2',
+      phone: '09120000998',
+      avatar_url: '',
+      created_at: new Date(),
+    };
+    await sdb.collection('User').insertOne(newU2);
+    await sdb.collection('Product').insertOne({
+      _id: 777002,
+      user_id: newU2._id,
+      product_name: 'آگهی کاربر رستارت ۲',
+      slug: 'p-777002',
+      status: 'active',
+      city_id: 11,
+      created_at: new Date(),
+    });
+
+    const { jobId } = await svc.start({ limit: 500, images: true });
+    await sleep(700); // جاب داخل بک‌آف ۴۰۳ قفل است — running تضمینی
+    const stBefore = await ddb.collection('__atlasTransfer').findOne({ _id: '__jobState__' });
+    check(stBefore !== null && stBefore.status === 'running', 'سند job-state در حین اجرا نوشته شد');
+
+    // سرویس دوم = پروسهٔ تازه (restart) — stale job-state را می‌گیرد و ادامه می‌دهد.
+    // باید همان لحظه جاب جدیدش را در حافظه بسازد و از bookmark ادامه دهد.
+    const { AtlasTransferService: Svc2 } = await import(path.join(ROOT, 'dist/admin/atlas-transfer/atlas-transfer.service.js'));
+    const svc2 = new Svc2();
+    await svc2.onModuleInit();
+    // auto-resume داخل onModuleInit start() می‌زند — چرخهٔ رویداد را بگذار بالا بیاید
+    await sleep(1000);
+    // همان لحظه: جاب svc2 ساخته شده و از bookmark ادامه می‌دهد
+    const svc2JobNow = svc2.current;
+    check(
+        !!svc2JobNow && String(svc2JobNow.id) !== String(jobId),
+        'auto-resume: سرویس تازه بلافاصله جاب ادامه‌یابنده ساخت',
+    );
+    check(String(svc2JobNow?.id) !== String(jobId), 'auto-resume: جاب جدید id جدا از جاب پروسهٔ قدیمی دارد');
+
+    // جاب قدیمی سرویس اول را صریح بکشیم (شبیه مرگ پروسهٔ قدیمی). سند state
+    // مالِ svc1 است ولی svc2 جاب «خودش» را با id جدید نوشته — stop(svc1) فقط
+    // سندِ id خودش را پاک می‌کند؛ سند svc2 دست‌نخورده می‌ماند
+    await svc.stop(jobId);
+
+    // منتظر اتمام جاب svc2 (عکس ۴۰۳ کاربر اول بعد بک‌آف‌ها ناکام جزئی می‌شود)
+    for (let i = 0; i < 500; i++) {
+      if (svc2.current && svc2.current.status !== 'running') break;
+      await sleep(300);
+    }
+    const jB = svc2.current;
+    check(jB?.status === 'done', `auto-resume: جاب ادامه‌یابنده تمام شد — وضعیت: ${jB?.status}`);
+    check(jB?.log?.some((l) => l.msg.includes('خودکار از همان‌جا ادامه')), 'لاگ «خودکار از همان‌جا ادامه» دیده شد');
+    check(
+        (jB?.usersDone ?? 0) >= 1,
+        `auto-resume: کاربرِ باقی‌مانده در جاب ادامه‌یابنده واقعاً ایمپورت شد — واقعی: ${jB?.usersDone}`,
+    );
+    const moved = await ddb.collection('User').findOne({ _id: newU._id });
+    check(!!moved, 'کاربرِ وسطِ restart در مقصد آمد (ادامهٔ خودکار)');
+    const movedProd = await ddb.collection('Product').findOne({ _id: 777001 });
+    check(!!movedProd, 'آگهی کاربر رستارت هم آمد');
+    const moved2 = await ddb.collection('User').findOne({ _id: newU2._id });
+    check(!!moved2, 'کاربر باقی‌ماندهٔ بعد از bookmark هم آمد (این همان ادامهٔ واقعی است)');
+    const stAfter = await ddb.collection('__atlasTransfer').findOne({ _id: '__jobState__' });
+    check(stAfter === null, 'سند job-state پس از اتمام auto-resume پاک شد');
+    // کاربر رستارت چون عکس ۴۰۳‌اش ناکام ماند باید partialImages باشد نه failed.
+    // سند پیشرفتش بعد از اتمام svc1 نوشته می‌شود — منتظر می‌مانیم
+    for (let i = 0; i < 400; i++) {
+      if (svc.current && svc.current.status !== 'running') break;
+      await sleep(500);
+    }
+    check(svc.current?.status === 'stopped', `جاب svc1 در نهایت stopped شد — ${svc.current?.status}`);
+    const prRestart = await ddb.collection('__atlasTransfer').findOne({ _id: newU._id });
+    check(prRestart?.status === 'partialImages' || prRestart?.status === 'done', `کاربر رستارت: partialImages/done (نه failed) — ${prRestart?.status}`);
+    // جاب بعدی (مثل restart بعدی) sweep ناقص‌ها را بازتلاش می‌کند — عکس ۴۰۳
+    // دوباره ناکام ولی اسناد idempotentاند؛ جاب باید done شود و جاب نمی‌میرد
+    const { jobId: jSweepId } = await svc.start({ limit: 5, images: true });
+    let jSweep = null;
+    for (;;) {
+      jSweep = svc.getJob(jSweepId);
+      if (jSweep && jSweep.status !== 'running') break;
+      await sleep(200);
+    }
+    check(jSweep.status === 'done', `جاب بعد از restart: sweep ناقص‌ها + ادامه — done — واقعی: ${jSweep.status}`);
+    await sleep(300);
+  }
+
+  // ─── تست C: مهاجرت دیمت — کاربران+آگهی‌ها بدون تصویر ───────────────────────
+  console.log('\n▶ تست C — مهاجرت دیمت: کاربران و آگهی‌های بدون تصویر');
+  {
+    const daymatDb = seedClient.db('daymat_online_db');
+    const dmOwner = {
+      _id: new ObjectId(),
+      phone: '09350000001',
+      fullName: 'مینا دیمیتی',
+      gender: 'female',
+      status: 'member',
+      membershipTier: 'free',
+      isPhoneVerified: true,
+      bio: 'فروشندهٔ دیمت تست',
+      createdAt: new Date('2026-08-01'),
+    };
+    const dmExcluded = { _id: new ObjectId(), phone: '09120000000', fullName: 'ادمین دیمت', createdAt: new Date() };
+    await daymatDb.collection('User').insertMany([dmOwner, dmExcluded]);
+    const dmBiz = { _id: new ObjectId(), ownerUserId: dmOwner._id, name: 'طلای دیمت', type: 'طلا', description: 'فروش عمده طلا' };
+    await daymatDb.collection('Business').insertOne(dmBiz);
+    await daymatDb.collection('Location').insertMany([
+      { _id: new ObjectId(), type: 'city', cityCode: 'DMC1', title: 'همدان' },
+      { _id: new ObjectId(), type: 'province', title: 'همدان' },
+    ]);
+    await daymatDb.collection('Unit').insertOne({ _id: new ObjectId(), title: 'گرم' });
+    // دستهٔ مقصد «زیورآلات» — نگاشت دیمت با «نام» انجام می‌شود
+    await ddb.collection('Category').insertOne({ _id: 2000, parent_id: null, category_name: 'زیورآلات', slug: 'zib' });
+    const dmAd = {
+      _id: new ObjectId(),
+      businessId: dmBiz._id,
+      createdByUserId: dmOwner._id,
+      categoryId: '6a7ece2b4aa09a5768b7fb89',
+      title: 'دستبند دیمت تست',
+      productType: 'دستبند دیمت تست',
+      description: 'توضیح تست',
+      unitId: null,
+      unitBaseTitle: 'گرم',
+      unitQty: 5,
+      unitPrice: 2500000,
+      singleUnitPrice: 3000000,
+      minQuantity: 10,
+      availableQuantity: 100,
+      provinceCode: '30',
+      cityCode: 'DMC1',
+      createdAt: new Date('2026-09-01'),
+      updatedAt: new Date('2026-09-02'),
+      status: 'active',
+    };
+    await daymatDb.collection('Ad').insertOne(dmAd);
+    // فایل دیمت — مهاجرت جدید اصلاً سراغش نمی‌رود (تصویر مرده)
+    await daymatDb.collection('File').insertOne({
+      _id: new ObjectId(),
+      userId: dmOwner._id,
+      relatedModel: 'Ad',
+      relatedId: dmAd._id,
+      fieldKey: 'ad-image-0',
+      path: '/opt/render/uploads/users/x/1.jpg',
+      name: '1.jpg',
+      mimeType: 'image/jpeg',
+    });
+
+    process.env.DAYMAT_DB_NAME = 'daymat_online_db';
+    const dinfo = await svc.getDaymatInfo();
+    check(dinfo.ok === true && dinfo.users === 1 && dinfo.ads === 1, `getDaymatInfo: ۱ کاربر/۱ آگهی (مستثنی کنار) — واقعی: ${JSON.stringify(dinfo)}`);
+
+    const { jobId } = svc.startDaymat();
+    let dj = null;
+    for (;;) {
+      dj = svc.getJob(jobId);
+      if (dj && dj.status !== 'running') break;
+      await sleep(150);
+    }
+    console.log(`  ── مهاجرت دیمت — ${dj.status} ──`);
+    for (const l of dj.log.slice(-8)) console.log(`  ${l.msg}`);
+    check(dj.status === 'done', `مهاجرت دیمت کامل شد — وضعیت: ${dj.status}`);
+
+    const dmUser2 = await ddb.collection('User').findOne({ phone: '09350000001' });
+    check(!!dmUser2, 'کاربر دیمت به مقصد آمد');
+    check(dmUser2?.d?.source === 'daymat' && dmUser2?.d?.daymatUserId === String(dmOwner._id), 'دیتای d (daymatUserId) درست نشست');
+    check(dmUser2?.import_source === 'daymat', 'import_source=daymat (فیلتر پنل کاربران ایمپورت‌شده)');
+    check(dmUser2?.province_id === 30 && dmUser2?.is_seller === true, 'استان همدان + نقش فروشنده');
+    check(String(dmUser2?.first_name ?? '').includes('مینا'), 'نام کامل آمد');
+
+    const dmProd = await ddb.collection('Product').findOne({ 'd.daymatAdId': String(dmAd._id) });
+    check(!!dmProd, 'آگهی دیمت به مقصد آمد');
+    // زیورآلات ریشه است: برگ=2000 (sub_category_id) و والدِ پیش‌فرض=77 (category_id)
+    check(dmProd?.status === 'confirmed' && dmProd?.sub_category_id === 2000, `دستهٔ برگ نگاشت شد (زیورآلات=2000) — واقعی: ${dmProd?.category_id}/${dmProd?.sub_category_id}`);
+    check(String(dmProd?.user_id) === String(dmUser2?._id), 'آگهی به کاربر دیمیتی چسبید');
+    check(dmProd?.min_sale_price === 2500000 && dmProd?.unit === 'گرم', 'قیمت/واحد عین منبع');
+    const dmFilesDst = await ddb.collection('File').countDocuments({ 'metadata.importedFrom': 'daymat' });
+    check(dmFilesDst === 0, 'هیچ فایل تصویری از دیمت کپی نشد (تصاویر مرده‌اند)');
+
+    // idempotency: اجرای دوباره — بدون تکرار
+    const { jobId: jobId2 } = svc.startDaymat();
+    let dj2 = null;
+    for (;;) {
+      dj2 = svc.getJob(jobId2);
+      if (dj2 && dj2.status !== 'running') break;
+      await sleep(150);
+    }
+    const dmUsersCnt = await ddb.collection('User').countDocuments({ 'd.source': 'daymat' });
+    const dmProdsCnt = await ddb.collection('Product').countDocuments({ 'd.source': 'daymat' });
+    check(dmUsersCnt === 1 && dmProdsCnt === 1, `اجرای دوباره idempotent — کاربر=${dmUsersCnt} آگهی=${dmProdsCnt}`);
+    const counter = await ddb.collection('Counter').findOne({ _id: 'product' });
+    check(Number(counter?.seq ?? 0) >= Number(dmProd?._id ?? 0), 'Counter محصول مقصد به‌روز شد');
+
+    // شمارهٔ تکراری — آگهی دیمت به حساب موجود بچسبد
+    const dupDm = { _id: new ObjectId(), phone: '09120000999', fullName: 'هومن تکراری', createdAt: new Date() };
+    await daymatDb.collection('User').insertOne(dupDm);
+    const dupAd = {
+      _id: new ObjectId(),
+      businessId: null,
+      createdByUserId: dupDm._id,
+      categoryId: 'cat_3041',
+      title: 'شکلات تکراری',
+      productType: 'شکلات تکراری',
+      description: '',
+      unitPrice: 100000,
+      minQuantity: 1,
+      availableQuantity: 10,
+      cityCode: 'DMC1',
+      status: 'active',
+      createdAt: new Date(),
+    };
+    await daymatDb.collection('Ad').insertOne(dupAd);
+    const { jobId: jobId3 } = svc.startDaymat();
+    let dj3 = null;
+    for (;;) {
+      dj3 = svc.getJob(jobId3);
+      if (dj3 && dj3.status !== 'running') break;
+      await sleep(150);
+    }
+    const dupUser = await ddb.collection('User').findOne({ phone: '09120000999' });
+    const dupProd = await ddb.collection('Product').findOne({ 'd.daymatAdId': String(dupAd._id) });
+    check(!!dupProd && String(dupProd.user_id) === String(dupUser._id), 'شمارهٔ تکراری: آگهی دیمت به حساب موجود چسبید');
+    const dupCnt = await ddb.collection('User').countDocuments({ phone: '09120000999' });
+    check(dupCnt === 1, 'برای شمارهٔ تکراری کاربر دوم ساخته نشد');
+  }
+
   // ─── getInfo ───────────────────────────────────────────────────────────────
   const info = await svc.getInfo();
-  check(info.progress.transferred === totalUsers, `getInfo: ${totalUsers} منتقل‌شده — واقعی: ${info.progress.transferred}`);
+  // (۲۴-۱۲) totalExpected = seed + ۲ کاربر رستارت تست B؛ کاربر عکس-۴۰۳
+  // partialImages می‌ماند (عکس ناکام) — «منتقل‌شدهٔ کامل» = totalExpected − ۱
+  const totalExpected = totalUsers + 2 - 1;
+  check(info.progress.transferred >= totalExpected, `getInfo: ≥${totalExpected} منتقل‌شده (۴۰۳‌ی ناقص جدا شمرده) — واقعی: ${info.progress.transferred}`);
   check(info.progress.imagesDead >= 3, `getInfo: ≥۳ تصویر مرده (۴۰۴ + ۴۰۳ + HTML) — واقعی: ${info.progress.imagesDead}`);
   check(info.progress.remaining === 0, `getInfo: باقی‌مانده = ۰ — واقعی: ${info.progress.remaining}`);
 

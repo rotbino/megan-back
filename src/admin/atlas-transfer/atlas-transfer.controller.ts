@@ -33,6 +33,15 @@ export class AtlasTransferController {
     return ok(await this.transfer.start(dto));
   }
 
+  // (۲۴-۱۲ — خواستهٔ مالک) مهاجرت دیمت: کاربران و آگهی‌هایشان «بدون تصویر»
+  // (سرچشمهٔ عکس دیمت/آروان مرده است) عیناً به مقصد؛ کاربران بعداً خودشان
+  // عکس آپلود می‌کنند. idempotent — اجرای دوباره فقط بخش‌های جاافتاده را می‌گیرد.
+  @Post('startDaymat')
+  @ApiOperation({ summary: 'مهاجرت دیمت — کاربران + آگهی‌ها بدون تصویر به مقصد' })
+  async startDaymat() {
+    return ok(this.transfer.startDaymat());
+  }
+
   @Post('getJob')
   @ApiOperation({ summary: 'وضعیت لحظه‌ای جاب — لاگ/شمارنده‌های زنده' })
   async getJob(@Body() dto: AtlasTransferJobDto) {
