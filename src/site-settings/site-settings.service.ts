@@ -10,6 +10,16 @@ import {
 import { BRAND_BOOKS, DEFAULT_BRAND_KEY, brandBookByKey, normalizeBrandTheme } from './brand-theme';
 
 /**
+ * updated_by ستون ObjectId است — رشتهٔ نامعتبر (خالی/«admin») خطای
+ * «Malformed ObjectID» در upsert می‌دهد. مقدار نامعتبر → null (ستون اختیاری است).
+ * (۲۴-۱۲ — رفع کرش تغییر رنگ برند)
+ */
+function safeObjectId(value: unknown): string | null {
+  const s = typeof value === 'string' ? value.trim() : '';
+  return /^[0-9a-fA-F]{24}$/.test(s) ? s : null;
+}
+
+/**
  * ─── تنظیمات پویای سایت (سند واحد SiteSetting) ───────────────────────────────
  *
  * همه ماژول‌ها (wallet/buyers/…) هزینه‌ها را از این سرویس می‌خوانند — نه از
@@ -53,8 +63,8 @@ export class SiteSettingsService {
     const value = normalizeBilling(raw);
     await this.prisma.siteSetting.upsert({
       where: { id: 'main' },
-      create: { id: 'main', data: value as unknown as Prisma.InputJsonValue, updatedBy: adminId },
-      update: { data: value as unknown as Prisma.InputJsonValue, updatedBy: adminId },
+      create: { id: 'main', data: value as unknown as Prisma.InputJsonValue, updatedBy: safeObjectId(adminId) },
+      update: { data: value as unknown as Prisma.InputJsonValue, updatedBy: safeObjectId(adminId) },
     });
     this.cache = { value, at: Date.now() };
     return value;
@@ -102,8 +112,8 @@ export class SiteSettingsService {
     const data = { ...(doc?.data as Record<string, unknown> | null ?? {}), brandTheme: key };
     await this.prisma.siteSetting.upsert({
       where: { id: 'main' },
-      create: { id: 'main', data: data as Prisma.InputJsonValue, updatedBy: adminId },
-      update: { data: data as Prisma.InputJsonValue, updatedBy: adminId },
+      create: { id: 'main', data: data as Prisma.InputJsonValue, updatedBy: safeObjectId(adminId) },
+      update: { data: data as Prisma.InputJsonValue, updatedBy: safeObjectId(adminId) },
     });
     this.brandCache = { key, at: Date.now() };
     return key;

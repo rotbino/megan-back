@@ -2,6 +2,7 @@ import { Body, Controller, Post, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AdminJwtAuthGuard } from '../admin/admin-auth/admin-jwt.guard';
+import { AdminId } from '../admin/admin-auth/admin-auth.controller';
 import { SiteSettingsService } from './site-settings.service';
 import { ok } from '../common/api-response';
 import { IsIn, IsOptional, IsString } from 'class-validator';
@@ -56,7 +57,9 @@ export class AdminSiteSettingsController {
 
   @Post('setBrandTheme')
   @ApiOperation({ summary: 'انتخاب برندبوک رنگ برند — کل کلاینتها بعد از رفرش تغییر می‌کنند' })
-  async setBrandTheme(@Body() dto: SetBrandThemeDto) {
-    return ok(await this.settings.setBrandTheme(dto.key, 'admin'));
+  async setBrandTheme(@AdminId() adminId: string, @Body() dto: SetBrandThemeDto) {
+    // (۲۴-۱۲) updatedBy ستون ObjectId است — رشتهٔ ثابت «admin» خطای
+    // Malformed ObjectID می‌داد؛ id واقعی ادمینِ احرازشده پاس می‌شود.
+    return ok(await this.settings.setBrandTheme(dto.key, adminId));
   }
 }
