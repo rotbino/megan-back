@@ -44,6 +44,12 @@ const PER_PAGE_DEFAULT = 16;
  *  بسیار کوچک‌تر است، سقف فقط حفاظت مقیاس است (خواستهٔ مالک ۱۱-۱۱) */
 const MATCH_SCAN_CAP = 1000;
 
+/** سقف اسکن سورت طبیعی fresh-first (۲۴-۱۲) — مثل match؛ ۲۰۰۰ ردیف کافی است
+ *  چون منقضی‌ها همه در انتهای همین پنجره نمی‌گنجند، نتیجه صفحه‌های اول
+ *  («مرتبط‌ترین» پیش‌فرض) دقیق است؛ صفحات عمیقِ بدون اعتبار قیمت همان ترتیب
+ *  مونگو را می‌بینند — عیب قابل‌قبول برای جبران نداشتن پرچم محاسبه‌شده. */
+const NATURAL_FRESH_SCAN_CAP = 2000;
+
 /** «جدیدترین» = تاریخ ثبت آگهی (خواستهٔ مالک ۱۸-۱۱): صدها آگهی تازه ایمپورت
  *  شده بود اما بالای «جدیدترین»، آگهی‌های چندسالهٔ پاسکالی نشسته بودند که
  *  فروشنده‌شان همان روز قیمتش را باز کرده بود — سورت قبلی (مهر آپدیت قیمت
@@ -57,12 +63,38 @@ const NEWEST_ORDER: Prisma.ProductOrderByWithRelationInput[] = [
   { createdAt: 'desc' },
   { priceUpdatedAt: 'desc' },
 ];
-/** سورت طبیعی (RULES): نردبان ← فروشندهٔ ویژه ← تازه‌ترین ثبت ← تازه‌ترین قیمت */
+/** سورت طبیعی (۲۴-۱۲ — خواستهٔ مالک «کاربر را مجبور کن قیمتش را به‌روز نگه
+ *  دارد وگرنه حتی با نردبان/ویژه می‌رود پایین»):
+ *  ۱) قیمتِ معتبر (منقضی‌نشده) بالاتر از هر چیز — حتی بالاتر از نردبان/ویژه
+ *  ۲) در میان معتبرها: نردبان، بعد ویژه، بعد بقیه (به ترتیب جدیدترین قیمت)
+ *  ۳) منقضی‌ها همه در پایان — همان ترتیب داخلی (نردبان ← ویژه ← جدیدترین)
+ * «معتبر» یعنی مهر قیمت + پنجرهٔ اعتبار نگذشته باشد؛ فقط جدیدترین
+ *  به‌روزرسانی نیست — اعتبار داشتن کافی است (خواستهٔ مالک). بی‌مهر قیمت
+ *  (تماس بگیرید/پاسکالیِ قدیمی) معتبر شمرده نمی‌شود.
+ *  اجرا: پرچم محاسبه‌شده در مونگو نداریم؛ صفحاتِ سورت طبیعی با scan سقف‌دار
+ *  در حافظه مرتب می‌شوند (عین rankByNeed)؛ سورت «جدیدترین» دست‌نخورده. */
 const NATURAL_ORDER: Prisma.ProductOrderByWithRelationInput[] = [
   { isLadder: 'desc' },
   { isElevated: 'desc' },
   ...NEWEST_ORDER,
 ];
+
+/** قیمت معتبر است؟ — مهر قیمت هست و پنجرهٔ اعتبارش نگذشته (۲۴-۱۲) */
+const isPriceFresh = (p: { priceUpdatedAt: Date | null; priceValidityDays?: number | null }): boolean =>
+    p.priceUpdatedAt
+      ? Date.now() <= new Date(p.priceUpdatedAt).getTime() + (p.priceValidityDays ?? 3) * DAY_MS
+      : false;
+
+/** رتبهٔ بستهٔ سورت طبیعی (کوچک‌تر = بالاتر): [fresh, ladder, elevated] */
+const freshTier = (p: { priceUpdatedAt: Date | null; priceValidityDays?: number | null; isLadder: boolean; isElevated: boolean }): number =>
+    (isPriceFresh(p) ? 0 : 1) * 4 + (p.isLadder ? 0 : 1) * 2 + (p.isElevated ? 0 : 1);
+
+/** مرتب‌سازی طبیعی در حافظه — سورت fresh-first با tie-break ماندگار */
+const naturalSortFresh = (rows: Product[]): Product[] =>
+    rows
+        .map((p, i) => ({ p, i, tier: freshTier(p), at: new Date(p.priceUpdatedAt ?? p.createdAt).getTime() }))
+        .sort((a, b) => a.tier - b.tier || b.at - a.at || a.i - b.i)
+        .map((x) => x.p);
 const PRODUCT_START_ID = 3_000_000; // بالاتر از idهای پاسکال — seed شمارنده را دقیق‌تر می‌گذارد
 const DAY_MS = 86_400_000;
 
@@ -303,6 +335,10 @@ export class ProductsService {
           { OR: [{ isLadder: false }, { ladderExpiresAt: { gt: new Date() } }] },
         ];
 
+        // (۲۴-۱۲) سورت طبیعی = fresh-first — قیمتِ معتبر بالاتر از نردبان/ویژه.
+        // پرچم «اعتبار قیمت» در مونگو محاسبه نمی‌شود؛ پس برای سورت طبیعی، اسکن
+        // سقف‌دار + مرتب‌سازی در حافظه (naturalSortFresh) — عین مسیر match.
+        // سورت «جدیدترین» همان NEWEST_ORDER مستقیم مونگو می‌ماند.
         const orderBy: Prisma.ProductOrderByWithRelationInput[] =
           sort === 'newest' ? NEWEST_ORDER : NATURAL_ORDER; // «مرتبط‌ترین» — خواسته مالک (۳۰-۱۰)
 
@@ -320,7 +356,7 @@ export class ProductsService {
           ]);
           total = cnt;
           rows = this.rankByNeed(scanned, dto).slice((page - 1) * pageSize, page * pageSize);
-        } else {
+        } else if (sort === 'newest') {
           [total, rows] = await Promise.all([
             this.prisma.product.count({ where }),
             this.prisma.product.findMany({
@@ -330,6 +366,19 @@ export class ProductsService {
               take: pageSize,
             }),
           ]);
+        } else {
+          // سورت طبیعی («مرتبط‌ترین»): اسکن سقف‌دار + fresh-first در حافظه —
+          // آگهیِ منقضی‌قیمت هرگز بالای آگهیِ معتبر نمی‌نشیند (خواستهٔ مالک ۲۴-۱۲)
+          const [cnt, scanned] = await Promise.all([
+            this.prisma.product.count({ where }),
+            this.prisma.product.findMany({
+              where,
+              orderBy: NEWEST_ORDER, // زیربنای پایدار صفحه‌ها (id ازNewest)
+              take: NATURAL_FRESH_SCAN_CAP,
+            }),
+          ]);
+          total = cnt;
+          rows = naturalSortFresh(scanned).slice((page - 1) * pageSize, page * pageSize);
         }
 
         const pageCount = Math.max(1, Math.ceil(total / pageSize));

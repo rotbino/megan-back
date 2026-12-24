@@ -21,6 +21,7 @@ import { PresenceModule } from './presence/presence.module';
 import { ReviewsModule } from './reviews/reviews.module';
 import { SurveyModule } from './survey/survey.module';
 import { SupportModule } from './support/support.module';
+import { SiteChatModule } from './site-chat/site-chat.module';
 import { CallsModule } from './calls/calls.module';
 import { WalletModule } from './wallet/wallet.module';
 import { PackagesModule } from './packages/packages.module';
@@ -66,6 +67,7 @@ import { MarketingModule } from './marketing/marketing.module';
     ReviewsModule,
     SurveyModule,
     SupportModule, // گفتگوی پشتیبانی کاربر ↔ پشتیبان (پاسخ‌دهی: admin/support)
+    SiteChatModule, // چت عمومی سایت — ویجت شناور + کنسول اپراتور /site-chat (۲۴-۱۲)
     CallsModule,
     WalletModule,
     PackagesModule, // بسته‌های اشتراک — خرید کارت‌به‌کارت + گیت‌ها

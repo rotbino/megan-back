@@ -1,5 +1,5 @@
 import { Global, Module } from '@nestjs/common';
-import { SiteSettingsController } from './site-settings.controller';
+import { AdminSiteSettingsController, SiteSettingsController } from './site-settings.controller';
 import { SiteSettingsService } from './site-settings.service';
 
 /**
@@ -8,7 +8,7 @@ import { SiteSettingsService } from './site-settings.service';
  */
 @Global()
 @Module({
-  controllers: [SiteSettingsController],
+  controllers: [SiteSettingsController, AdminSiteSettingsController],
   providers: [SiteSettingsService],
   exports: [SiteSettingsService],
 })
