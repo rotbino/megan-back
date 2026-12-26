@@ -462,6 +462,7 @@ export class FollowService {
       requirementAmount: number;
       unit: string;
       userId: string;
+      provinceId: number | null;
       cityId: number | null;
       createdAt: Date;
     }>,
@@ -469,20 +470,41 @@ export class FollowService {
     if (rows.length === 0) return [];
     const userIds = [...new Set(rows.map((r) => r.userId))];
     const catIds = [...new Set(rows.map((r) => r.categoryId))];
-    const cityIds = [...new Set(rows.filter((r) => r.cityId != null).map((r) => r.cityId as number))];
 
-    const [userRows, catMap, locNames] = await Promise.all([
-      this.prisma.user.findMany({
-        where: { id: { in: userIds } },
-        select: { id: true, userName: true, firstName: true, lastName: true, isVerified: true },
-      }),
+    // (۲۷-۱۲) کاربرها اول — مکان خودشان فالبک درخواست‌های بی‌مکان است (الگوی toDto)
+    const userRows = await this.prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: {
+        id: true,
+        userName: true,
+        firstName: true,
+        lastName: true,
+        isVerified: true,
+        provinceId: true,
+        cityId: true,
+      },
+    });
+    const cityIds = [
+      ...new Set(
+        [...rows.filter((r) => r.cityId != null).map((r) => r.cityId as number),
+         ...userRows.map((u) => u.cityId)].filter((c): c is number => c != null),
+      ),
+    ];
+
+    const [catMap, locNames] = await Promise.all([
       this.categories.getNameMap(), // کش‌شده
-      this.locations.getNames([], cityIds),
+      this.locations.getNames(
+        [...new Set(userRows.map((u) => u.provinceId).filter((p): p is number => p != null))],
+        cityIds,
+      ),
     ]);
     const users = new Map(userRows.map((u) => [u.id, u]));
 
     return rows.map((r) => {
       const buyer = users.get(r.userId);
+      // (۲۷-۱۲ — خواستهٔ مالک): درخواست بی‌مکان همان شهرِ خودِ خریدار
+      const effCityId = r.cityId ?? buyer?.cityId ?? null;
+      const effProvinceId = r.provinceId ?? buyer?.provinceId ?? null;
       return {
         id: r.id,
         name: r.name,
@@ -495,7 +517,10 @@ export class FollowService {
         userName: buyer?.userName ?? null,
         firstName: buyer?.firstName ?? '—',
         lastName: buyer?.lastName ?? '—',
-        city: (r.cityId != null ? locNames.cities.get(r.cityId ?? -1) : undefined) ?? '—',
+        city: (effCityId != null ? locNames.cities.get(effCityId) : undefined) ?? '—',
+        provinceId: effProvinceId,
+        cityId: effCityId,
+        province: (effProvinceId != null ? locNames.provinces.get(effProvinceId) : undefined) ?? null,
         isVerified: buyer?.isVerified ?? false,
         createdAt: fmtDate(r.createdAt),
       };

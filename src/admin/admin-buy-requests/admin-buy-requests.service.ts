@@ -123,7 +123,18 @@ export class AdminBuyRequestsService {
     s: string,
   ): Promise<Prisma.BuyRequestWhereInput[]> {
     const base: Prisma.BuyRequestWhereInput[] = [
-      ...(dto.provinceId ? [{ provinceId: dto.provinceId }] : []),
+      // (۲۷-۱۲ — خواستهٔ مالک) فیلتر استان با فالبک مکانِ خودِ خریدار —
+      // درخواست بی‌مکان هم با شهرِ خریدار جواب می‌دهد (همان قاعدهٔ نمایش)
+      ...(dto.provinceId
+        ? [
+            {
+              OR: [
+                { provinceId: dto.provinceId },
+                { provinceId: null, user: { provinceId: dto.provinceId } },
+              ],
+            },
+          ]
+        : []),
       ...(dto.userId && OID_RE.test(dto.userId) ? [{ userId: dto.userId }] : []),
     ];
     if (dto.categoryId) {
@@ -151,15 +162,37 @@ export class AdminBuyRequestsService {
   }>): Promise<AdminBuyRequestRow[]> {
     if (rows.length === 0) return [];
 
-    const [userRows, catMap, locNames] = await Promise.all([
-      this.prisma.user.findMany({
-        where: { id: { in: [...new Set(rows.map((r) => r.userId))] } },
-        select: { id: true, userName: true, phone: true, isVerified: true, firstName: true, lastName: true },
-      }),
+    // (۲۷-۱۲) کاربرها اول — مکان خودشان فالبک ردیف‌های بی‌مکان است
+    const userRows = await this.prisma.user.findMany({
+      where: { id: { in: [...new Set(rows.map((r) => r.userId))] } },
+      select: {
+        id: true,
+        userName: true,
+        phone: true,
+        isVerified: true,
+        firstName: true,
+        lastName: true,
+        provinceId: true,
+        cityId: true,
+      },
+    });
+    const [catMap, locNames] = await Promise.all([
       this.categories.getNameMap(),
       this.locations.getNames(
-        [...new Set(rows.map((r) => r.provinceId).filter((p): p is number => p != null))],
-        [...new Set(rows.map((r) => r.cityId).filter((c): c is number => c != null))],
+        [
+          ...new Set(
+            [...rows.map((r) => r.provinceId), ...userRows.map((u) => u.provinceId)].filter(
+              (p): p is number => p != null,
+            ),
+          ),
+        ],
+        [
+          ...new Set(
+            [...rows.map((r) => r.cityId), ...userRows.map((u) => u.cityId)].filter(
+              (c): c is number => c != null,
+            ),
+          ),
+        ],
       ),
     ]);
 
@@ -168,14 +201,17 @@ export class AdminBuyRequestsService {
 
     return rows.map((r) => {
       const buyer = users.get(r.userId);
+      // (۲۷-۱۲ — خواستهٔ مالک): درخواست بی‌مکان همان شهر خودِ خریدار
+      const effProvinceId = r.provinceId ?? buyer?.provinceId ?? null;
+      const effCityId = r.cityId ?? buyer?.cityId ?? null;
       return {
         id: r.id,
         name: r.name ?? '',
         description: r.description,
         status: r.status,
         category_name: catMap.get(r.categoryId)?.category_name ?? UNKNOWN,
-        province_name: r.provinceId != null ? locNames.provinces.get(r.provinceId) ?? UNKNOWN : null,
-        city_name: r.cityId != null ? locNames.cities.get(r.cityId) ?? UNKNOWN : null,
+        province_name: effProvinceId != null ? locNames.provinces.get(effProvinceId) ?? UNKNOWN : null,
+        city_name: effCityId != null ? locNames.cities.get(effCityId) ?? UNKNOWN : null,
         buyer: {
           id: r.userId,
           user_name: buyer?.userName ?? UNKNOWN,

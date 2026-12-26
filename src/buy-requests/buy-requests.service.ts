@@ -88,7 +88,15 @@ export interface SuggestedBuyerDto {
 interface NameMaps {
   users: Map<
     string,
-    { firstName: string; lastName: string; isVerified: boolean; userName: string | null }
+    {
+      firstName: string;
+      lastName: string;
+      isVerified: boolean;
+      userName: string | null;
+      /** (۲۷-۱۲) مکان خودِ کاربر — فالبکِ مکان درخواستِ بی‌مکان */
+      provinceId: number | null;
+      cityId: number | null;
+    }
   >;
   cats: Map<number, string>;
   provinces: Map<number, string>;
@@ -128,7 +136,13 @@ export class BuyRequestsService {
     if (!sub) throw AppError.badRequest('دسته انتخابی معتبر نیست.', 'BAD_CATEGORY');
     const typeName = dto.name?.trim();
 
-    // مکان — اختیاری مثل پاسکال (خریدار می‌تواند «همه ایران» بماند)
+    // مکان — (۲۷-۱۲، خواستهٔ مالک): پیش‌فرض همان شهرِ خودِ خریدار است.
+    // فرم‌های فعلی مکان نمی‌فرستند؛ بدون پیش‌فرض، درخواست‌ها بی‌شهر ثبت
+    // می‌شدند و فروشنده نمی‌دانست خریدار کجاست («خیلی مهمه که فروشنده‌ها
+    // بدونن این خریدار توی کدام شهره»). فرم اگر مکان بفرستد، همان اعتبارسنجی
+    // سختِ قبل؛ اگر نفرستد، جفتِ استان+شهر پروفایل خریدار به‌عنوان مکان
+    // درخواست ثبت می‌شود (جفت ناقص پیش‌فرض نمی‌شود؛ پروفایلِ بی‌اعتبار
+    // درخواست را نمی‌بندد — بی‌مکان ثبت می‌شود و در خواندن هم فالبک هست).
     if (dto.provinceId || dto.cityId) {
       if (!dto.provinceId || !dto.cityId) {
         throw AppError.badRequest('استان و شهر را کامل انتخاب کنید.', 'CITY_REQUIRED');
@@ -142,6 +156,39 @@ export class BuyRequestsService {
       if (!province) throw AppError.badRequest('استان انتخابی معتبر نیست.', 'BAD_PROVINCE');
       if (city.is_active === false || province.is_active === false) {
         throw AppError.badRequest('مکان انتخابی فعلاً غیرفعال است.', 'INACTIVE_LOCATION');
+      }
+    }
+    let provinceId = dto.provinceId ?? null;
+    let cityId = dto.cityId ?? null;
+    if (provinceId == null && cityId == null) {
+      const buyer = await this.prisma.user.findUnique({
+        where: { id: user.id },
+        select: { provinceId: true, cityId: true },
+      });
+      if (buyer?.provinceId != null && buyer?.cityId != null) {
+        provinceId = buyer.provinceId;
+        cityId = buyer.cityId;
+        // اعتبارسنجی نرمِ جفت پروفایل — دادهٔ کهنه/خراب نباید ثبت درخواست را
+        // ببندد؛ نامعتبر بود → بی‌مکان (فالبکِ خواندن هم همان رفتار را دارد)
+        try {
+          const city = await this.locations.getCityById(cityId);
+          const province = city
+            ? await this.locations.getProvinceById(provinceId)
+            : null;
+          if (
+            !city ||
+            !province ||
+            city.province_id !== provinceId ||
+            city.is_active === false ||
+            province.is_active === false
+          ) {
+            provinceId = null;
+            cityId = null;
+          }
+        } catch {
+          provinceId = null;
+          cityId = null;
+        }
       }
     }
 
@@ -162,8 +209,8 @@ export class BuyRequestsService {
         goodId,
         requirementAmount: dto.requirementAmount,
         unit: sub.unit || 'کیلوگرم',
-        provinceId: dto.provinceId ?? null,
-        cityId: dto.cityId ?? null,
+        provinceId,
+        cityId,
         goal: dto.goal ?? 'price_and_buy',
         hasHistory: dto.hasHistory ?? false,
         status: 'pending',
@@ -243,7 +290,20 @@ export class BuyRequestsService {
       const subtree = await this.categories.getSubtreeIds(dto.categoryId);
       where.categoryId = { in: subtree.length > 0 ? subtree : [-1] };
     }
-    if (dto.provinceId) where.provinceId = dto.provinceId;
+    // (۲۷-۱۲ — خواستهٔ مالک) فیلتر استان با فالبک مکانِ خودِ خریدار — درخواست
+    // بی‌مکان هم با شهرِ خریدار جواب می‌دهد (همان قاعدهٔ نمایش کارت‌ها)؛ داخل
+    // AND می‌نشیند تا با OR جستجو تداخل نکند
+    if (dto.provinceId) {
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        {
+          OR: [
+            { provinceId: dto.provinceId },
+            { provinceId: null, user: { provinceId: dto.provinceId } },
+          ],
+        },
+      ];
+    }
 
     const [total, rows] = await Promise.all([
       this.prisma.buyRequest.count({ where }),
@@ -378,6 +438,13 @@ export class BuyRequestsService {
     // نام دسته از درخت کش‌شده (denorm حذف شده)
     const catMap = await this.categories.getNameMap();
 
+    // (۲۷-۱۲) مکان خودِ خریدار — فالبک ردیف‌های بی‌مکان در «درخواستهای من» هم
+    // همان شهر خودش را نشان می‌دهد (پارامتر نزدیکی تطابق هم درست می‌ماند)
+    const me = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { provinceId: true, cityId: true },
+    });
+
     return {
       items: rows.map(
         (r): MyBuyRequestDto => {
@@ -390,8 +457,8 @@ export class BuyRequestsService {
             productType: r.name ?? '',
             requirementAmount: r.requirementAmount,
             unit: r.unit,
-            provinceId: r.provinceId,
-            cityId: r.cityId,
+            provinceId: r.provinceId ?? me?.provinceId ?? null,
+            cityId: r.cityId ?? me?.cityId ?? null,
             status: r.status,
             goal: (r.goal as MyBuyRequestDto['goal']) ?? 'price_and_buy',
             hasHistory: r.hasHistory,
@@ -527,11 +594,19 @@ export class BuyRequestsService {
     const out: SuggestedBuyerDto[] = [];
     for (const req of requests) {
       if (req.userId === userId) continue; // درخواست خودم
+      // (۲۷-۱۲) درخواستِ بی‌مکان در امتیاز مکان هم شهرِ خودِ خریدار را می‌گیرد
+      // — همان قاعدهٔ نمایش (توDto) اینجا هم روی محور ۱۵ امتیازی اعمال می‌شود
+      const buyerLoc = names.users.get(req.userId);
+      const reqLoc = {
+        ...req,
+        provinceId: req.provinceId ?? buyerLoc?.provinceId ?? null,
+        cityId: req.cityId ?? buyerLoc?.cityId ?? null,
+      };
       let best = 0;
       let tier: SuggestedBuyerDto['tier'] = 'other';
       let related = '';
       for (const product of products) {
-        const m = this.scoreRequestMatch(product, req, flat);
+        const m = this.scoreRequestMatch(product, reqLoc, flat);
         if (m.score > best) {
           best = m.score;
           tier = m.tier;
@@ -675,15 +750,38 @@ export class BuyRequestsService {
       return { users: new Map(), cats: new Map(), provinces: new Map(), cities: new Map() };
     }
     const userIds = [...new Set(rows.map((r) => r.userId))];
-    const provinceIds = [...new Set(rows.map((r) => r.provinceId).filter((p): p is number => p != null))];
-    const cityIds = [...new Set(rows.map((r) => r.cityId).filter((c): c is number => c != null))];
     const catIds = [...new Set(rows.map((r) => r.categoryId))];
 
-    const [userRows, catMap, locNames] = await Promise.all([
-      this.prisma.user.findMany({
-        where: { id: { in: userIds } },
-        select: { id: true, firstName: true, lastName: true, isVerified: true, userName: true },
-      }),
+    // (۲۷-۱۲) کاربرها را زودتر می‌خوانیم تا مکانِ خودشان (فالبک درخواست‌های
+    // بی‌مکان) هم در فهرست نام‌های مکان بیاید
+    const userRows = await this.prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        isVerified: true,
+        userName: true,
+        provinceId: true,
+        cityId: true,
+      },
+    });
+    const provinceIds = [
+      ...new Set(
+        [...rows.map((r) => r.provinceId), ...userRows.map((u) => u.provinceId)].filter(
+          (p): p is number => p != null,
+        ),
+      ),
+    ];
+    const cityIds = [
+      ...new Set(
+        [...rows.map((r) => r.cityId), ...userRows.map((u) => u.cityId)].filter(
+          (c): c is number => c != null,
+        ),
+      ),
+    ];
+
+    const [catMap, locNames] = await Promise.all([
       this.categories.getNameMap(), // کش‌شده
       this.locations.getNames(provinceIds, cityIds),
     ]);
@@ -697,6 +795,8 @@ export class BuyRequestsService {
             lastName: u.lastName,
             isVerified: u.isVerified,
             userName: u.userName,
+            provinceId: u.provinceId,
+            cityId: u.cityId,
           },
         ]),
       ),
@@ -739,10 +839,19 @@ export class BuyRequestsService {
       // گفتگوی خرید فوری همین‌جا شروع می‌شود و نتیجه‌اش در تب «پیشنهادهای من»
       // دیده می‌شود؛ پروفایل عمومی است (عین snapshot پیگیری‌ها)
       userName: buyer?.userName ?? null,
-      city: (r.cityId != null ? names.cities.get(r.cityId) : undefined) ?? '—',
-      provinceId: r.provinceId ?? null,
-      cityId: r.cityId ?? null,
-      province: (r.provinceId != null ? names.provinces.get(r.provinceId) : undefined) ?? null,
+      // (۲۷-۱۲ — خواستهٔ مالک): درخواستِ بی‌مکان همان شهرِ خودِ خریدار را
+      // نشان می‌دهد — «اگرم به هر دلیل ثبت نشده همان رو بهش بده». شناسه‌ها هم
+      // فالبک می‌شوند تا فرمول تطابق فرانت (مقایسهٔ عددی) همان مکان را ببیند
+      city:
+        (r.cityId != null ? names.cities.get(r.cityId) : undefined) ??
+        (buyer?.cityId != null ? names.cities.get(buyer.cityId) : undefined) ??
+        '—',
+      provinceId: r.provinceId ?? buyer?.provinceId ?? null,
+      cityId: r.cityId ?? buyer?.cityId ?? null,
+      province:
+        (r.provinceId != null ? names.provinces.get(r.provinceId) : undefined) ??
+        (buyer?.provinceId != null ? names.provinces.get(buyer.provinceId) : undefined) ??
+        null,
       isVerified: buyer?.isVerified ?? false,
       createdAt: r.createdAt,
     };
