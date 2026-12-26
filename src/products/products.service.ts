@@ -24,6 +24,11 @@ import type {
   UpdateMyProductDto,
 } from './dto';
 import { effectivePakageType, FREE_PRODUCT_CAPACITY } from '../packages/packages.service';
+import {
+  effectivePriceValidityDays,
+  isPriceExpired as priceExpiredOf,
+  isPriceFresh as priceFreshOf,
+} from '../common/price-freshness';
 import { notifyProductChanged } from '../common/web-revalidate';
 import { effectiveAttrs } from '../admin/ads-report/taxonomy-v2';
 import {
@@ -79,11 +84,9 @@ const NATURAL_ORDER: Prisma.ProductOrderByWithRelationInput[] = [
   ...NEWEST_ORDER,
 ];
 
-/** قیمت معتبر است؟ — مهر قیمت هست و پنجرهٔ اعتبارش نگذشته (۲۴-۱۲) */
-const isPriceFresh = (p: { priceUpdatedAt: Date | null; priceValidityDays?: number | null }): boolean =>
-    p.priceUpdatedAt
-      ? Date.now() <= new Date(p.priceUpdatedAt).getTime() + (p.priceValidityDays ?? 15) * DAY_MS
-      : false;
+/** قیمت معتبر است؟ — مهر قیمت هست و پنجرهٔ اعتبار (سقف‌دار — باگ ۳۶۵۰های
+ *  ایمپورتی ۲۷-۱۲) نگذشته باشد؛ قاعدهٔ واحد در common/price-freshness */
+const isPriceFresh = priceFreshOf;
 
 /** رتبهٔ بستهٔ سورت طبیعی (کوچک‌تر = بالاتر): [fresh, ladder, elevated] */
 const freshTier = (p: { priceUpdatedAt: Date | null; priceValidityDays?: number | null; isLadder: boolean; isElevated: boolean }): number =>
@@ -96,7 +99,6 @@ const naturalSortFresh = (rows: Product[]): Product[] =>
         .sort((a, b) => a.tier - b.tier || b.at - a.at || a.i - b.i)
         .map((x) => x.p);
 const PRODUCT_START_ID = 3_000_000; // بالاتر از idهای پاسکال — seed شمارنده را دقیق‌تر می‌گذارد
-const DAY_MS = 86_400_000;
 
 /** دورهٔ خرید دفتر → ضریب معادل ماهانه (تقریبی) — فید فروشندگان خریدار */
 const PERIOD_PER_MONTH: Record<string, number> = {
@@ -128,12 +130,10 @@ interface ActivitySignals {
   categoryIds: number[];
 }
 
-/** انقضای قیمت (خواسته مالک ۷-۱۱ دور هفدهم): مهر آخرین تغییر قیمت + پنجرهٔ
- *  اعتبار گذشته باشد ⇒ منقضی. آگهی‌های قدیمیِ بدون مهر منقضی فرض نمی‌شوند. */
-const isPriceExpired = (p: { priceUpdatedAt: Date | null; priceValidityDays?: number | null }): boolean =>
-  p.priceUpdatedAt
-    ? Date.now() > new Date(p.priceUpdatedAt).getTime() + (p.priceValidityDays ?? 15) * DAY_MS
-    : false;
+/** انقضای قیمت (خواسته مالک ۷-۱۱ دور هفدهم؛ سقف‌دار ۲۷-۱۲): مهر آخرین تغییر
+ *  قیمت + پنجرهٔ اعتبار (سقف ۱۵ — باگ ۳۶۵۰های ایمپورتی) گذشته باشد ⇒ منقضی.
+ *  آگهی‌های قدیمیِ بدون مهر منقضی فرض نمی‌شوند؛ قاعدهٔ واحد در common/price-freshness */
+const isPriceExpired = priceExpiredOf;
 
 /** اسنپ‌شات فیلدهای حساسِ تاریخچه — قیمت/حداقل فروش/موجودی (خواسته مالک ۳-۱۱) */
 function historySnapshot(p: {
@@ -738,68 +738,36 @@ export class ProductsService {
     );
   }
 
-  /** POST /products/getRelatedProducts — مشابه‌ها (خواسته مالک ۱-۱۱ دور هفتم):
-   *  هم‌زیردسته اول، بعد بقیهٔ هم‌دستهٔ پدر؛ سورت طبیعی همه‌جا =
-   *  نردبان ← فروشندهٔ ویژه ← تازه‌ترین قیمت (RULES.md §۳)؛ صفحه‌بندی. */
+  /** POST /products/getRelatedProducts — مشابه‌ها (خواستهٔ مالک ۲۷-۱۲: آگهیِ
+   *  سیب فقط سیب‌ها را ببیند — گسترش «هم‌دستهٔ پدر» که بعد از هم‌زیردسته‌ها
+   *  آگهی‌های بی‌ربط می‌آورد حذف شد؛ categoryId برای سازگاری کلاینت‌های قدیمی
+   *  در DTO می‌ماند ولی دیگر در کوئری نقشی ندارد). سورت طبیعی همه‌جا =
+   *  نردبان ← فروشندهٔ ویژه ← تازه‌ترین قیمت (RULES.md §۳)؛ صفحه‌بندی واقعی
+   *  روی شمارش خودِ زیردسته — هر صفحه برش درست خودش را از دیتابیس می‌گیرد
+   *  (رفع باگ ۱۶-۱۱ همان بود، بدون پارهٔ دوم). */
   async getRelatedProducts(dto: GetRelatedProductsDto) {
     const page = dto.page ?? 1;
     const pageSize = dto.pageSize ?? dto.limit ?? 6;
-    const baseWhere = {
+    const where = {
       status: 'confirmed' as const,
       ownerPaused: false,
       id: { not: dto.excludeId },
       ...(await this.activeUsers.productVisibleUserWhere()),
       // نردبان منقضی عملاً غیرفعال است
       OR: [{ isLadder: false }, { ladderExpiresAt: { gt: new Date() } }],
+      // فقط هم‌زیردسته — «محصولات مشابه سیب» یعنی فقط سیب (خواستهٔ مالک ۲۷-۱۲)
+      subCategoryId: dto.subCategoryId,
     };
-    const ORDER = NATURAL_ORDER;
 
-    // نزدیک‌ترین‌ها: هم‌زیردسته؛ وقتی تمام شد با بقیهٔ هم‌دستهٔ پدر ادامه می‌یابد.
-    // صفحه‌بندی واقعی روی کل اتحاد (رفع باگ ۱۶-۱۱): قبلاً فقط ۶۰ رکورد اول
-    // در حافظه صفحه‌بندی می‌شد، ولی total/pageCount از شمارش واقعی می‌آمدند —
-    // نتیجه: از صفحهٔ ۴ به بعد (pageSize=20) لیست همیشه خالی بود؛ حالا هر
-    // صفحه برش درست خودش را از دیتابیس می‌گیرد.
-    const subWhere = { ...baseWhere, subCategoryId: dto.subCategoryId };
-    const catWhere =
-      dto.categoryId != null
-        ? {
-            ...baseWhere,
-            categoryId: dto.categoryId,
-            subCategoryId: { not: dto.subCategoryId },
-          }
-        : null;
-
-    const [subTotal, catTotal] = await Promise.all([
-      this.prisma.product.count({ where: subWhere }),
-      catWhere ? this.prisma.product.count({ where: catWhere }) : Promise.resolve(0),
-    ]);
-    const total = subTotal + catTotal;
+    const total = await this.prisma.product.count({ where });
     const pageCount = Math.max(1, Math.ceil(total / pageSize));
     const safePage = Math.min(page, pageCount);
-    const start = (safePage - 1) * pageSize;
-    const end = safePage * pageSize;
-
-    // برش صفحه از دو پارهٔ مرتب: اول هم‌زیردسته، بعد گسترش هم‌دستهٔ پدر
-    const subStart = Math.min(start, subTotal);
-    const subEnd = Math.min(end, subTotal);
-    let rows =
-      subEnd > subStart
-        ? await this.prisma.product.findMany({
-            where: subWhere,
-            orderBy: ORDER,
-            skip: subStart,
-            take: subEnd - subStart,
-          })
-        : [];
-    if (catWhere && end > subTotal && rows.length < pageSize) {
-      const catRows = await this.prisma.product.findMany({
-        where: catWhere,
-        orderBy: ORDER,
-        skip: Math.max(0, start - subTotal),
-        take: pageSize - rows.length,
-      });
-      rows = [...rows, ...catRows];
-    }
+    const rows = await this.prisma.product.findMany({
+      where,
+      orderBy: NATURAL_ORDER,
+      skip: (safePage - 1) * pageSize,
+      take: pageSize,
+    });
 
     const [gallery, names] = await Promise.all([
       this.uploads.galleryMap(rows.map((r) => r.id)),
@@ -1073,6 +1041,9 @@ export class ProductsService {
         createdAt: true,
         updatedAt: true,
         isLadder: true,
+        // (۲۷-۱۲) تیک «قیمت به‌روز است» همان قاعدهٔ بج عمومی — مهر قیمت + اعتبار
+        priceUpdatedAt: true,
+        priceValidityDays: true,
       },
     });
     if (!p || p.userId !== user.id) throw AppError.notFound('محصول یافت نشد.');
@@ -1241,6 +1212,9 @@ export class ProductsService {
         createdAt: p.createdAt,
         updatedAt: p.updatedAt,
         isLadder: p.isLadder,
+        // (۲۷-۱۲) مهر تغییر قیمت + پنجرهٔ اعتبار سقف‌دار — عین قاعدهٔ بج عمومی
+        priceUpdatedAt: p.priceUpdatedAt ?? p.updatedAt,
+        priceValidityDays: effectivePriceValidityDays({ priceValidityDays: p.priceValidityDays }),
       },
       /** مالک بستهٔ فعال دارد؟ — فقط ردیف «ارتقا عضویت» فرانت (هویت‌ها رایگان‌اند) */
       canSeeIdentity,
@@ -2071,7 +2045,9 @@ export class ProductsService {
       ownerPaused: p.ownerPaused === true,
       // اعتبار قیمت + مهر آخرین تغییر + پرچم انقضا (۷-۱۱ دور هفدهم) — پنل
       // «محصولات من» بج «قیمت منقضی شده» را با همین می‌سازد
-      priceValidityDays: p.priceValidityDays ?? 15,
+      // پنجرهٔ اعتبار سقف‌دار (۲۷-۱۲) — مقدارهای زبالهٔ ایمپورتی (۳۶۵۰=۱۰سال)
+      // به ۱۵ بریده می‌شوند؛ فرم ویرایش/مدال سریع هم همین مقدار را پیش‌پر می‌کنند
+      priceValidityDays: effectivePriceValidityDays(p),
       priceUpdatedAt: fmtDate(p.priceUpdatedAt ?? null),
       priceExpired: isPriceExpired({
         priceUpdatedAt: p.priceUpdatedAt ?? null,

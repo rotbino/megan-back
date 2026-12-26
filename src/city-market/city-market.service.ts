@@ -7,6 +7,7 @@ import { LocationsService } from '../locations/locations.service';
 import { UploadsService } from '../uploads/uploads.service';
 import { ActiveUsersService } from '../common/active-users/active-users.module';
 import { buskolIdsForKey, isTaxonomyKey, v2KeyForBuskol, v2PathForKey } from '../common/taxonomy';
+import { isPriceExpired } from '../common/price-freshness';
 import type { ProductDto } from '../products/products.service';
 import type { GetCityMarketProductsDto } from './dto';
 
@@ -27,12 +28,6 @@ import type { GetCityMarketProductsDto } from './dto';
  */
 
 const PER_PAGE_DEFAULT = 16;
-const DAY_MS = 86_400_000;
-
-const isPriceExpired = (p: { priceUpdatedAt: Date | null; priceValidityDays?: number | null }): boolean =>
-  p.priceUpdatedAt
-    ? Date.now() > new Date(p.priceUpdatedAt).getTime() + (p.priceValidityDays ?? 3) * DAY_MS
-    : false;
 
 const fmtDate = (d: Date | null | undefined): string =>
   d ? new Date(d).toISOString().slice(0, 19).replace('T', ' ') : '';

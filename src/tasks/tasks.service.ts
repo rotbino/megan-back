@@ -22,6 +22,7 @@
  */
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.module';
+import { isPriceExpired } from '../common/price-freshness';
 import type { AuthUser } from '../common/guards';
 
 export type TaskSeverity = 'urgent' | 'warning' | 'info';
@@ -40,14 +41,6 @@ export interface UserTaskDto {
 
 /** وضعیت‌هایی که پیگیری دیگر معنا ندارد — از شمارِ سررسیده‌ها کنار گذاشته می‌شوند */
 const FOLLOW_DEAD_STATUSES = ['closed', 'dropped'];
-
-const DAY_MS = 86_400_000;
-
-/** انقضای قیمت — همان قرارداد products.service (مهر + پنجرهٔ اعتبار) */
-const isPriceExpired = (p: { priceUpdatedAt: Date | null; priceValidityDays?: number | null }): boolean =>
-  p.priceUpdatedAt
-    ? Date.now() > new Date(p.priceUpdatedAt).getTime() + (p.priceValidityDays ?? 3) * DAY_MS
-    : false;
 
 /** ویژگی‌های کالا خالی؟ — features JSON: null/[] یا آرایهٔ اقلام خالی */
 function featuresEmpty(features: unknown): boolean {
