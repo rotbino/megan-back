@@ -34,3 +34,6 @@ package-lock.json
 .env
 .env.local
 public/sitemaps/
+
+# مخزن ماندگار ویژگی کوکی‌های باسکول (ران‌تایم — اطلاعات حسابی است)
+buskool-cookie-store.json

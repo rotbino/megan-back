@@ -44,7 +44,7 @@ import { BadRequestException, ForbiddenException, Injectable, Logger } from '@ne
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.module';
 import { AppError } from '../common/errors/app-error';
-import { PascalClient, fetchSellerPhoneLegacy, pascalBudgetKey, pascalConfig, pascalCookieHints, pascalSessionLoggedIn, persistEnvCookie, setPascalCookie, type BkLatestItem, type BkLatestListResp, type BkProfileResp, type BkSellerPhoneResp } from './pascal.client';
+import { PascalClient, activeStoreCookie, currentPascalCookie, fetchLegacySidFromProduct, fetchSellerPhoneLegacy, markStoreCookieResult, pascalBudgetKey, pascalConfig, pascalCookieHints, pascalSessionLoggedIn, persistEnvCookie, setPascalCookie, storeStats, upsertStoreCookie, type BkLatestItem, type BkLatestListResp, type BkProfileResp, type BkSellerPhoneResp } from './pascal.client';
 import { importerAdminPhone } from './dto';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -229,16 +229,19 @@ export class PriceUpdateService {
   // ═══════════════════════════ مودال کوکی پنل (۲۳-۱۱ عصر) ═══════════════════════════
 
   /**
-   * ستِ کوکی پاسکال از مودال پنل — خواستهٔ مالک: «اگر خطا داد یه مدال با
-   * تکست‌ایریا باز کن و از من بخوای کوکی رو اونجا پیست کنم و اوکی کنم و
-   * خودت پشت صحنه ست کنی».
+   * ستِ کوکی پاسکال از مودال پنل — خواستهٔ مالک (۲۷-۱۲): «کوکی را از بیرون
+   * در همان مودال بده؛ ذخیرش کن و برای شماره‌های بعدی هم از همان استفاده
+   * کن — تا وقتی کار می‌کند». هر کسی کوکیِ باسکولِ خودش را می‌دهد.
    *
    * کارها: پاک‌سازیِ متن چسبانده‌شده (هر سبک کپی) → ستِ ران‌تایم در
    * process.env.BUSKOOL_COOKIE (ظرف کوکی بی‌ری‌استارت از مقدار تازه شروع
-   * می‌شود) → ذخیرهٔ ماندگار در .env → سنجش زندهٔ لاگین با /api/user.
+   * می‌شود) → ذخیرهٔ ماندگار در مخزن buskool-cookie-store.json (تاریخ/سلامت/
+   * سشنِ چرخیده — منبع «کوکی فعال» از این به بعد) + خط BUSKOOL_COOKIE در
+   * .env برای سازگاری → سنجش زندهٔ لاگین با /api/user. پیستِ دوبارهٔ همان
+   * حساب، همان رکورد را زنده می‌کند (سشن تازه جایگزین می‌شود).
    * پاسخ برای فرانت: hints (کدام جفت‌ها هست) + loggedIn + persisted +
-   * پیام فارسی جمع‌بندی؛ فرانت در صورت loggedIn=true عملِ شکست‌خورده را
-   * خودکار تکرار می‌کند.
+   * پیام فارسی جمع‌بندی + کوکی پاک‌شده؛ فرانت بعد از ذخیره، همان عملِ
+   * شکست‌خورده را با همین کوکی خودکار تکرار می‌کند.
    */
   async setPascalCookieFromUi(
     adminPhone: string,
@@ -265,9 +268,13 @@ export class PriceUpdateService {
       );
     }
     const persisted = persistEnvCookie(cookie);
+    // مخزن ماندگار (۲۷-۱۲) — این کوکی از این به بعد برای همهٔ شماره‌های
+    // بعدی «کوکی فعال» است تا وقتی زنده است؛ سشنِ چرخیده هم در همان رکورد
+    // به‌روز می‌شود. پیستِ دوبارهٔ همان حساب = زنده‌کردن همان رکورد.
+    const entry = upsertStoreCookie(cookie, { addedBy: adminPhone });
     const loggedIn = await pascalSessionLoggedIn();
     this.logger.log(
-      `pascal-cookie از پنل ذخیره شد (remember=${hints.hasRemember} session=${hints.hasSession} loggedIn=${loggedIn} persisted=${persisted})`,
+      `pascal-cookie از پنل ذخیره شد (remember=${hints.hasRemember} session=${hints.hasSession} loggedIn=${loggedIn} persisted=${persisted} store=${entry ? 'ok' : 'no'})`,
     );
     const parts: string[] = [];
     if (loggedIn === true) parts.push('سشن لاگین شناخته شد ✓');
@@ -278,7 +285,8 @@ export class PriceUpdateService {
         'جفت‌های یادآور (user_password/user_phone) در متن نبود — بدون آن‌ها سشن ۲ ساعت بعد می‌میرد و دقیقاً همین خطا برمی‌گردد؛ دوباره از Request Headers کپی کنید',
       );
     }
-    if (!persisted) parts.push('در فایل .env ذخیره نشد (اجرای غیرلوکال؟) — تا ری‌استارت فقط در حافظه');
+    if (entry) parts.push('ماندگار شد — برای شماره‌های بعدی هم همین کوکی استفاده می‌شود');
+    else if (!persisted) parts.push('در فایل .env ذخیره نشد (اجرای غیرلوکال؟) — تا ری‌استارت فقط در حافظه');
     return {
       hints,
       loggedIn,
@@ -693,15 +701,33 @@ export class PriceUpdateService {
     input: { sId: number; pId?: number; sProfileId?: number; bUserName?: string; cookie?: string },
   ): Promise<{ phone: string; budget: PhoneBudgetInfo; saved: boolean }> {
     this.assertAdmin(adminPhone);
-    // کوکی مشخص همین درخواست؟ — فعالش کن (۱-۱۲: گرفتن گروهی چندکوکیه)؛
-    // سوییچ به کوکی دیگر شمارنده‌های کوکی قبلی را در Map حفظ می‌کند
+    // کوکی مشخص همین درخواست؟ — فعالش کن (۱-۲: گرفتن گروهی چندکوکیه)؛
+    // سوییچ به کوکی دیگر شمارنده‌های کوکی قبلی در Map حفظ می‌شود.
+    // (۲۷-۲) کوکیِ پیست‌شده از مودال هم همین‌جا در مخزن ماندگار می‌نشیند.
     if (input.cookie && input.cookie.trim()) {
       setPascalCookie(input.cookie);
+      upsertStoreCookie(input.cookie, { addedBy: adminPhone });
+    } else {
+      // بدون پارامتر — «کوکی فعال» مخزن ماندگار (تازه‌ترینِ زنده‌ها؛ seed از
+      // .env). مخزن خالی/همه-مرده → همین‌جا با پیام روشن رد می‌شود تا مودال
+      // کوکی باز شود و کوکی تازه بگیرد (خواستهٔ مالک ۲۷-۲).
+      const stored = activeStoreCookie();
+      if (stored) {
+        if (stored !== pascalConfig().cookie) setPascalCookie(stored);
+      } else {
+        const stats = storeStats();
+        throw AppError.badRequest(
+          stats.total > 0
+            ? 'کوکی ذخیره‌شدهٔ باسکول دیگر کار نمی‌کند — کوکی تازه را در همین مودال بچسبانید؛ ذخیره می‌شود و برای همهٔ شماره‌های بعدی همین استفاده می‌شود'
+            : 'کوکی باسکول ذخیره نشده است — کوکی مرورگرِ لاگین‌شده را در همین مودال بچسبانید؛ ذخیره می‌شود و برای همهٔ شماره‌های بعدی همین استفاده می‌شود',
+          'BUSKOOL_COOKIE_MISSING',
+        );
+      }
     }
     const { cookie } = pascalConfig();
     if (!cookie) {
       throw AppError.badRequest(
-        'کوکی پاسکال تنظیم نشده است — با دکمهٔ «تنظیم کوکی» (یا همین خطا) مودال باز می‌شود؛ کوکی مرورگرِ لاگین‌شده را همان‌جا بچسبانید',
+        'کوکی پاسکال تنظیم نشده است — کوکی مرورگرِ لاگین‌شدهٔ باسکول را در مودال بچسبانید؛ ماندگار ذخیره می‌شود و برای همهٔ شماره‌های بعدی همین استفاده می‌شود',
         'BUSKOOL_COOKIE_MISSING',
       );
     }
@@ -723,12 +749,26 @@ export class PriceUpdateService {
 
     const attempts: string[] = [];
 
-    // ── s_id اندپوینت قدیمی (myuser_id فروشنده) — اگر فراخواننده نداده، از
-    // پروفایل عمومی پاسکال خوانده می‌شود «بدون کوکی» تا ظرف کوکی برای POST
-    // گوشی‌گیری دست‌نخورده بماند (مثل برنامهٔ قدیمی: اولین تماسِ همان POST) ──
+    // ── s_id اندپوینت قدیمی (myuser_id فروشنده) — زنجیرهٔ سه‌مرحله‌ای، همه
+    // «بدون کوکی» تا ظرف کوکی برای POST گوشی‌گیری دست‌نخورده بماند (مثل
+    // برنامهٔ قدیمی: اولین تماسِ همان POST) ──
     let sProfileId = Math.floor(input.sProfileId ?? 0);
     const pId = Math.floor(input.pId ?? 0);
+    if (!sProfileId && pId > 0) {
+      // (احیای ۲۷-۲) باسکول load_profile_by_user_name را حذف کرده (۴۰۴) و
+      // مکانیزم قدیمی بی‌سید شده بود؛ ولی /get_product_by_id هنوز زنده و
+      // کاملاً عمومی است — myuser_id همان s_id برنامهٔ قدیمی است و از خودِ
+      // نمونه‌آگهیِ رکورد (sampleProductId) بدون کوکی درمی‌آید.
+      const fromProduct = await fetchLegacySidFromProduct(pId);
+      if (fromProduct > 0) {
+        sProfileId = fromProduct;
+        attempts.push('s_id از نمونه‌آگهی گرفته شد');
+      } else {
+        attempts.push(`s_id از نمونه‌آگهی درنیامد (p_id=${pId} — آگهی حذف/ناموجود؟)`);
+      }
+    }
     if (!sProfileId && input.bUserName) {
+      // fallback قدیمی — اگر باسکول اندپوینت پروفایل را برگرداند
       try {
         const bkPub = new PascalClient(() => false);
         const profile = await bkPub.call<BkProfileResp>(
@@ -753,9 +793,17 @@ export class PriceUpdateService {
       attempts.push(`اندپوینت قدیمی: ${summary}`);
       const phone1 = normalizePhone(phoneOf(r.data));
       if (phone1) {
+        // موفقیت واقعی — کوکی زنده است؛ سشنِ چرخیده هم در مخزن ماندگار شود
+        markStoreCookieResult(cookie, true, { freshCookie: currentPascalCookie() });
         this.consumeBudget();
         const saved = await this.savePendingPhone(input.bUserName, phone1);
         return { phone: phone1, budget: this.budgetInfo(), saved };
+      }
+      // شکست کوکی‌مرده (ریدایرکت لاگین/کد ۵) — همین کوکی دیگر «فعال» نشود
+      if (r.redirectLoc?.includes('/login') || r.code === 5) {
+        markStoreCookieResult(cookie, false, {
+          deadReason: r.redirectLoc ? 'login-redirect' : 'code-5',
+        });
       }
       if (r.code === 3) {
         // کد ۳ در برنامهٔ قدیمی = برای این فروشنده شماره‌ای آزاد نیست —
@@ -791,6 +839,8 @@ export class PriceUpdateService {
         /^REDIRECT/.test(raw) ||
         raw.includes('HTML_RESPONSE')
       ) {
+        // کوکی‌مرده — در مخزن ماندگار علامت بخورد تا «فعال» بعدی همان نباشد
+        markStoreCookieResult(cookie, false, { deadReason: 'login-redirect' });
         // سنجهٔ IP خروجی برای خود-تشخیص پیام (۲۶-۱۲) — باسکول لاگین را به IP
         // گره زده؛ مالک باید IP فعلی سرور را در متن خطا ببیند تا کوکی را از همان IP بگیرد
         const egress = await this.probeEgressIp().catch(() => ({ ip: null as string | null }));
@@ -822,14 +872,16 @@ export class PriceUpdateService {
         );
       }
       if (e?.status === 419) {
+        markStoreCookieResult(cookie, false, { deadReason: 'csrf-419' });
         throw AppError.badRequest(
-          `پاسکول ۴۱۹ (توکن CSRF) داد — کوکی را از مودال «تنظیم کوکی» تازه کنید (${attempts.join('؛ ')})`,
+          `پاسکول ۴۱۹ (توکن CSRF) داد — کوکی را در مودال تازه بچسبانید تا ماندگار ذخیره و همین کار دوباره امتحان شود (${attempts.join('؛ ')})`,
           'BUSKOOL_CSRF',
         );
       }
       if (e?.status === 401) {
+        markStoreCookieResult(cookie, false, { deadReason: 'unauthorized-401' });
         throw AppError.badRequest(
-          `پاسکول ۴۰۱ داد — کوکی لاگین معتبر نیست؛ از مودال «تنظیم کوکی» تازه کنید (${attempts.join('؛ ')})`,
+          `پاسکول ۴۰۱ داد — کوکی لاگین معتبر نیست؛ کوکی تازه را در مودال بچسبانید تا ماندگار ذخیره و همین کار دوباره امتحان شود (${attempts.join('؛ ')})`,
           'BUSKOOL_UNAUTHORIZED',
         );
       }
@@ -860,6 +912,8 @@ export class PriceUpdateService {
       );
     }
 
+    // موفقیت — کوکی زنده است؛ سشنِ چرخیده هم در مخزن ماندگار شود
+    markStoreCookieResult(cookie, true, { freshCookie: currentPascalCookie() });
     // مصرف بودجه — فقط شمارهٔ واقعاً بیرون‌آمده
     this.consumeBudget();
     const saved = await this.savePendingPhone(input.bUserName, phone);

@@ -269,6 +269,196 @@ export function pascalBudgetKey(): string {
   return key.trim() === '|' ? currentPascalCookie() : key;
 }
 
+// ─── مخزن ماندگار کوکی‌ها (۲۷-۱۲ — خواستهٔ مالک: «کوکی را در مودال بده،
+// ذخیرش کن و برای شماره‌های بعدی هم از همان استفاده کن») ───────────────────
+//
+// تا اینجا کوکیِ مودال فقط در process.env + .env می‌نشست — یک عدد فعال و
+// بی‌تاریخ. حالا کوکی‌های چسبانده‌شده از مودال در یک فایل JSON کنار .env
+// (buskool-cookie-store.json) ماندگار می‌شوند با تاریخ/سلامت/شمارنده:
+//   • هر کوکی با هویتِ جفت‌های یادآور (user_phone|user_password) یکتاست —
+//     پیست دوبارهٔ همان حساب همان رکورد را زنده می‌کند (revive)، نه رکورد تازه
+//   • s_id های laravel_session که پاسکول موقع موفقیت می‌چرخاند در رکورد
+//     به‌روز می‌شوند — بعد از ری‌استارت هم سشنِ تازه در دسترس است
+//   • شکستِ «کوکی مرده» (ریدایرکت لاگین/کد ۵/۴۰۱/۴۱۹) همان رکورد را dead
+//     می‌کند؛ انتخاب فعال خودکار اولین کوکی زنده است
+//   • فایل فقط روی سرور (سمت بک‌اند) است — مقدار کوکی هرگز به مرورگر عمومی
+//     نشت نمی‌کند؛ صفحهٔ آپدیت همان‌طور کوکی‌هایش را جداگانه از روت محافظت‌شده
+//     می‌گیرد.
+
+export interface StoredPascalCookie {
+  /** هویت — user_phone|user_password (یا کل رشته وقتی یادآور ندارد) */
+  id: string;
+  /** آخرین مقدار کامل کوکی — با چرخش سشن به‌روز می‌شود */
+  cookie: string;
+  addedAt: string;
+  /** شمارهٔ ادمینی که از مودال چسباند — خالی یعنی seed از .env */
+  addedBy?: string;
+  lastUsedAt?: string;
+  lastOkAt?: string;
+  okCount: number;
+  failCount: number;
+  /** true = ریدایرکت لاگین/کد ۵/۴۰۱ گرفته — تا پیست دوباره انتخاب نمی‌شود */
+  dead: boolean;
+  deadAt?: string;
+  deadReason?: string;
+}
+
+interface PascalStoreFile {
+  cookies: StoredPascalCookie[];
+}
+
+/** مسیر مخزن — همان پوشهٔ .env (cwd پروسه) */
+const STORE_PATH = join(process.cwd(), 'buskool-cookie-store.json');
+const STORE_MAX = 20;
+
+function cookieIdentity(cookie: string): string {
+  const pairs = parsePairs(cookie);
+  const key = `${pairs.get('user_phone') ?? ''}|${pairs.get('user_password') ?? ''}`;
+  return key.trim() === '|' ? cookie.trim() : key;
+}
+
+function loadStore(): PascalStoreFile {
+  try {
+    if (!existsSync(STORE_PATH)) return { cookies: [] };
+    const raw = JSON.parse(readFileSync(STORE_PATH, 'utf8')) as PascalStoreFile;
+    return Array.isArray(raw?.cookies) ? raw : { cookies: [] };
+  } catch {
+    return { cookies: [] };
+  }
+}
+
+function saveStore(file: PascalStoreFile): boolean {
+  try {
+    writeFileSync(STORE_PATH, JSON.stringify(file, null, 2), 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** seed — اولین بار که مخزن لازم شد، کوکی .env موجود به‌عنوان رکورد نخست
+ *  ثبت می‌شود تا «کوکی فعال» همیشه یک منبع داشته باشد */
+function seedStoreFromEnv(): void {
+  const env = envCookie();
+  if (!env) return;
+  const store = loadStore();
+  if (store.cookies.some((c) => c.id === cookieIdentity(env))) return;
+  store.cookies.unshift({
+    id: cookieIdentity(env),
+    cookie: env,
+    addedAt: new Date().toISOString(),
+    addedBy: undefined,
+    okCount: 0,
+    failCount: 0,
+    dead: false,
+  });
+  saveStore(store);
+}
+
+/** افزودن/زنده‌کردن یک کوکی در مخزن — پیستِ دوبارهٔ همان حساب همان رکورد را
+ *  به‌روز و زنده می‌کند (سشنِ تازه + رفع dead). خروجی: رکورد نهایی */
+export function upsertStoreCookie(
+  cookie: string,
+  opts?: { addedBy?: string; dead?: boolean; deadReason?: string },
+): StoredPascalCookie | null {
+  const clean = sanitizePascalCookie(cookie ?? '');
+  if (!clean) return null;
+  const id = cookieIdentity(clean);
+  const now = new Date().toISOString();
+  const store = loadStore();
+  const existing = store.cookies.find((c) => c.id === id);
+  let entry: StoredPascalCookie;
+  if (existing) {
+    // سشن چرخیده یا کوکی تازه پیست شده — مقدار به‌روز، dead برداشته می‌شود
+    existing.cookie = clean;
+    existing.dead = opts?.dead ?? false;
+    existing.deadReason = existing.dead ? opts?.deadReason : undefined;
+    existing.deadAt = existing.dead ? now : undefined;
+    if (opts?.addedBy) existing.addedBy = opts.addedBy;
+    entry = existing;
+  } else {
+    entry = {
+      id,
+      cookie: clean,
+      addedAt: now,
+      addedBy: opts?.addedBy,
+      okCount: 0,
+      failCount: 0,
+      dead: opts?.dead ?? false,
+      deadReason: opts?.dead ? opts.deadReason : undefined,
+      deadAt: opts?.dead ? now : undefined,
+    };
+    store.cookies.unshift(entry);
+    // سقف — قدیمی‌ترین‌ها (مرده‌ها اول) حذف می‌شوند
+    if (store.cookies.length > STORE_MAX) {
+      store.cookies = store.cookies
+        .slice()
+        .sort((a, b) => Number(a.dead) - Number(b.dead) || (a.addedAt < b.addedAt ? 1 : -1))
+        .slice(0, STORE_MAX);
+    }
+  }
+  saveStore(store);
+  return entry;
+}
+
+/** کوکی فعال مخزن — تازه‌ترینِ زنده‌ها؛ خالی یعنی هیچ کوکی سالمی نیست */
+export function activeStoreCookie(): string | null {
+  seedStoreFromEnv();
+  const live = loadStore().cookies.filter((c) => !c.dead && c.cookie);
+  if (!live.length) return null;
+  live.sort((a, b) => (a.addedAt > b.addedAt ? -1 : 1));
+  return live[0].cookie;
+}
+
+/** همهٔ کوکی‌های زندهٔ مخزن — تازه‌اول (برای چرخش چندکوکیه) */
+export function liveStoreCookies(): string[] {
+  seedStoreFromEnv();
+  return loadStore()
+    .cookies.filter((c) => !c.dead && c.cookie)
+    .sort((a, b) => (a.addedAt > b.addedAt ? -1 : 1))
+    .map((c) => c.cookie);
+}
+
+/** وضعیت مخزن برای پیام‌های خطا — total>0 && live===0 یعنی «کوکی هست ولی مرده» */
+export function storeStats(): { total: number; live: number; dead: number } {
+  seedStoreFromEnv();
+  const cookies = loadStore().cookies;
+  const dead = cookies.filter((c) => c.dead).length;
+  return { total: cookies.length, live: cookies.length - dead, dead };
+}
+
+/** نتیجهٔ واقعی استفاده از یک کوکی را ثبت کن — ok مقدارِ (شاید چرخیدهٔ)
+ *  ظرف را هم در رکورد به‌روز می‌کند؛ شکستِ کوکی‌مرده رکورد را dead می‌کند.
+ *  freshCookie یعنی مقدار زندهٔ فعلی ظرف (بعد از adoptSetCookie). */
+export function markStoreCookieResult(
+  cookie: string,
+  ok: boolean,
+  opts?: { freshCookie?: string; deadReason?: string },
+): void {
+  const id = cookieIdentity(cookie);
+  const store = loadStore();
+  const entry = store.cookies.find((c) => c.id === id);
+  if (!entry) return; // کوکیِ بدون رکورد (env قدیمی/پارامتری) — چیزی برای ثبت نیست
+  const now = new Date().toISOString();
+  entry.lastUsedAt = now;
+  if (ok) {
+    entry.okCount++;
+    entry.lastOkAt = now;
+    entry.dead = false;
+    entry.deadReason = undefined;
+    entry.deadAt = undefined;
+    // سشنِ چرخیده (laravel_session تازه) در رکورد ماندگار شود
+    const fresh = opts?.freshCookie ? sanitizePascalCookie(opts.freshCookie) : '';
+    if (fresh && cookieIdentity(fresh) === id) entry.cookie = fresh;
+  } else {
+    entry.failCount++;
+    entry.dead = true;
+    entry.deadAt = now;
+    entry.deadReason = opts?.deadReason ?? 'login-redirect';
+  }
+  saveStore(store);
+}
+
 /** پذیرش Set-Cookie پاسخ در ظرف — مثل مرورگر: کوکی laravel_session تازه جای
  *  قدیمی را می‌گیرد؛ مقدار «deleted» یعنی حذف کوکی. */
 function adoptSetCookie(res: Response): void {
@@ -786,6 +976,44 @@ export async function fetchSellerPhoneLegacy(sId: number, pId: number): Promise<
     return { ok: false, status: res.status, code, error: snippet || 'http-error' };
   } catch (err) {
     return { ok: false, status: 0, error: (err as Error).message };
+  } finally {
+    gate.release();
+  }
+}
+
+// ─── s_id اندپوینت قدیمی از نمونه‌آگهی (۲۷-۱۲ — احیای مکانیزم ۱) ────────────
+//
+// باسکول /load_profile_by_user_name را حذف کرده (۴۰۴ — آزمون ۲۶-۱۲) و
+// مکانیزم قدیمی بی‌سید شده بود؛ ولی POST /get_product_by_id هنوز زنده و
+// کاملاً عمومی است (بدون کوکی — آزمون زنده ۲۷-۱۲: p_id=325471 →
+// main.myuser_id=1880523). myuser_id همان s_id برنامهٔ قدیمی است — یعنی
+// از خودِ رکورد «در انتظار ایمپورت» (sampleProductId) بدون هیچ تماس
+// لاگین‌داری قابل استخراج است و ظرف کوکی هم دست‌نخورده می‌ماند.
+
+/** گرفتن s_id فروشنده (myuser_id) از نمونه‌آگهی او — بدون کوکی؛ ۰ یعنی نشد */
+export async function fetchLegacySidFromProduct(pId: number): Promise<number> {
+  if (!pId || pId <= 0) return 0;
+  await gate.acquire();
+  try {
+    const res = await fetch(`${API}/get_product_by_id`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': UA,
+        Accept: 'application/json, text/plain, */*',
+      },
+      body: JSON.stringify({ product_id: Math.floor(pId), client: 'web' }),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (res.status >= 300) return 0;
+    const ctype = res.headers.get('content-type') ?? '';
+    if (!ctype.includes('json')) return 0;
+    const data = (await res.json()) as { product?: { main?: { myuser_id?: number } } | null };
+    const sid = Math.floor(data?.product?.main?.myuser_id ?? 0);
+    return sid > 0 ? sid : 0;
+  } catch {
+    return 0;
   } finally {
     gate.release();
   }
