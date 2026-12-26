@@ -791,6 +791,9 @@ export class PriceUpdateService {
         /^REDIRECT/.test(raw) ||
         raw.includes('HTML_RESPONSE')
       ) {
+        // سنجهٔ IP خروجی برای خود-تشخیص پیام (۲۶-۱۲) — باسکول لاگین را به IP
+        // گره زده؛ مالک باید IP فعلی سرور را در متن خطا ببیند تا کوکی را از همان IP بگیرد
+        const egress = await this.probeEgressIp().catch(() => ({ ip: null as string | null }));
         // سنجش زندهٔ وضعیت سشن + نکته‌های کوکی + جمع‌بندی هر دو تلاش
         const authed = await pascalSessionLoggedIn();
         const hints = pascalCookieHints();
@@ -807,13 +810,14 @@ export class PriceUpdateService {
         parts.push(
           `سنجش /api/user: ${authed === true ? 'لاگین شناخته شد' : authed === false ? 'مهمان (۴۰۱)' : 'خطای شبکه'}`,
         );
+        parts.push(`IP خروجی بک‌اند: ${egress.ip ?? 'نامشخص'}`);
         if (authed === true) {
           parts.push(
             'سشن لاگین است ولی گوشی‌گیری ریدایرکت می‌خورد — احتمالاً پاسکول درخواست را از این IP/اثر انگشت قبول نمی‌کند؛ از همان ماشینی که لاگینیدید امتحان کنید',
           );
         }
         throw AppError.badRequest(
-          `گرفتن شماره با هیچ‌کدام از دو مکانیزم (اندپوینت قدیمی + اندپوینت مرورگر) نشد — مودال «تنظیم کوکی» باز شد؛ در باسکول F12 → Network → روی هر درخواستی کلیک کنید → در Request Headers کل مقدار cookie را کپی و در مودال بچسبانید (سه جفت: user_phone و user_password و laravel_session؛ ذخیره می‌شود و همین کار خودکار دوباره امتحان می‌شود — ری‌استارت لازم نیست). ⚠️ از پنل Application→Cookies کپی نکنید — مقدارهایش رمزگشایی‌اند (اگر کپی کنید خودکار اصلاح می‌شود). جزئیات: ${parts.join('؛ ')}`,
+          `گرفتن شماره نشد — ریشهٔ تأییدشده (۲۶-۱۲): باسکول لاگین را به IP گره زده؛ کوکی فقط از همان IPای که در آن ساخته شده از سمت سرور کار می‌کند. IP خروجی بک‌اند الان: ${egress.ip ?? 'نامشخص'}. با مرورگر از همین IP (همان مسیر اینترنت سرور) به باسکول وارد شوید، بعد F12 → Network → Request Headers → کل مقدار cookie را در مودال بچسبانید؛ کوکی از IP دیگر (موبایل و…) از سرور جواب نمی‌دهد. ⚠️ از پنل Application→Cookies کپی نکنید — مقدارهایش رمزگشایی‌اند (خودکار اصلاح می‌شود). جزئیات: ${parts.join('؛ ')}`,
           'BUSKOOL_COOKIE_INVALID',
         );
       }
@@ -876,6 +880,12 @@ export class PriceUpdateService {
     adminPhone: string,
   ): Promise<{ ip: string | null; error?: string }> {
     this.assertAdmin(adminPhone);
+    return this.probeEgressIp();
+  }
+
+  /** سنجهٔ خام IP خروجی بدون گارد ادمین — پیام‌های خود-تشخیص گوشی‌گیری هم
+   * همان را می‌گیرند تا مالک IP فعلی سرور را در متن خطا ببیند (۲۶-۱۲) */
+  private async probeEgressIp(): Promise<{ ip: string | null; error?: string }> {
     const tries: Array<() => Promise<string | null>> = [
       async () => {
         const r = await fetch('https://api.ipify.org?format=json', {
