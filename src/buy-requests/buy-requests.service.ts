@@ -4,7 +4,7 @@ import { CacheService } from '../common/cache/cache.module';
 import { AppError } from '../common/errors/app-error';
 import { CategoriesService } from '../categories/categories.service';
 import { LocationsService } from '../locations/locations.service';
-import { CallsService, dailyCallLimit } from '../calls/calls.service';
+import { CallsService } from '../calls/calls.service';
 import { SecurityService } from '../security/security.service';
 import { effectivePakageType } from '../packages/packages.service';
 import { volumeScore } from '../common/matching/match-score';
@@ -378,7 +378,8 @@ export class BuyRequestsService {
         );
       }
       // ردپای امنیتی + گیت سهمیهٔ روزانهٔ مشترک تماس‌ها
-      await this.security.noteContactReveal(user.id, ip, dailyCallLimit(myPakage));
+      // (۲۸-۱۲) سقف از اعدادِ زندهٔ بستهٔ کاربر — نه ثابت کد
+      await this.security.noteContactReveal(user.id, ip, await this.calls.dailyLimit(myPakage));
       await this.calls.assertDailyQuota(user, row.userId, myPakage);
     }
 

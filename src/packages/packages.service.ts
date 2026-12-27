@@ -9,17 +9,37 @@ import { UploadsService } from '../uploads/uploads.service';
 import { wallet as walletEnv } from '../common/config/env';
 import type { AuthUser } from '../common/guards';
 import type { GetPackageOrdersDto } from './dto';
+import {
+  PAID_PLAN_DEFS,
+  FREE_PLAN_DEF,
+  PLAN_MONTH_MS,
+  fallbackMonthsFor,
+  ladderQuotaWindow,
+  paidPlanFeatureRows,
+  planDefByKey,
+  planDefByType,
+  planTitleFor,
+} from './plan-defs';
 
 /**
  * ─── بسته‌های اشتراک آیمچ (عضویت فروشنده ویژه) ───────────────────────────────
  *
- * مدل درآمدی دو لایه (خواسته مالک):
- *  • بسته رایگانِ همیشگی — ثبت تا ۱۰ محصول + درخواست خرید نامحدود؛
- *    اما «خریداران» (شماره تماس / خریداران پیشنهادی) دیده نمی‌شود.
- *  • بسته‌های پولی (از جدول Plan — ادمین تعریف/ویرایش می‌کند) — ثبت نامحدود
- *    محصول + دسترسی نامحدود به همه خریداران + نشان فروشنده ویژه.
+ * مدل درآمدی (بازطراحی مالک ۲۸-۱۲ — ساختار در کد قفل شد):
+ *  • ساختار و «تعداد» بسته‌ها فقط از src/packages/plan-defs.ts می‌آید:
+ *    رایگان (پیش‌فرض همه) + برنزی ۲ماهه + نقره‌ای ۶ماهه + طلایی ۱۲ماهه.
+ *  • جدول Plan فقط «اعدادِ قابل ویرایش ادمین» را نگه می‌دارد: قیمت پایه،
+ *    سهمیهٔ نردبان رایگان هر ماه و سقف روزانهٔ دسترسی به خریداران.
+ *  • ادمین دیگر بسته نمی‌سازد/حذف نمی‌کند و متن امکانات را تایپ نمی‌کند.
  *
- * کمپین فروش (خواسته مالک ۳۱-۱۰ + ۹-۱۱):
+ * قواعد پذیرفته‌شدهٔ مالک در این طراحی:
+ *  • ثبت آگهی و درخواست خرید برای «همه» نامحدود است (ظرفیت حذف شد).
+ *  • آمار بازدید/تماس آگهی برای همه باز است (حتی بستهٔ رایگان).
+ *  • سهمیهٔ نردبان رایگان: برنزی ۱ / نقره‌ای ۲ / طلایی ۳ آگهی در هر ماه
+ *    اشتراک — پس از اتمام، کاربر به شارژ کیف پول راهنمایی می‌شود.
+ *  • دسترسی به خریداران (شمارهٔ درخواست‌های خرید) فقط برای بسته‌های پولی؛
+ *    سقف روزانهٔ آشکارسازی شماره از همان اعداد پلن می‌آید.
+ *
+ * کمپین فروش (خواسته مالک ۳۱-۱۰ + ۹-۱۱) — بدون تغییر:
  *  • زمانی — درصد ثابت تا تاریخ پایان (مثلاً جشنواره ۵۰٪ آغاز فعالیت).
  *  • تعدادی — پله‌ای بر اساس شمار خریداران؛ تخفیف جاری از purchaseCount
  *    محاسبه می‌شود و ادمین می‌تواند manualDiscountPercent را دستی ست کند.
@@ -36,60 +56,8 @@ import type { GetPackageOrdersDto } from './dto';
  * جشنواره‌ها محروم نمی‌شوند).
  */
 
-/** بذر پیش‌فرض بسته‌ها — فقط بار اول/خالی بودن جدول. قیمت پایه دوبرابر قیمت
- *  قبلی است و کمپین ۵۰٪ آغاز فعالیت آن را به قیمت قبلی برمی‌گرداند (خواسته
- *  مالک ۳۱-۱۰: «قیمت‌ها دو برابر + ۵۰٪ تخفیف = قیمت فعلی»). */
-export const SEED_PLANS = [
-  {
-    key: 'p2m',
-    months: 2,
-    amount: 398_000,
-    title: 'دو ماهه',
-    pakageType: 1,
-    bestSeller: false,
-    sortOrder: 1,
-  },
-  {
-    key: 'p6m',
-    months: 6,
-    amount: 998_000,
-    title: 'شش ماهه',
-    pakageType: 2,
-    bestSeller: true,
-    sortOrder: 2,
-  },
-  {
-    key: 'p12m',
-    months: 12,
-    amount: 1_598_000,
-    title: 'یک‌ساله',
-    pakageType: 3,
-    bestSeller: false,
-    sortOrder: 3,
-  },
-] as const;
-
-/** ویژگی‌های پیش‌فرض بسته‌های پولی — ردیف‌های کارت قیمت */
-export const DEFAULT_PLAN_FEATURES = [
-  'ثبت تعداد نامحدود محصول',
-  'دسترسی نامحدود به همه خریداران',
-  'ثبت درخواست خرید نامحدود',
-  'تماس روزانه با تا ۳۰ کاربر آیمچ',
-  'درج نشان فروشنده ویژه روی محصولات و پروفایل',
-  'نمایش محصولات بالاتر از رقبا',
-  'اولویت بررسی و پشتیبانی ویژه',
-];
-
-/** ظرفیت ثبت محصول بسته رایگان — قبلاً ۵، بعد ۱۰؛ خواسته مالک ۱۹-۱۱: ۲۰ */
-export const FREE_PRODUCT_CAPACITY = 20;
-
-/** سهمیهٔ تماس روزانه (امنیت شماره‌ها ۱-۱۱) — رایگان ۱۰ کاربر، بستهٔ فعال ۳۰ کاربر.
- *  منبع یکسان در CallsService — اینجا فقط برای خروجی پکیج تکرار می‌شود. */
-export const FREE_DAILY_CALL_LIMIT = 10;
-export const PAID_DAILY_CALL_LIMIT = 30;
-
-/** ماه تجاری ۳۰ روزه — هم‌راستا با نردبان (LADDER_DURATION_MS) */
-const MONTH_MS = 30 * 86_400_000;
+/** ماه تجاری ۳۰ روزه — از plan-defs (هم‌راستا با نردبان و انقضای بسته‌ها) */
+const MONTH_MS = PLAN_MONTH_MS;
 
 /** حداکثر تراکنش‌های برگشتی در تاریخچه */
 const ORDERS_LIMIT = 100;
@@ -150,7 +118,8 @@ export function effectivePakageType(
   return packageExpiresAt.getTime() > Date.now() ? activePakageType : 0;
 }
 
-/** ردیف بسته برای خروجی عمومی — قیمت پایه + تخفیف جاری + قیمت نهایی */
+/** ردیف بسته برای خروجی عمومی — قیمت پایه + تخفیف جاری + قیمت نهایی.
+ *  ساختار (عنوان/مدت/سطح/ردیف‌ها) از کد؛ اعداد (قیمت) از DB. */
 export interface PublicPlan {
   key: string;
   title: string;
@@ -164,6 +133,10 @@ export interface PublicPlan {
   pakageType: number;
   bestSeller: boolean;
   features: string[];
+  /** سهمیهٔ نردبان رایگان در هر ماه اشتراک (آگهی/ماه) — نمایش پنل */
+  ladderQuota: number;
+  /** سقف روزانهٔ آشکارسازی شماره (کاربر متمایز/روز) */
+  dailyContactLimit: number;
 }
 
 /** کمپین فعال + تخفیف جاری — شکل خروجی عمومی */
@@ -275,26 +248,82 @@ export class PackagesService {
     private readonly cache: CacheService,
   ) {}
 
-  // ─── بسته‌ها (جدول Plan) ──────────────────────────────────────────────────
+  // ─── بسته‌ها (جدول Plan — فقط اعدادِ ادمین) ─────────────────────────────
 
-  /** بذر اولیه — فقط وقتی جدول خالی است (idempotent) */
-  private async ensureSeeded(): Promise<void> {
-    const count = await this.prisma.plan.count();
-    if (count > 0) return;
-    await this.prisma.plan.createMany({
-      data: SEED_PLANS.map((p) => ({
-        ...p,
-        features: DEFAULT_PLAN_FEATURES,
-        isActive: true,
-        soldCount: 0,
-      })),
-    });
+  /** هم‌گام‌سازی ردیف‌های بسته با ساختار ثابت کد (۲۸-۱۲): برای هر تعریف،
+ *  ردیف DB موجود نیست → با اعداد پیش‌فرض ساخته می‌شود؛ موجود ولی بدون
+ *  اعداد تازه (null) → فقط همان فیلدهای null پر می‌شوند (مقدارهای
+ *  ویرایش‌شدهٔ ادمین هرگز بازنویسی نمی‌شوند). ردیف‌های قدیمیِ خارج از
+ *  تعریف (ساخته‌شدهٔ قبل از قفل‌شدن ساختار) دست نمی‌خورند و فقط در
+ *  تاریخچهٔ سفارش‌های قبلی معنادارند — فروش/نمایش دیگر صدا زده نمی‌شوند. */
+  private async syncPlanRows(): Promise<void> {
+    for (const def of PAID_PLAN_DEFS) {
+      const existing = await this.prisma.plan.findUnique({ where: { key: def.key } });
+      if (!existing) {
+        await this.prisma.plan
+          .create({
+            data: {
+              key: def.key,
+              title: def.title,
+              months: def.months,
+              pakageType: def.pakageType,
+              amount: def.defaultAmount,
+              bestSeller: def.bestSeller,
+              features: [],
+              isActive: true,
+              sortOrder: def.sortOrder,
+              ladderQuota: def.defaultLadderQuota,
+              dailyContactLimit: def.defaultDailyContactLimit,
+            },
+          })
+          .catch(async (err) => {
+            // دو بوتِ موازی هر دو ردیف ساختند (PK key) — ردیف حریف کافی است
+            if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return;
+            throw err;
+          });
+        continue;
+      }
+      const patch: { ladderQuota?: number; dailyContactLimit?: number } = {};
+      if (existing.ladderQuota == null) patch.ladderQuota = def.defaultLadderQuota;
+      if (existing.dailyContactLimit == null) patch.dailyContactLimit = def.defaultDailyContactLimit;
+      if (Object.keys(patch).length > 0) {
+        await this.prisma.plan.update({ where: { id: existing.id }, data: patch });
+      }
+    }
   }
 
-  /** بسته‌های فعال از DB — مرتب بر اساس sortOrder؛ خالی → بذر می‌ریزد */
-  private async activePlans() {
-    await this.ensureSeeded();
-    return this.prisma.plan.findMany({ where: { isActive: true }, orderBy: { sortOrder: 'asc' } });
+  /** ردیف‌های DB برای بسته‌های تعریف‌شده در کد — به‌ترتیب سطح؛ ردیفِ غایب سینک
+   *  می‌شود (public: ادمین از همین یک منبع، ساختار+اعداد را می‌بیند). */
+  async defPlanRows() {
+    await this.syncPlanRows();
+    const rows = await this.prisma.plan.findMany({
+      where: { key: { in: PAID_PLAN_DEFS.map((d) => d.key) } },
+    });
+    const byKey = new Map(rows.map((r) => [r.key, r]));
+    return PAID_PLAN_DEFS.map((def) => {
+      const row = byKey.get(def.key);
+      // سینک تضمین می‌کند ردیف هست — این فالبک فقط برای کامل‌بودن تیپ است
+      return {
+        def,
+        row: row ?? {
+          id: '',
+          key: def.key,
+          title: def.title,
+          months: def.months,
+          amount: def.defaultAmount,
+          pakageType: def.pakageType,
+          bestSeller: def.bestSeller,
+          features: null,
+          isActive: true,
+          sortOrder: def.sortOrder,
+          soldCount: 0,
+          ladderQuota: def.defaultLadderQuota,
+          dailyContactLimit: def.defaultDailyContactLimit,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      };
+    });
   }
 
   /** یافتن بسته با key — فعال یا غیرفعال (برای تاریخچه سفارش‌ها) */
@@ -302,6 +331,18 @@ export class PackagesService {
     return this.prisma.plan.findUnique({ where: { key } });
   }
 
+  /** اعدادِ زندهٔ یک ردیف Plan (fallback پیش‌فرض کد) — سهمیهٔ نردبان + سقف تماس */
+  static planNumbers(row: {
+    key: string;
+    ladderQuota: number | null;
+    dailyContactLimit: number | null;
+  }): { ladderQuota: number; dailyContactLimit: number } {
+    const def = planDefByKey(row.key);
+    return {
+      ladderQuota: row.ladderQuota ?? def?.defaultLadderQuota ?? 0,
+      dailyContactLimit: row.dailyContactLimit ?? def?.defaultDailyContactLimit ?? 0,
+    };
+  }
   // ─── کمپین‌ها ─────────────────────────────────────────────────────────────
 
   /** کمپین فعالِ جاری — جدیدترین کمپینِ فعال که شروع شده و منقضی نشده */
@@ -456,24 +497,30 @@ export class PackagesService {
 
   /** POST /packages/getPlans — عمومی: بسته‌ها (با تخفیف جاری) + کمپین + کارت واریز.
    *  توکن «اختیاری» است: با ورود کاربر، کمپین کاربران جدید بیننده‌محور می‌شود
-   *  (درصد مؤثر + مهلت شخصی برای شمارشگر معکوس — خواسته مالک ۹-۱۱). */
+   *  (درصد مؤثر + مهلت شخصی برای شمارشگر معکوس — خواسته مالک ۹-۱۱).
+   *  ساختار بسته‌ها از کد؛ قیمت/سهمیه‌ها از اعداد DB (ادمین‌پذیر). */
   async getPlans(user?: { id: string } | null) {
-    const [plans, campaign] = await Promise.all([this.activePlans(), this.activeCampaign()]);
+    const [pairs, campaign] = await Promise.all([this.defPlanRows(), this.activeCampaign()]);
     const userCtx = await this.resolveNewUserContext(campaign, user?.id);
     const info = this.campaignInfo(campaign, userCtx);
     const percent = info?.discountPercent ?? 0;
 
-    const publicPlans: PublicPlan[] = plans.map((p) => ({
-      key: p.key,
-      title: p.title,
-      months: p.months,
-      amount: p.amount,
-      discountPercent: percent,
-      finalAmount: Math.round((p.amount * (100 - percent)) / 100),
-      pakageType: p.pakageType,
-      bestSeller: p.bestSeller,
-      features: readFeatures(p.features),
-    }));
+    const publicPlans: PublicPlan[] = pairs.map(({ def, row }) => {
+      const nums = PackagesService.planNumbers(row);
+      return {
+        key: def.key,
+        title: def.title,
+        months: def.months,
+        amount: row.amount,
+        discountPercent: percent,
+        finalAmount: Math.round((row.amount * (100 - percent)) / 100),
+        pakageType: def.pakageType,
+        bestSeller: def.bestSeller,
+        features: paidPlanFeatureRows(nums),
+        ladderQuota: nums.ladderQuota,
+        dailyContactLimit: nums.dailyContactLimit,
+      };
+    });
 
     return {
       plans: publicPlans,
@@ -481,10 +528,11 @@ export class PackagesService {
       cardNumber: walletEnv.CARD_NUMBER,
       cardOwner: walletEnv.CARD_OWNER,
       free: {
-        productCapacity: FREE_PRODUCT_CAPACITY,
+        /** ثبت آگهی برای همه نامحدود است (خواسته مالک ۲۸-۱۲) */
+        productCapacity: -1,
         canSeeBuyers: false,
         unlimitedBuyRequests: true,
-        dailyCallLimit: FREE_DAILY_CALL_LIMIT,
+        dailyCallLimit: FREE_PLAN_DEF.dailyContactLimit,
       },
     };
   }
@@ -508,7 +556,9 @@ export class PackagesService {
     return { me, active, pendingCount };
   }
 
-  /** POST /packages/getMyPackage — وضعیت بسته من (پنل + گیت صفحات + نمودار دایره‌ای) */
+  /** POST /packages/getMyPackage — وضعیت بسته من (پنل + گیت صفحات + نمودار دایره‌ای).
+   *  از ۲۸-۱۲: ثبت آگهی نامحدود؛ سهمیهٔ تماس و سهمیهٔ نردبانِ ماه جاری از
+   *  اعداد زندهٔ پلن می‌آیند تا فرانت هر جا لازم شد کاربر را درست راهنمایی کند. */
   async getMyPackage(userId: string) {
     const { me, active, pendingCount } = await this.myPackage(userId);
     const expiresAt =
@@ -519,7 +569,7 @@ export class PackagesService {
     let startedAt = me.packageStartedAt;
     let totalDays: number | null = null;
     if (expiresAt) {
-      const fallbackMonths = me.activePakageType === 3 ? 12 : me.activePakageType === 2 ? 6 : 2;
+      const fallbackMonths = fallbackMonthsFor(me.activePakageType);
       if (!startedAt || startedAt >= expiresAt) {
         startedAt = new Date(expiresAt.getTime() - fallbackMonths * MONTH_MS);
       }
@@ -532,33 +582,62 @@ export class PackagesService {
       ? Math.max(1, Math.ceil((expiresAt.getTime() - Date.now()) / 86_400_000))
       : null;
 
-    // عنوان بسته جاری از جدول Plan (برای «اشتراک {عنوان}»)
-    let planTitle: string | null = null;
-    if (active > 0) {
+    // اعداد زندهٔ پلن جاری — سهمیهٔ تماس + سهمیهٔ نردبان ماه جاری
+    let dailyContactLimit: number = FREE_PLAN_DEF.dailyContactLimit;
+    let ladder: {
+      quotaMonthly: number;
+      usedThisMonth: number;
+      leftThisMonth: number;
+      windowEndsAt: Date | null;
+    } = { quotaMonthly: 0, usedThisMonth: 0, leftThisMonth: 0, windowEndsAt: null };
+
+    if (active > 0 && expiresAt) {
       const plan = await this.prisma.plan.findFirst({
-        where: { pakageType: active, isActive: true },
-        orderBy: { sortOrder: 'asc' },
+        where: { pakageType: active },
+        select: { key: true, ladderQuota: true, dailyContactLimit: true },
       });
-      planTitle = plan?.title ?? null;
+      const nums = plan
+        ? PackagesService.planNumbers(plan)
+        : {
+            ladderQuota: planDefByType(active)?.defaultLadderQuota ?? 0,
+            dailyContactLimit: planDefByType(active)?.defaultDailyContactLimit ?? 0,
+          };
+      dailyContactLimit = nums.dailyContactLimit;
+
+      const win = ladderQuotaWindow(active, me.packageStartedAt, expiresAt);
+      if (win && nums.ladderQuota > 0) {
+        const use = await this.prisma.ladderQuotaUse.findUnique({ where: { id: userId } });
+        const used = use && use.windowKey === win.windowKey ? use.used : 0;
+        ladder = {
+          quotaMonthly: nums.ladderQuota,
+          usedThisMonth: used,
+          leftThisMonth: Math.max(0, nums.ladderQuota - used),
+          windowEndsAt: win.windowEnd,
+        };
+      }
     }
 
     return {
-      /** ۰=رایگان ۱=دوماهه ۲=شش‌ماهه ۳=یک‌ساله (مؤثر — انقضا لحاظ شده) */
+      /** ۰=رایگان ۱=برنزی ۲=نقره‌ای ۳=طلایی (مؤثر — انقضا لحاظ شده) */
       pakageType: active,
       isActive: active > 0,
       expiresAt,
       startedAt: active > 0 ? startedAt : null,
       totalDays,
       daysLeft,
-      planTitle,
+      planTitle: planTitleFor(active),
       pendingCount,
       features: {
-        /** -1 = نامحدود */
-        productCapacity: active > 0 ? -1 : FREE_PRODUCT_CAPACITY,
+        /** ثبت آگهی برای همه نامحدود است (خواسته مالک ۲۸-۱۲) */
+        productCapacity: -1,
         canSeeBuyers: active > 0,
         unlimitedBuyRequests: true,
-        /** سهمیهٔ تماس روزانه — کاربرهای متمایز (امنیت ۱-۱۱) */
-        dailyCallLimit: active > 0 ? PAID_DAILY_CALL_LIMIT : FREE_DAILY_CALL_LIMIT,
+        /** سهمیهٔ تماس روزانه — کاربرهای متمایز (امنیت ۱-۱۱) از اعداد پلن */
+        dailyCallLimit: dailyContactLimit,
+        /** آمار بازدید/تماس برای همه باز است (خواسته مالک ۲۸-۱۲) */
+        stats: true,
+        /** سهمیهٔ نردبان رایگان ماه جاری اشتراک (۰ = بستهٔ رایگان) */
+        ladder,
       },
     };
   }
@@ -570,7 +649,9 @@ export class PackagesService {
     const { fields, files } = await this.uploads.readMultipartMulti(req, ['receipt']);
     const planKey = (fields.planKey || '').trim();
     const plan = await this.findPlanByKey(planKey);
-    if (!plan || !plan.isActive) {
+    // (۲۸-۱۲) فقط بسته‌های تعریف‌شده در کد فروخته می‌شوند — ردیف‌های قدیمیِ
+    // ادمین (خارج از ساختار ثابت) در خرید کارت‌به‌کارت هم پذیرفته نمی‌شوند
+    if (!plan || !plan.isActive || !planDefByKey(plan.key)) {
       throw AppError.badRequest('بسته انتخابی نامعتبر است.', 'PACKAGE_INVALID');
     }
     const receipt = files.get('receipt');
@@ -797,12 +878,28 @@ export class PackagesService {
       throw AppError.conflict('این سفارش قبلاً بررسی شده است.', 'ALREADY_REVIEWED');
     }
 
-    // بسته از DB (یا بذر) — سفارش‌های قدیمی هم پوشیده می‌شوند
+    // بسته از DB (یا تعریف ثابت کد) — سفارش‌های قدیمی هم پوشیده می‌شوند
     let plan = await this.findPlanByKey(order.planKey);
     if (!plan) {
-      const seed = SEED_PLANS.find((p) => p.key === order.planKey);
-      if (!seed) throw AppError.badRequest('پلن این سفارش معتبر نیست.', 'PACKAGE_INVALID');
-      plan = { ...seed, id: '', features: null, isActive: true, soldCount: 0, createdAt: new Date(), updatedAt: new Date() };
+      const def = planDefByKey(order.planKey);
+      if (!def) throw AppError.badRequest('پلن این سفارش معتبر نیست.', 'PACKAGE_INVALID');
+      plan = {
+        key: def.key,
+        title: def.title,
+        months: def.months,
+        pakageType: def.pakageType,
+        amount: def.defaultAmount,
+        id: '',
+        bestSeller: def.bestSeller,
+        features: null,
+        isActive: true,
+        sortOrder: def.sortOrder,
+        soldCount: 0,
+        ladderQuota: def.defaultLadderQuota,
+        dailyContactLimit: def.defaultDailyContactLimit,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
     }
 
     const reason = dto.rejectionReason?.trim();
@@ -1009,10 +1106,4 @@ export class PackagesService {
       },
     }).catch(() => undefined);
   }
-}
-
-/** خواندن امن features (Json) — رشته[] */
-export function readFeatures(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return DEFAULT_PLAN_FEATURES;
-  return raw.filter((f): f is string => typeof f === 'string' && f.trim().length > 0);
 }

@@ -10,6 +10,8 @@ import type { AuthUser } from '../common/guards';
 import { GetChargeOrdersDto, LadderProductDto, ReviewChargeOrderDto } from './dto';
 import { SiteSettingsService } from '../site-settings/site-settings.service';
 import { customBonusPercent, customChargeMin } from '../site-settings/billing';
+import { effectivePakageType } from '../packages/packages.service';
+import { ladderQuotaWindow, planDefByType } from '../packages/plan-defs';
 
 /** پکیج‌های شارژ — پیش‌فرض تاریخی؛ مقادیر زنده از SiteSetting (ادمین ویرایش
  *  می‌کند — «تنظیمات کیف شارژ و مصرف شارژ»، خواسته مالک ۳۱-۱۰). */
@@ -76,10 +78,16 @@ export interface WalletTransactionDto {
  *    درصد اضافه) به موجودی اضافه می‌شود.
  *  • تاریخچه تراکنش‌ها — شارژها + کسر نردبان‌ها، یکجا به‌صورت مرتب.
  *
- * نردبان (تنها قابلیت تبلیغاتی مگان — ۱۰۰هزار/ماه):
- *  • هزینه لحظه خرید به‌صورت اتمیک از کیف پول کسر می‌شود (گارد شرطی داخل
- *    تراکنش → امکان خرج موازی وجود ندارد)؛ is_ladder + ladder_expires_at روی
- *    خود آگهی denorm می‌شوند و سورت «مرتبط‌ترین» نردبان زنده را صدر می‌گذارد.
+ * نردبان (تنها قابلیت تبلیغاتی مگان):
+ *  • پرداختی — هزینه لحظه خرید به‌صورت اتمیک از کیف پول کسر می‌شود (گارد
+ *    شرطی داخل تراکنش → امکان خرج موازی وجود ندارد)؛ is_ladder +
+ *    ladder_expires_at روی خود آگهی denorm می‌شوند و سورت «مرتبط‌ترین»
+ *    نردبان زنده را صدر می‌گذارد.
+ *  • رایگانِ بسته (۲۸-۱۲) — دارندهٔ بستهٔ فعال در هر ماه اشتراک سهمیهٔ نردبان
+ *    رایگان دارد (برنزی ۱ / نقره‌ای ۲ / طلایی ۳ — اعداد از Plan؛ ادمین
+ *    قابل ویرایش)؛ مصرف اتمیک روی سند LadderQuotaUse (PK=userId) تا دو
+ *    درخواست موازی یک سهمیه را دوبار خرج نکنند. پس از اتمام سهمیه، پیام
+ *    «برای نردبان بیشتر، کیف پول خود را شارژ کنید» راهنمای کاربر است.
  *  • تمدید = امتداد از انقضای فعلی. انقضای گذشته با فیلتر زنده لیست + reaper
  *    دوره‌ای همین ماژول غیرفعال می‌شود (TTL ایندکس در Prisma نیست).
  */
@@ -229,7 +237,7 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
         select: { id: true, amount: true, charge: true, paidAt: true, createdAt: true },
       }),
       this.prisma.ladderOrder.findMany({
-        where: { userId },
+        where: { userId, amount: { gt: 0 } },
         orderBy: { createdAt: 'desc' },
         take: TRANSACTIONS_LIMIT,
         select: { id: true, productId: true, amount: true, months: true, createdAt: true },
@@ -420,14 +428,81 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
 
   // ─── نردبان ─────────────────────────────────────────────────────────────────
 
-  /** POST /wallet/ladderProduct — نردبان ۱ تا maxMonths ماه از کیف پول (اتمیک).
+  /**
+   * مصرف اتمیک یک سهمیهٔ نردبان رایگان (۲۸-۱۲) — سند LadderQuotaUse با
+   * PK=userId: یک سند به‌ازای کاربر؛ پنجرهٔ ماه جاری با windowKey قفل می‌شود.
+   * سه گام، هرکدام اتمیک روی همان یک سند:
+   *  ۱) سند نبود → ساخت (used=۰)؛ برخورد PK یعنی درخواست موازی ساخت → ادامه
+   *  ۲) windowKey عوض شده → ریست used=۰ (دو ریستِ موازی هم‌نتیجه‌اند)
+   *  ۳) updateMany شرطی (windowKey جاری AND used < quota) — تنها یکی از دو
+   *     درخواست موازی موفق می‌شود؛ count=۰ یعنی سهمیه همین پنجره تمام است
+   * جبران: اگر اعمال نردبان بعد از مصرف شکست خورد، used برمی‌گردد (بهترین‌حال).
+   */
+  private async consumeLadderQuota(input: {
+    userId: string;
+    quota: number;
+    windowKey: string;
+    windowStart: Date;
+    windowEnd: Date;
+  }): Promise<boolean> {
+    let doc = await this.prisma.ladderQuotaUse.findUnique({ where: { id: input.userId } });
+    if (!doc) {
+      try {
+        await this.prisma.ladderQuotaUse.create({
+          data: {
+            id: input.userId,
+            windowKey: input.windowKey,
+            used: 0,
+            quota: input.quota,
+            windowStart: input.windowStart,
+            windowEnd: input.windowEnd,
+          },
+        });
+      } catch (err) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+          // درخواست موازی سند را ساخت — گام بعد درستش می‌کند
+        } else {
+          throw err;
+        }
+      }
+      doc = await this.prisma.ladderQuotaUse.findUnique({ where: { id: input.userId } });
+    }
+    if (!doc) return false;
+    if (doc.windowKey !== input.windowKey) {
+      // ماه تازه — سهمیه از صفر شروع می‌شود
+      await this.prisma.ladderQuotaUse.update({
+        where: { id: input.userId },
+        data: {
+          windowKey: input.windowKey,
+          used: 0,
+          quota: input.quota,
+          windowStart: input.windowStart,
+          windowEnd: input.windowEnd,
+        },
+      });
+    }
+    const res = await this.prisma.ladderQuotaUse.updateMany({
+      where: { id: input.userId, windowKey: input.windowKey, used: { lt: input.quota } },
+      data: {
+        used: { increment: 1 },
+        quota: input.quota,
+        windowStart: input.windowStart,
+        windowEnd: input.windowEnd,
+      },
+    });
+    return res.count === 1;
+  }
+
+  /** POST /wallet/ladderProduct — دو مسیر (۲۸-۱۲):
+   *  • useFreeQuota=true → نردبان رایگانِ سهمیهٔ ماه جاری بستهٔ اشتراک
+   *    (همیشه ۱ ماه، بدون کسر از کیف پول)؛ مصرف اتمیک سهمیه و در اتمامِ آن
+   *    پیام راهنمای شارژ کیف پول.
+   *  • مسیر پرداختی — نردبان ۱ تا maxMonths ماه از کیف پول (اتمیک).
    *  قیمت ماهانه و سقف ماه از تنظیمات پویا؛ اگر موجودی برای ماه‌های انتخابی
    * کافی نباشد پیام دقیق همان بازه می‌آید: «شارژ برای دو ماهه کافی نیست»
    * (خواسته مالک ۳۱-۱۰). */
   async ladderProduct(user: AuthUser, dto: LadderProductDto) {
     const billing = await this.settings.getBilling();
-    const months = Math.min(billing.ladder.maxMonths, Math.max(1, Math.round(dto.months ?? 1)));
-    const cost = billing.ladder.monthlyPrice * months;
     const product = await this.prisma.product.findUnique({
       where: { id: dto.productId },
       select: { id: true, userId: true, status: true, productName: true, isLadder: true, ladderExpiresAt: true },
@@ -444,6 +519,15 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
         'PRODUCT_NOT_CONFIRMED',
       );
     }
+
+    // ── مسیر سهمیهٔ رایگان بسته ──
+    if (dto.useFreeQuota) {
+      return this.freeLadderProduct(user, product);
+    }
+
+    // ── مسیر پرداختی (کیف پول) ──
+    const months = Math.min(billing.ladder.maxMonths, Math.max(1, Math.round(dto.months ?? 1)));
+    const cost = billing.ladder.monthlyPrice * months;
 
     // موجودی — پیام دوستانه قبل از تراکنش؛ گارد اتمیک خودش داخل تراکنش است
     const me = await this.prisma.user.findUnique({
@@ -486,6 +570,7 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
             userId: user.id,
             amount: cost,
             months,
+            source: 'wallet',
             startsAt: now,
             expiresAt,
           },
@@ -519,7 +604,118 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
       months,
       ladderExpiresAt: expiresAt,
       balance: after?.walletBalance ?? me.walletBalance - cost,
+      free: false as const,
     };
+  }
+
+  /** مسیر سهمیهٔ رایگان — گیت بستهٔ فعال + پنجرهٔ ماه جاری + مصرف اتمیک.
+   *  پیام اتمام سهمیه عین خواستهٔ مالک: «شما نردبان رایگان خود را استفاده
+   *  کرده‌اید — برای نردبان بیشتر، کیف پول خود را شارژ کنید.» */
+  private async freeLadderProduct(
+    user: AuthUser,
+    product: {
+      id: number;
+      productName: string;
+      isLadder: boolean;
+      ladderExpiresAt: Date | null;
+    },
+  ) {
+    const me = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: {
+        activePakageType: true,
+        packageExpiresAt: true,
+        packageStartedAt: true,
+        walletBalance: true,
+      },
+    });
+    const active = effectivePakageType(me?.activePakageType ?? 0, me?.packageExpiresAt);
+    if (active <= 0 || !me?.packageExpiresAt) {
+      throw AppError.forbidden(
+        'سهمیهٔ نردبان رایگان فقط برای دارندگان بستهٔ اشتراک فعال است.',
+        'LADDER_QUOTA_PACKAGE_REQUIRED',
+      );
+    }
+
+    const plan = await this.prisma.plan.findFirst({
+      where: { pakageType: active },
+      select: { key: true, ladderQuota: true },
+    });
+    const quota = plan?.ladderQuota ?? planDefByType(active)?.defaultLadderQuota ?? 0;
+    const win = ladderQuotaWindow(active, me.packageStartedAt, me.packageExpiresAt);
+    if (quota <= 0 || !win) {
+      throw AppError.forbidden(
+        'بستهٔ شما سهمیهٔ نردبان رایگان ندارد.',
+        'LADDER_QUOTA_PACKAGE_REQUIRED',
+      );
+    }
+
+    // مصرف اتمیک سهمیه — دو درخواست موازی فقط یکی را می‌گیرند
+    const consumed = await this.consumeLadderQuota({
+      userId: user.id,
+      quota,
+      windowKey: win.windowKey,
+      windowStart: win.windowStart,
+      windowEnd: win.windowEnd,
+    });
+    if (!consumed) {
+      throw AppError.badRequest(
+        'شما نردبان رایگان خود را در این ماه استفاده کرده‌اید — برای نردبان بیشتر، کیف پول خود را شارژ کنید.',
+        'LADDER_QUOTA_EXHAUSTED',
+      );
+    }
+
+    // اعمال نردبان ۱ ماهه — رایگان؛ شکست = جبران سهمیه (بهترین‌حال)
+    const now = new Date();
+    const currentExpiry = product.ladderExpiresAt && product.ladderExpiresAt > now ? product.ladderExpiresAt : null;
+    const expiresAt = new Date((currentExpiry ?? now).getTime() + LADDER_MONTH_MS);
+    try {
+      const [order] = await this.prisma.$transaction([
+        this.prisma.product.update({
+          where: { id: product.id },
+          data: { isLadder: true, ladderExpiresAt: expiresAt },
+        }),
+        this.prisma.ladderOrder.create({
+          data: {
+            productId: product.id,
+            userId: user.id,
+            amount: 0,
+            months: 1,
+            source: 'package',
+            windowStart: win.windowStart,
+            startsAt: now,
+            expiresAt,
+          },
+        }),
+      ]);
+      this.cache.invalidateTag('products');
+      this.cache.invalidateTag(`product:${product.id}`);
+
+      const use = await this.prisma.ladderQuotaUse.findUnique({
+        where: { id: user.id },
+        select: { used: true },
+      });
+      return {
+        productId: product.id,
+        productName: product.productName,
+        isLadder: true,
+        months: 1,
+        ladderExpiresAt: expiresAt,
+        balance: me.walletBalance,
+        free: true as const,
+        /** سهمیهٔ باقی‌مانده همین ماه — برای پیام فرانت */
+        quotaLeft: Math.max(0, quota - (use?.used ?? quota)),
+        orderId: order.id,
+      };
+    } catch (err) {
+      await this.prisma.ladderQuotaUse
+        .updateMany({
+          where: { id: user.id, windowKey: win.windowKey },
+          data: { used: { decrement: 1 } },
+        })
+        .catch(() => undefined);
+      throw err;
+    }
   }
 
   // ─── ادمین: شارژ/کسر دستی (A3) ─────────────────────────────────────────

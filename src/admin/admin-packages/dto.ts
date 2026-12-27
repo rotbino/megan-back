@@ -54,72 +54,35 @@ export class ReviewAdminPackageOrderDto {
   rejectionReason?: string;
 }
 
-/** POST /admin/packages/upsertPlan — ساخت/ویرایش بسته (id خالی = ساخت) */
-export class UpsertPlanDto {
-  @IsOptional()
-  @IsString()
-  id?: string;
-
-  /** کلید یکتا — p2m | p6m | … */
+/** POST /admin/packages/updatePlanNumbers — (۲۸-۱۲) ساختار بسته‌ها در کد قفل
+ *  است؛ ادمین فقط همین سه عدد هر بسته را ویرایش می‌کند. */
+export class UpdatePlanNumbersDto {
+  /** کلید ثابت بسته — p2m | p6m | p12m */
   @IsString()
   @IsNotEmpty({ message: 'کلید بسته الزامی است.' })
   @MaxLength(20)
   key!: string;
 
-  @IsString()
-  @IsNotEmpty({ message: 'عنوان بسته الزامی است.' })
-  @MaxLength(40)
-  title!: string;
-
-  /** مدت (ماه) */
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(36)
-  months!: number;
-
-  /** قیمت پایه (تومان) */
+  /** قیمت پایه (تومان) — قبل از تخفیف کمپین */
   @Type(() => Number)
   @IsInt()
   @Min(10_000)
   @Max(1_000_000_000)
   amount!: number;
 
-  /** سطح — ۱=دوماهه ۲=شش‌ماهه ۳=یک‌ساله (روی activePakageType کاربر) */
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(3)
-  pakageType!: number;
-
-  @IsBoolean()
-  bestSeller!: boolean;
-
-  /** ویژگی‌های بسته — ردیف‌های کارت قیمت */
-  @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(20)
-  @IsString({ each: true })
-  @MaxLength(120, { each: true })
-  features!: string[];
-
-  /** نمایش در صفحه بسته‌ها */
-  @IsBoolean()
-  isActive!: boolean;
-
-  @IsOptional()
+  /** سهمیهٔ نردبان رایگان در هر ماه اشتراک (آگهی/ماه) */
   @Type(() => Number)
   @IsInt()
   @Min(0)
-  @Max(999)
-  sortOrder?: number;
-}
+  @Max(30)
+  ladderQuota!: number;
 
-/** POST /admin/packages/deletePlan — حذف (با سفارش → غیرفعال) */
-export class DeletePlanDto {
-  @IsString()
-  @IsNotEmpty()
-  id!: string;
+  /** سقف روزانهٔ آشکارسازی شماره (کاربر متمایز/روز) */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  dailyContactLimit!: number;
 }
 
 /** پله کمپین تعدادی */

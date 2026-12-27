@@ -8,7 +8,7 @@ import { buskolIdsForKey, isTaxonomyKey, v2KeyForBuskol, v2PathForKey } from '..
 import { CategoriesService } from '../categories/categories.service';
 import { LocationsService } from '../locations/locations.service';
 import { UploadsService } from '../uploads/uploads.service';
-import { CallsService, dailyCallLimit } from '../calls/calls.service';
+import { CallsService } from '../calls/calls.service';
 import { PresenceService } from '../presence/presence.service';
 import { normSellerType } from '../admin/ads-report/dto';
 import { SecurityService } from '../security/security.service';
@@ -23,7 +23,7 @@ import type {
   UpdateMyPriceDto,
   UpdateMyProductDto,
 } from './dto';
-import { effectivePakageType, FREE_PRODUCT_CAPACITY } from '../packages/packages.service';
+import { effectivePakageType } from '../packages/packages.service';
 import {
   effectivePriceValidityDays,
   isPriceExpired as priceExpiredOf,
@@ -40,9 +40,8 @@ import {
   volumeScore,
 } from '../common/matching/match-score';
 
-/** ظرفیت آگهی بسته رایگان — قبلاً ۵؛ حالا ۱۰ (خواسته مالک). بسته فعال = نامحدود. */
-export const PRODUCT_CAPACITY = FREE_PRODUCT_CAPACITY;
-/** capacity=-1 در پاسخ getMyProducts یعنی «نامحدود» (بسته فعال) */
+/** (۲۸-۱۲ — خواستهٔ مالک) ثبت آگهی برای همه نامحدود است؛ ظرفیت حذف شد.
+ *  capacity=-1 در پاسخ getMyProducts یعنی «نامحدود» (همهٔ کاربران) */
 export const UNLIMITED_CAPACITY = -1;
 const PER_PAGE_DEFAULT = 16;
 /** سقف اسکن سورت «مطابق نیاز من» — رتبه‌بندی در حافظه؛ دادهٔ فعلی بازار
@@ -832,25 +831,13 @@ export class ProductsService {
 
   /** POST /products/createProduct — خروجی ویزارد ۶ مرحله‌ای → «در انتظار تایید» */
   async createProduct(user: AuthUser, dto: CreateProductDto) {
-    // ظرفیت — بسته رایگان ۲۰ آگهی؛ بسته فعال = نامحدود (خواسته مالک ۱۹-۱۱: ۲۰)
+    // (۲۸-۱۲ — خواستهٔ مالک) ثبت آگهی نامحدود است — گیت ظرفیت بستهٔ رایگان حذف شد
+    // فروشندهٔ ویژه = بستهٔ فعال — denorm برای سورت لیست (۳۰-۱۰)
     const me = await this.prisma.user.findUnique({
       where: { id: user.id },
       select: { activePakageType: true, packageExpiresAt: true },
     });
     const pakage = effectivePakageType(me?.activePakageType ?? 0, me?.packageExpiresAt);
-    if (pakage === 0) {
-      // همهٔ آگهی‌های زندهٔ کاربر — ایمپورتی‌های تیم هم برای خودش در پنل است
-      // (خواستهٔ مالک ۱-۲) پس در ظرفیت هم مثل بقیه حساب می‌شوند
-      const active = await this.prisma.product.count({
-        where: { userId: user.id, status: { in: ['pending', 'confirmed'] } },
-      });
-      if (active >= FREE_PRODUCT_CAPACITY) {
-        throw AppError.badRequest(
-          'امکان ثبت محصول جدید را ندارید! ظرفیت بسته رایگان شما (۲۰ آگهی) تکمیل شده است — با خرید بسته اشتراک، ثبت محصول نامحدود می‌شود.',
-          'CAPACITY_FULL',
-        );
-      }
-    }
 
     // اعتبارسنجی ارجاع‌ها — دسته/استان/شهر باید فعال باشند
     // (۲۶-۱۱): فرانت درخت v2 را نشان می‌دهد و v2Key می‌فرستد — اینجا به
@@ -1283,13 +1270,8 @@ export class ProductsService {
     const counts: Record<string, number> = { confirmed: 0, pending: 0, rejected: 0, deleted: 0 };
     for (const r of rows) counts[r.status] = (counts[r.status] ?? 0) + 1;
 
-    // ظرفیت مؤثر — بسته فعال = نامحدود (-1)؛ رایگان = ۱۰
-    const me = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { activePakageType: true, packageExpiresAt: true },
-    });
-    const pakage = effectivePakageType(me?.activePakageType ?? 0, me?.packageExpiresAt);
-    const capacity = pakage > 0 ? UNLIMITED_CAPACITY : FREE_PRODUCT_CAPACITY;
+    // (۲۸-۱۲) ثبت آگهی برای همه نامحدود است — capacity همیشه «نامحدود»
+    const capacity = UNLIMITED_CAPACITY;
 
     const [gallery, names] = await Promise.all([
       this.uploads.galleryMap(rows.map((r) => r.id)),
@@ -1697,7 +1679,8 @@ export class ProductsService {
       select: { activePakageType: true, packageExpiresAt: true },
     });
     const myPakage = effectivePakageType(me?.activePakageType ?? 0, me?.packageExpiresAt);
-    const limit = dailyCallLimit(myPakage);
+    // (۲۸-۱۲) سقف از اعدادِ زندهٔ بستهٔ کاربر — نه ثابت کد
+    const limit = await this.calls.dailyLimit(myPakage);
 
     // ردپای امنیتی تلاش‌ها — چکش‌کاری = بلاک خودکار (ممکن است خطا بدهد)
     await this.security.noteContactReveal(caller.id, ip, limit);

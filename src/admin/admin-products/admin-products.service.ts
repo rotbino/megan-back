@@ -151,7 +151,7 @@ export class AdminProductsService {
         orderBy: { createdAt: 'desc' },
         take: 20,
         select: {
-          id: true, amount: true, startsAt: true, expiresAt: true, createdAt: true,
+          id: true, amount: true, source: true, startsAt: true, expiresAt: true, createdAt: true,
           userId: true,
         },
       }),
@@ -192,14 +192,16 @@ export class AdminProductsService {
             wallet_balance: seller.walletBalance,
           }
         : null,
-      /** سفارش‌های نردبان این آگهی — فقط خواندنی (amount=0 → هدیه ادمین) */
+      /** سفارش‌های نردبان این آگهی — فقط خواندنی؛ source: wallet | package | admin
+       *  (۲۸-۱۲) package = سهمیهٔ رایگان بسته، admin = هدیهٔ ادمین (amount=۰) */
       ladder_orders: ladderOrders.map((o) => ({
         id: o.id,
         amount: o.amount,
+        source: o.source ?? 'wallet',
         starts_at: o.startsAt,
         expires_at: o.expiresAt,
         created_at: o.createdAt,
-        by_admin_gift: o.amount === 0,
+        by_admin_gift: (o.source ?? 'wallet') === 'admin' && o.amount === 0,
       })),
       /** تاریخچهٔ تغییرات قیمت/موجودی/حداقل فروش — create | edit | delete */
       edit_history: editHistory.map((h) => ({
@@ -288,6 +290,7 @@ export class AdminProductsService {
             productId: dto.id,
             userId: p.userId,
             amount: 0, // هدیه ادمین — کاربر پولی پرداخت نکرده
+            source: 'admin',
             startsAt: now,
             expiresAt,
           },

@@ -1,8 +1,10 @@
 import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
-/** POST /wallet/ladderProduct — خرید نردبان برای آگهی خودِ کاربر
- *  months: ۱ تا ۴ (پیش‌فرض ۱ — خواسته مالک ۳۱-۱۰) */
+/** POST /wallet/ladderProduct — نردبان آگهی خودِ کاربر
+ *  months: ۱ تا ۴ (پیش‌فرض ۱ — خواسته مالک ۳۱-۱۰)
+ *  useFreeQuota (۲۸-۱۲): مصرف سهمیهٔ نردبان رایگانِ بستهٔ اشتراک —
+ *  فقط دارندگان بستهٔ فعال؛ همیشه ۱ ماه و بدون کسر از کیف پول. */
 export class LadderProductDto {
   @Type(() => Number)
   @IsInt()
@@ -15,6 +17,11 @@ export class LadderProductDto {
   @Min(1)
   @Max(4)
   months?: number;
+
+  /** true = نردبان رایگانِ سهمیهٔ ماه جاری بسته (months نادیده گرفته می‌شود) */
+  @IsOptional()
+  @IsBoolean()
+  useFreeQuota?: boolean;
 }
 
 /** POST /wallet/getChargeOrders (ادمین) */

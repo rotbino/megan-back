@@ -28,7 +28,8 @@ import { AppError } from '../common/errors/app-error';
 import { zibal } from '../common/config/env';
 import { SiteSettingsService } from '../site-settings/site-settings.service';
 import { customBonusPercent, customChargeMin } from '../site-settings/billing';
-import { PackagesService, SEED_PLANS } from '../packages/packages.service';
+import { PackagesService } from '../packages/packages.service';
+import { planDefByKey } from '../packages/plan-defs';
 import type { AuthUser } from '../common/guards';
 import type { CreateZibalPaymentDto } from './dto';
 import {
@@ -113,7 +114,9 @@ export class PaymentService {
     } else {
       const planKey = (dto.planKey || '').trim();
       const plan = await this.packages.findPlanByKey(planKey);
-      if (!plan || !plan.isActive) {
+      // (۲۸-۱۲) فقط بسته‌های تعریف‌شده در کد فروخته می‌شوند — ردیف‌های قدیمیِ
+      // ادمین (خارج از ساختار ثابت) در درگاه پذیرفته نمی‌شوند
+      if (!plan || !plan.isActive || !planDefByKey(plan.key)) {
         throw AppError.badRequest('بسته انتخابی نامعتبر است.', 'PACKAGE_INVALID');
       }
       // تخفیف کمپین جاری — snapshot (عین createPackageOrder؛ کاربران جدید
@@ -364,12 +367,12 @@ export class PaymentService {
           }),
         ]);
       } else {
-        // پلن از DB؛ اگر میان درخواست و پرداخت حذف شد از SEED ساخته می‌شود
-        // (عین reviewPackageOrder) تا پول پرداخت‌شده کاربر بی‌اعمال نماند
+        // پلن از DB؛ اگر میان درخواست و پرداخت حذف شد از تعریف ثابت کد ساخته
+        // می‌شود (عین reviewPackageOrder) تا پول پرداخت‌شده کاربر بی‌اعمال نماند
         let plan = await this.packages.findPlanByKey(payment.planKey ?? '');
         if (!plan) {
-          const seed = SEED_PLANS.find((p) => p.key === payment.planKey);
-          if (!seed) {
+          const def = planDefByKey(payment.planKey ?? '');
+          if (!def) {
             this.logger.error(`ZIBAL_PLAN_MISSING trackId=${payment.trackId} planKey=${payment.planKey}`);
             return {
               state: 'error',
@@ -378,11 +381,19 @@ export class PaymentService {
             };
           }
           plan = {
-            ...seed,
+            key: def.key,
+            title: def.title,
+            months: def.months,
+            pakageType: def.pakageType,
+            amount: def.defaultAmount,
             id: '',
+            bestSeller: def.bestSeller,
             features: null,
             isActive: true,
+            sortOrder: def.sortOrder,
             soldCount: 0,
+            ladderQuota: def.defaultLadderQuota,
+            dailyContactLimit: def.defaultDailyContactLimit,
             createdAt: now,
             updatedAt: now,
           };

@@ -3,6 +3,7 @@ import { PrismaService } from '../common/prisma/prisma.module';
 import { AppError } from '../common/errors/app-error';
 import type { AuthUser } from '../common/guards';
 import type { ReportCallDto } from './dto';
+import { FREE_PLAN_DEF, planDefByType } from '../packages/plan-defs';
 
 const OID_RE = /^[0-9a-fA-F]{24}$/;
 
@@ -15,16 +16,17 @@ const OID_RE = /^[0-9a-fA-F]{24}$/;
 const DEDUPE_WINDOW_MIN = 60;
 
 /**
- * سهمیهٔ تماس روزانه (خواستهٔ مالک ۱-۱۱ — امنیت شماره‌های موبایل):
- * رایگان = ۱۰ کاربر در روز، بستهٔ فعال = ۳۰ کاربر در روز.
+ * سهمیهٔ روزانهٔ آشکارسازی شماره (امنیت شماره‌های موبایل — ۱-۱۱):
  * شمارش «کاربرهای متمایز» است — دیدن دوبارهٔ شمارهٔ همان کاربر در همان
  * روز سهمیهٔ تازه نمی‌گیرد (هم‌راستا با ضد-تکرار ۶۰ دقیقه‌ای).
+ * از ۲۸-۱۲ سقف هر سطح از اعدادِ زندهٔ بسته‌ها می‌آید (ادمین‌پذیر):
+ * رایگان ۱۰ / برنزی ۱۰ / نقره‌ای ۲۰ / طلایی ۱۰۰ — این فقط پیش‌فرضِ کد است؛
+ * مقدار واقعی با dailyLimit() از ردیف Plan خوانده می‌شود.
  */
-export const FREE_DAILY_CALL_LIMIT = 10;
-export const PAID_DAILY_CALL_LIMIT = 30;
-
 export function dailyCallLimit(activePakageType: number): number {
-  return activePakageType > 0 ? PAID_DAILY_CALL_LIMIT : FREE_DAILY_CALL_LIMIT;
+  return activePakageType > 0
+    ? planDefByType(activePakageType)?.defaultDailyContactLimit ?? FREE_PLAN_DEF.dailyContactLimit
+    : FREE_PLAN_DEF.dailyContactLimit;
 }
 
 /** نیمه‌شب تهران به‌عنوان لحظهٔ UTC — ایران +03:30 ثابت (بدون ساعت تابستانی) */
@@ -64,6 +66,23 @@ export class CallsService {
   }
 
   /**
+   * سقف روزانهٔ واقعی کاربر — از ردیف Plan سطحِ فعال او (عدد ادمین‌پذیر)،
+   * با فالبک پیش‌فرض کد. دیتابیس کوچک و پایدار است؛ این کوئری سبک است.
+   */
+  async dailyLimit(activePakageType: number): Promise<number> {
+    if (activePakageType <= 0) return FREE_PLAN_DEF.dailyContactLimit;
+    const plan = await this.prisma.plan.findFirst({
+      where: { pakageType: activePakageType },
+      select: { dailyContactLimit: true },
+    });
+    return (
+      plan?.dailyContactLimit ??
+      planDefByType(activePakageType)?.defaultDailyContactLimit ??
+      FREE_PLAN_DEF.dailyContactLimit
+    );
+  }
+
+  /**
    * گیت سهمیهٔ روزانه — قبل از آشکارسازی هر شمارهٔ تازه صدا زده می‌شود.
    * خودِ هدف امروز دیده شده باشد سهمیه نمی‌سوزد (بازبینی مجدد).
    */
@@ -71,11 +90,12 @@ export class CallsService {
     if (caller.id === targetUserId) return; // شمارهٔ خودم — سهمیه ندارد
     const contacted = await this.contactedToday(caller.id);
     if (contacted.has(targetUserId)) return;
-    if (contacted.size >= dailyCallLimit(activePakageType)) {
+    const limit = await this.dailyLimit(activePakageType);
+    if (contacted.size >= limit) {
       throw AppError.forbidden(
         activePakageType > 0
-          ? `سقف تماس‌های امروز شما (${PAID_DAILY_CALL_LIMIT} کاربر) پر شده است؛ فردا دوباره امکان‌پذیر است.`
-          : `سهمیهٔ تماس رایگان امروز شما (${FREE_DAILY_CALL_LIMIT} کاربر) تمام شد؛ با فعال‌سازی یکی از بسته‌های آیمچ تا ${PAID_DAILY_CALL_LIMIT} تماس روزانه خواهید داشت.`,
+          ? `سقف تماس‌های امروز شما (${limit.toLocaleString('fa-IR')} کاربر) پر شده است؛ فردا دوباره امکان‌پذیر است.`
+          : `سهمیهٔ تماس رایگان امروز شما (${limit.toLocaleString('fa-IR')} کاربر) تمام شد؛ با فعال‌سازی یکی از بسته‌های آیمچ سهمیهٔ روزانهٔ بیشتری خواهید داشت.`,
         'CALL_DAILY_LIMIT',
       );
     }

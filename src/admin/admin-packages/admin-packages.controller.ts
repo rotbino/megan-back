@@ -8,14 +8,13 @@ import { AdminPackagesService } from './admin-packages.service';
 import { ok } from '../../common/api-response';
 import {
   DeleteCampaignDto,
-  DeletePlanDto,
   GetAdminPackageOrdersDto,
   GetCampaignsDto,
   ReviewAdminPackageOrderDto,
   SetCampaignDiscountDto,
   SetCampaignPurchaseCountDto,
+  UpdatePlanNumbersDto,
   UpsertCampaignDto,
-  UpsertPlanDto,
 } from './dto';
 
 /** مدیریت بسته‌های اشتراک و کمپین‌های فروش — منبع واحد (admin/packages/*) */
@@ -48,30 +47,22 @@ export class AdminPackagesController {
     );
   }
 
-  // ─── بسته‌ها (CRUD — خواسته مالک ۳۱-۱۰) ─────────────────────────────────
+  // ─── بسته‌ها (۲۸-۱۲ — ساختار در کد قفل؛ فقط اعداد) ─────────────────────
 
   @Post('getPlans')
-  @ApiOperation({ summary: 'همه بسته‌ها + آمار فروش/جذب هر بسته' })
+  @ApiOperation({
+    summary: 'بسته‌های ثابت کد + اعدادِ زنده و آمار جذب — ساخت/حذف وجود ندارد',
+  })
   async getPlans() {
     return ok(await this.packages.getPlans());
   }
 
-  @Post('upsertPlan')
-  @ApiOperation({ summary: 'ساخت/ویرایش بسته — قیمت و ویژگی‌ها قابل تغییر (id خالی = ساخت)' })
-  async upsertPlan(@Body() dto: UpsertPlanDto) {
-    return ok(
-      await this.packages.upsertPlan(dto),
-      dto.id ? 'بسته به‌روزرسانی شد.' : 'بسته جدید ساخته شد.',
-    );
-  }
-
-  @Post('deletePlan')
-  @ApiOperation({ summary: 'حذف بسته — اگر سفارش دارد فقط غیرفعال می‌شود' })
-  async deletePlan(@Body() dto: DeletePlanDto) {
-    return ok(
-      await this.packages.deletePlan(dto),
-      dto.id ? undefined : undefined,
-    );
+  @Post('updatePlanNumbers')
+  @ApiOperation({
+    summary: 'ویرایش اعداد یک بسته — قیمت پایه، سهمیهٔ نردبان ماهانه، سقف روزانهٔ خریداران',
+  })
+  async updatePlanNumbers(@Body() dto: UpdatePlanNumbersDto) {
+    return ok(await this.packages.updatePlanNumbers(dto), 'اعداد بسته ذخیره شد.');
   }
 
   // ─── کمپین‌های فروش (خواسته مالک ۳۱-۱۰) ─────────────────────────────────

@@ -8,23 +8,28 @@ import {
   effectivePurchaseCount,
   type CampaignTier,
 } from '../../packages/packages.service';
+import { planDefByKey } from '../../packages/plan-defs';
 import {
   GetAdminPackageOrdersDto,
   ReviewAdminPackageOrderDto,
-  UpsertPlanDto,
-  DeletePlanDto,
+  UpdatePlanNumbersDto,
   GetCampaignsDto,
   UpsertCampaignDto,
   DeleteCampaignDto,
   SetCampaignDiscountDto,
   SetCampaignPurchaseCountDto,
 } from './dto';
+import { paidPlanFeatureRows } from '../../packages/plan-defs';
 
 const OID_RE = /^[0-9a-fA-F]{24}$/;
 
 /**
- * مدیریت بسته‌های اشتراک و کمپین‌های فروش (admin/packages/*) — خواسته مالک ۳۱-۱۰:
- *  • بسته‌ها: تعریف/ویرایش کامل (قیمت، مدت، عنوان، ویژگی‌ها) — قیمت دیگر ثابت نیست.
+ * مدیریت بسته‌های اشتراک و کمپین‌های فروش (admin/packages/*):
+ *  • بسته‌ها (۲۸-۱۲): ساختار (تعداد/نوع/عنوان/مدت/ویژگی‌ها) در کد قفل شد
+ *    (src/packages/plan-defs.ts)؛ ادمین فقط «اعداد» را ویرایش می‌کند — قیمت
+ *    پایه، سهمیهٔ نردبان هر ماه و سقف روزانهٔ دسترسی به خریداران. ساخت/حذف
+ *    بسته و تایپِ آزادِ امکانات حذف شد (خواستهٔ مالک: «هیچ کنترلی روی تخصیص
+ *    امکانات نباشد»).
  *  • کمپین‌ها: زمانی (٪ ثابت تا پایان) و تعدادی (پله‌ای: ۱۰ نفر اول ۷۰٪، …) +
  *    کاربران جدید (۹-۱۱: ٪ تخفیف تا N روز پس از ثبت‌نام و تا M خرید برای هر
  *    کاربر — مهلت شخصی، شمارشگر معکوس) + تغییر دستی درصد جاری + آمار جذب.
@@ -60,98 +65,71 @@ export class AdminPackagesService {
     );
   }
 
-  // ─── مدیریت بسته‌ها (CRUD) ────────────────────────────────────────────────
+  // ─── بسته‌ها (۲۸-۱۲ — ساختار ثابت؛ فقط اعداد) ──────────────────────────
 
-  /** POST /admin/packages/getPlans — همه بسته‌ها (فعال/غیرفعال) + آمار فروش */
+  /** POST /admin/packages/getPlans — سه بستهٔ ثابت کد + اعدادِ زنده + آمار جذب.
+   *  عنوان/مدت/ردیف‌های امکانات خواندنی‌اند و از کد می‌آیند؛ ردیف‌های قدیمیِ
+   *  خارج از تعریف (از دورِ تعریف آزاد) نمایش داده نمی‌شوند. */
   async getPlans() {
-    const plans = await this.prisma.plan.findMany({ orderBy: { sortOrder: 'asc' } });
+    const pairs = await this.packages.defPlanRows();
+    const rows = await this.prisma.plan.findMany({
+      where: { key: { in: pairs.map((p) => p.def.key) } },
+      select: { key: true, soldCount: true },
+    });
+    const soldBykey = new Map(rows.map((r) => [r.key, r.soldCount]));
     const orderCounts = await this.prisma.packageOrder.groupBy({
       by: ['planKey'],
       _count: { _all: true },
     });
-    const countMap = new Map(orderCounts.map((c) => [c.planKey, c._count._all]));
+    const orderMap = new Map(orderCounts.map((c) => [c.planKey, c._count._all]));
+
     return {
-      items: plans.map((p) => ({
-        id: p.id,
-        key: p.key,
-        title: p.title,
-        months: p.months,
-        amount: p.amount,
-        pakageType: p.pakageType,
-        bestSeller: p.bestSeller,
-        features: Array.isArray(p.features) ? (p.features as string[]) : [],
-        isActive: p.isActive,
-        sortOrder: p.sortOrder,
-        /** تعداد جذب این بسته (سفارش ثبت‌شده) */
-        soldCount: p.soldCount,
-        orderCount: countMap.get(p.key) ?? 0,
-        createdAt: p.createdAt,
-        updatedAt: p.updatedAt,
-      })),
+      items: pairs.map(({ def, row }) => {
+        const nums = PackagesService.planNumbers(row);
+        return {
+          id: row.id,
+          key: def.key,
+          title: def.title,
+          months: def.months,
+          pakageType: def.pakageType,
+          bestSeller: def.bestSeller,
+          /** ردیف‌های کارت قیمت — فقط خواندنی (از کد) */
+          features: paidPlanFeatureRows(nums),
+          /** اعدادِ قابل ویرایش ادمین */
+          amount: row.amount,
+          ladderQuota: nums.ladderQuota,
+          dailyContactLimit: nums.dailyContactLimit,
+          /** آمار جذب */
+          soldCount: soldBykey.get(def.key) ?? row.soldCount,
+          orderCount: orderMap.get(def.key) ?? 0,
+          updatedAt: row.updatedAt,
+        };
+      }),
     };
   }
 
-  /** POST /admin/packages/upsertPlan — ساخت/ویرایش بسته (id خالی = ساخت) */
-  async upsertPlan(dto: UpsertPlanDto) {
-    const key = dto.key.trim().toLowerCase();
-    if (!/^[a-z0-9_]{2,20}$/.test(key)) {
-      throw AppError.badRequest(
-        'کلید بسته فقط حروف انگلیسی کوچک، عدد و _ است (۲ تا ۲۰ نویسه).',
-        'PLAN_KEY_INVALID',
-      );
+  /** POST /admin/packages/updatePlanNumbers — ویرایش فقط اعداد یک بستهٔ ثابت.
+   *  کلید باید از تعریفِ کد باشد؛ مقادیر با گیرهٔ دامنه ذخیره می‌شوند. */
+  async updatePlanNumbers(dto: UpdatePlanNumbersDto) {
+    const plan = await this.prisma.plan.findUnique({ where: { key: dto.key } });
+    if (!plan || !planDefByKey(dto.key)) {
+      throw AppError.notFound('بستهٔ تعریف‌شده‌ای با این کلید وجود ندارد.');
     }
-    if (dto.amount < 10_000 || dto.amount > 1_000_000_000) {
-      throw AppError.badRequest('قیمت بسته باید بین ۱۰ هزار تا ۱ میلیارد تومان باشد.', 'PLAN_AMOUNT_INVALID');
-    }
-    if (dto.months < 1 || dto.months > 36) {
-      throw AppError.badRequest('مدت بسته باید بین ۱ تا ۳۶ ماه باشد.', 'PLAN_MONTHS_INVALID');
-    }
-    if (dto.pakageType < 1 || dto.pakageType > 3) {
-      throw AppError.badRequest('سطح بسته باید ۱ (دو ماهه)، ۲ (شش ماهه) یا ۳ (یک‌ساله) باشد.', 'PLAN_TYPE_INVALID');
-    }
-
-    const data = {
-      key,
-      title: dto.title.trim(),
-      months: dto.months,
-      amount: dto.amount,
-      pakageType: dto.pakageType,
-      bestSeller: dto.bestSeller,
-      features: dto.features.map((f) => f.trim()).filter(Boolean),
-      isActive: dto.isActive,
-      sortOrder: dto.sortOrder,
+    const updated = await this.prisma.plan.update({
+      where: { id: plan.id },
+      data: {
+        amount: dto.amount,
+        ladderQuota: dto.ladderQuota,
+        dailyContactLimit: dto.dailyContactLimit,
+      },
+    });
+    return {
+      id: updated.id,
+      key: updated.key,
+      amount: updated.amount,
+      ladderQuota: updated.ladderQuota,
+      dailyContactLimit: updated.dailyContactLimit,
     };
-
-    // یکتایی key/سطح
-    if (dto.id) {
-      if (!OID_RE.test(dto.id)) throw AppError.notFound('بسته یافت نشد.');
-      const existing = await this.prisma.plan.findUnique({ where: { id: dto.id } });
-      if (!existing) throw AppError.notFound('بسته یافت نشد.');
-      const dup = await this.prisma.plan.findFirst({ where: { key, id: { not: dto.id } } });
-      if (dup) throw AppError.conflict(`کلید «${key}» قبلاً برای بسته دیگری ثبت شده است.`, 'PLAN_KEY_DUP');
-      const plan = await this.prisma.plan.update({ where: { id: dto.id }, data });
-      return { id: plan.id, key: plan.key, created: false };
-    }
-
-    const dup = await this.prisma.plan.findUnique({ where: { key } });
-    if (dup) throw AppError.conflict(`کلید «${key}» قبلاً ثبت شده است.`, 'PLAN_KEY_DUP');
-    const plan = await this.prisma.plan.create({ data });
-    return { id: plan.id, key: plan.key, created: true };
-  }
-
-  /** POST /admin/packages/deletePlan — حذف؛ اگر سفارشی دارد فقط غیرفعال می‌شود */
-  async deletePlan(dto: DeletePlanDto) {
-    if (!OID_RE.test(dto.id)) throw AppError.notFound('بسته یافت نشد.');
-    const plan = await this.prisma.plan.findUnique({ where: { id: dto.id } });
-    if (!plan) throw AppError.notFound('بسته یافت نشد.');
-    const orders = await this.prisma.packageOrder.count({ where: { planKey: plan.key } });
-    if (orders > 0) {
-      // تاریخچه سفارش‌ها به planKey ارجاع دارد → حذف نرم
-      await this.prisma.plan.update({ where: { id: plan.id }, data: { isActive: false } });
-      return { id: plan.id, deactivated: true, orders };
-    }
-    await this.prisma.plan.delete({ where: { id: plan.id } });
-    return { id: plan.id, deactivated: false, orders: 0 };
   }
 
   // ─── مدیریت کمپین‌ها (CRUD + درصد جاری) ──────────────────────────────────
