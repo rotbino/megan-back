@@ -1,4 +1,34 @@
-import { IsBoolean, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsArray, IsBoolean, IsOptional, IsString, Matches, MaxLength, ArrayMaxSize } from 'class-validator';
+
+/** POST /admin/backup/prepare (۲۸-۱۲ عصر) — ساخت باندل افزایشی.
+ *  since=null ⇒ باندل کامل (بار اول یا --full) */
+export class BackupPrepareDto {
+  /** لحظهٔ آخرین بک‌آپ موفق (ISO) — اسناد تازه‌تر/تغییریافته از اینجا می‌آیند */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  since?: string | null;
+}
+
+/** POST /admin/backup/downloadBundle — دانلود فایل باندل */
+export class BackupBundleIdDto {
+  @IsString()
+  @Matches(/^[A-Za-z0-9._-]{1,120}$/, { message: 'شناسهٔ باندل معتبر نیست.' })
+  id!: string;
+}
+
+/** POST /admin/backup/fetchDocs — خودترمیمی: اسناد مشخص با _id (EJSON) */
+export class BackupFetchDocsDto {
+  @IsString()
+  @Matches(/^[A-Za-z0-9_.-]{1,120}$/, { message: 'نام کالکشن معتبر نیست.' })
+  collection!: string;
+
+  /** _idها به شکل EJSON (همان چیزی که ids/*.txt در باندل دارد) */
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsString({ each: true })
+  ids!: string[];
+}
 
 /** POST /admin/backup/transfer — شروع انتقال کامل یک دیتابیس به مونگوی لوکال */
 export class BackupTransferDto {

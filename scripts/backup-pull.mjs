@@ -1,0 +1,159 @@
+#!/usr/bin/env node
+/**
+ * ─── بک‌آپ یک‌فرمانی آیمچ (۲۸-۱۲ عصر) — scripts/backup-pull.mjs ───────────────
+ *
+ * روی «سیستم خودتان» اجرا می‌شود (از ریشهٔ ریپوی بک‌اند، Node 18+):
+ *
+ *   node scripts/backup-pull.mjs            ← فقط تغییرات از آخرین بک‌آپ
+ *   node scripts/backup-pull.mjs --full     ← باندل کامل (بار اول)
+ *
+ * چرخه: getSyncInfo → prepare(since=آخرین اسنپ‌شات لوکال) → نظرسنجی پیشرفت →
+ * دانلود باندل tar.gz → اعمال با backup-restore.mjs (upsert + حذف مرده‌ها +
+ * خودترمیمی با fetchDocs + دانلود تصاویر جدید از CDN) ⇒ مونگوی لوکال و
+ * پوشهٔ uploads لوکال دقیقاً معادل سرور می‌شوند — بدون دانلود کل ۱۰ گیگ.
+ *
+ * پیکربندی (env یا آرگومان):
+ *   IMCH_API_URL       پیش‌فرض https://imach.ir/api
+ *   IMCH_BACKUP_TOKEN  توکن بک‌آپ — از پنل ادمین ← بک‌آپ و همگام‌سازی
+ *   LOCAL_MONGO_URL    پیش‌فرض mongodb://127.0.0.1:27017
+ *   LOCAL_DB           پیش‌فرض همان نام دیتابیس باندل
+ *   LOCAL_UPLOADS_DIR  پیش‌فرض ./uploads
+ *   IMCH_BACKUP_DIR    محل دانلود باندل‌ها — پیش‌فرض ./backups
+ *
+ * گزینه‌ها: --full --api <url> --token <t> --mongo <url> --db <name>
+ *           --uploads <dir> --dir <backupDir> --skip-files --prune-files
+ */
+
+import { createWriteStream } from 'node:fs';
+import { mkdir, stat, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { restoreBundle } from './backup-restore.mjs';
+
+const fa = (n) => new Intl.NumberFormat('fa-IR').format(n);
+const mb = (b) => `${(b / 1024 / 1024).toFixed(1)}MB`;
+
+function parseArgs(argv) {
+  const out = { flags: {} };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const key = a.slice(2);
+      const next = argv[i + 1];
+      if (next && !next.startsWith('--')) {
+        out.flags[key] = next;
+        i++;
+      } else out.flags[key] = true;
+    }
+  }
+  return out;
+}
+
+const args = parseArgs(process.argv.slice(2));
+const cfg = {
+  api: typeof args.flags.api === 'string' ? args.flags.api : process.env.IMCH_API_URL || 'https://imach.ir/api',
+  token:
+    typeof args.flags.token === 'string' ? args.flags.token : process.env.IMCH_BACKUP_TOKEN || '',
+  mongoUrl:
+    typeof args.flags.mongo === 'string' ? args.flags.mongo : process.env.LOCAL_MONGO_URL || 'mongodb://127.0.0.1:27017',
+  dbName: typeof args.flags.db === 'string' ? args.flags.db : process.env.LOCAL_DB || null,
+  uploadsDir:
+    typeof args.flags.uploads === 'string' ? args.flags.uploads : process.env.LOCAL_UPLOADS_DIR || './uploads',
+  backupDir: typeof args.flags.dir === 'string' ? args.flags.dir : process.env.IMCH_BACKUP_DIR || './backups',
+  full: !!args.flags.full,
+  skipFiles: !!args.flags['skip-files'],
+  pruneFiles: !!args.flags['prune-files'],
+};
+
+async function apiPost(path, body) {
+  const res = await fetch(`${cfg.api.replace(/\/$/, '')}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-backup-token': cfg.token },
+    body: JSON.stringify(body ?? {}),
+  });
+  const j = await res.json().catch(() => null);
+  if (res.status === 401 || res.status === 403) {
+    throw new Error('توکن بک‌آپ رد شد — از پنل ادمین ← «بک‌آپ و همگام‌سازی» توکن تازه بگیرید.');
+  }
+  if (!res.ok || !j?.status) throw new Error(j?.message || `خطای سرور (${res.status}) — ${path}`);
+  return j.data;
+}
+
+async function main() {
+  if (!cfg.token) {
+    console.error('✗ IMCH_BACKUP_TOKEN تنظیم نشده. از پنل ادمین ← بک‌آپ و همگام‌سازی، توکن را کپی و در .env یا --token بگذارید.');
+    process.exit(1);
+  }
+  await mkdir(cfg.backupDir, { recursive: true });
+  const statePath = join(cfg.backupDir, '.imch-sync-state.json');
+  const state = JSON.parse(await readFile(statePath, 'utf8').catch(() => 'null'));
+
+  // ۱) سلامت اتصال + نمای کلی سرور
+  const info = await apiPost('/admin/backup/getSyncInfo', {});
+  console.log(
+    `▪ سرور: دیتابیس «${info.source.database}» — ${fa(info.source.objects ?? 0)} سند، ${fa(
+      info.collections.length,
+    )} کالکشن، ${fa(info.files.count)} فایل (${mb(info.files.totalBytes)})`,
+  );
+
+  // ۲) since = آخرین اسنپ‌شاتِ اعمال‌شده روی همین سیستم
+  let since = state?.snapshotAt ?? null;
+  if (cfg.full) since = null;
+  if (since) {
+    console.log(`▪ بک‌آپ افزایشی از ${since.slice(0, 16).replace('T', ' ')} (آخرین همگام‌سازی همین سیستم)`);
+  } else {
+    console.log('▪ باندل «کامل» ساخته می‌شود (بار اول یا --full) — کمی طول می‌کشد…');
+  }
+
+  // ۳) ساخت باندل در پس‌زمینه + نظرسنجی
+  const { jobId } = await apiPost('/admin/backup/prepare', { since });
+  let job;
+  for (;;) {
+    job = await apiPost('/admin/backup/getPrepareJob', { jobId });
+    if (job.status !== 'running') break;
+    const where = job.currentCollection ? `— ${job.currentCollection} (${job.collectionsDone}/${job.collectionsTotal})` : '';
+    process.stdout.write(`\r  ${job.phase === 'collecting' ? 'جمع‌آوری' : job.phase === 'packaging' ? 'بسته‌بندی' : 'اتصال'}${where}   `);
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  process.stdout.write('\r' + ' '.repeat(60) + '\r');
+  if (job.status === 'error') throw new Error(`ساخت باندل شکست خورد: ${job.error}`);
+  console.log(`▪ باندل آماده شد — ${fa(job.docsFound)} سند دلتا، ${mb(job.bundleBytes ?? 0)}`);
+
+  // ۴) دانلود استریمی
+  const dl = await fetch(`${cfg.api.replace(/\/$/, '')}/admin/backup/downloadBundle`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-backup-token': cfg.token },
+    body: JSON.stringify({ id: job.bundleId }),
+  });
+  if (!dl.ok) throw new Error(`دانلود باندل ناموفق بود (HTTP ${dl.status})`);
+  const fileMatch = /filename="?([^";]+)"?/.exec(dl.headers.get('content-disposition') || '');
+  const fileName = `imch-backup-${job.bundleId}.tar.gz`.replace(/imch-backup-imch-backup-/, 'imch-backup-') || fileMatch?.[1] || `bundle-${job.bundleId}.tar.gz`;
+  const bundlePath = join(cfg.backupDir, fileName);
+  await pipeline(Readable.fromWeb(dl.body), createWriteStream(bundlePath));
+  const st = await stat(bundlePath);
+  console.log(`▪ دانلود شد: ${bundlePath} (${mb(st.size)})`);
+
+  // ۵) اعمال روی مونگو + تصاویر لوکال (+ خودترمیمی با سرور)
+  const result = await restoreBundle(bundlePath, {
+    mongoUrl: cfg.mongoUrl,
+    dbName: cfg.dbName,
+    uploadsDir: cfg.uploadsDir,
+    api: cfg.api,
+    token: cfg.token,
+    pruneFiles: cfg.pruneFiles,
+    skipFiles: cfg.skipFiles,
+    statePath,
+    log: (m) => console.log(m),
+  });
+
+  if (!result.ok) {
+    console.log('\n⚠️ برخی کالکشن‌ها هنوز هم‌شمار سرور نیستند — دوباره همین دستور را اجرا کنید (باندل بعدی اختلاف را می‌پوشاند).');
+  }
+  console.log('\n✅ همگام‌سازی کامل شد. باندل بعدی فقط تغییرات را می‌آورد.');
+}
+
+main().catch((e) => {
+  console.error(`✗ ${e.message}`);
+  process.exit(1);
+});

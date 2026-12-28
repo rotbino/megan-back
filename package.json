@@ -26,7 +26,10 @@
     "seed:feedback": "node scripts/seed-feedback.mjs",
     "migrate:b-comments": "node scripts/migrate-b-comments.mjs",
     "test:mirror": "bun scripts/test-storage-mirror.ts",
-    "mirror:backfill": "node scripts/mirror-backfill.mjs"
+    "mirror:backfill": "node scripts/mirror-backfill.mjs",
+    "backup:restore": "node scripts/backup-restore.mjs",
+    "backup:pull": "node scripts/backup-pull.mjs",
+    "test:backup": "node scripts/test-backup-sync.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1138.0",
@@ -58,6 +61,7 @@
     "@types/node": "^24.5.2",
     "@types/web-push": "^3.6.4",
     "esbuild": "^0.28.2",
+    "mongodb-memory-server-core": "^12.1.0",
     "prisma": "^6.19.3",
     "socket.io-client": "^4.8.4",
     "typescript": "^5.9.2"

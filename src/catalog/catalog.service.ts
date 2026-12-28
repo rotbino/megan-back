@@ -24,10 +24,15 @@ const fmtDate = (d: Date | null | undefined): string =>
 
 /** تنظیمات کاتالوگِ حل‌شده — هم‌شکل CatalogSettings فرانت (lib/types.ts) و
  *  استاب سندباکس؛ مقدار null = پیش‌فرض آیمچ. (۲۸-۱۲) brandColor حذف شد —
- *  همهٔ کاتالوگ‌ها همیشه هم‌رنگ برند آیمچ (قرمز دیواری) هستند. */
+ *  همهٔ کاتالوگ‌ها همیشه هم‌رنگ برند آیمچ (قرمز دیواری) هستند.
+ *  (۲۸-۱۲ عصر) catalogIdIsAuto اضافه شد — userName آیمچ همیشه تصادفی است
+ *  (common/user-name.ts)؛ تا وقتی کاربر آدرس سفارشی تعیین نکرده true می‌ماند
+ *  تا پنل با خط قرمز به انتخاب آدرس گویا (مثل ahmad) تشویقش کند. */
 export interface CatalogSettingsDto {
   /** بخش آخر لینک عمومی — پیش‌فرض userName فروشنده */
   catalogId: string;
+  /** true = آدرس هنوز تصادفی است (ردیف catalogId سفارشی ندارد) */
+  catalogIdIsAuto: boolean;
   /** نام برند — پیش‌فرض نام کامل فروشنده */
   brandName: string | null;
   /** کلید آیکون — پیش‌فرض 'store' */
@@ -447,6 +452,8 @@ export class CatalogService {
   private resolvedSettings(user: UserBrief, row: CatalogRow | null): CatalogSettingsDto {
     return {
       catalogId: row?.catalogId ?? user.userName,
+      // آدرس سفارشی تعیین نشده = آدرس همان userName تصادفی ثبت‌نام
+      catalogIdIsAuto: row?.catalogId == null,
       brandName: row?.brandName ?? `${user.firstName} ${user.lastName}`.trim(),
       brandIcon: row?.brandIcon ?? 'store',
     };
