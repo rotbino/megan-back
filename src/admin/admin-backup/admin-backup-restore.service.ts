@@ -10,7 +10,11 @@ import type { FastifyRequest } from 'fastify';
 import { MongoClient } from 'mongodb';
 import { AppError } from '../../common/errors/app-error';
 import { uploadsRoot } from '../../uploads/storage';
-import type { AdminBackupSyncService, BundleRowDto } from './admin-backup-sync.service';
+// توجه: import حتماً value (نه import type) — @Injectable به design:paramtypes
+// تزریق وابستگی نیاز دارد؛ import type در خروجی پاک می‌شود و بوت با
+// «Nest can't resolve dependencies» می‌شکند (درس دیپلوی ۲۹-۱۲).
+import { AdminBackupSyncService } from './admin-backup-sync.service';
+import type { BundleRowDto } from './admin-backup-sync.service';
 
 /**
  * ─── ری‌استور دکمه‌ای روی سیستم مالک (۲۹-۱۲ — خواستهٔ مالک) ────────────────────
