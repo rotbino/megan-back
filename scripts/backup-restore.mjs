@@ -138,6 +138,28 @@ function makeLineSink(onLine) {
 // ─── هستهٔ restore ───────────────────────────────────────────────────────────
 
 /** رویداد پیشرفت — opts.onEvent سرویس پنل لوکال آن را به job تبدیل می‌کند */
+
+/** تسک‌های دانلود از ردیف‌های جدول File — نام فیلدها در مونگو snake_case است
+ *  (Prisma @map: storage_key/thumb_storage_key/thumb_url)؛ املای camelCase
+ *  فقط بیمه است. ردیفِ بدون کلید ذخیره‌سازی (URL خارجی) کنار گذاشته می‌شود. */
+function collectFileTasks(rows, liveKeys) {
+  const tasks = [];
+  for (const r of rows) {
+    const key = r.storage_key ?? r.storageKey;
+    const thumbKey = r.thumb_storage_key ?? r.thumbStorageKey;
+    const thumbUrl = r.thumb_url ?? r.thumbUrl;
+    if (key && r.url) {
+      liveKeys.add(key);
+      tasks.push({ key, url: r.url, size: r.size });
+    }
+    if (thumbKey && thumbUrl) {
+      liveKeys.add(thumbKey);
+      tasks.push({ key: thumbKey, url: thumbUrl, size: null });
+    }
+  }
+  return tasks;
+}
+
 export async function restoreBundle(bundlePath, opts = {}) {
   const emit = opts.onEvent || (() => {});
   const log = opts.log || ((m) => console.log(m));
@@ -336,20 +358,24 @@ export async function restoreBundle(bundlePath, opts = {}) {
         .collection('File')
         .find(
           {},
-          { projection: { storageKey: 1, thumbStorageKey: 1, url: 1, thumbUrl: 1, size: 1 } },
+          {
+            // نام‌های واقعی در مونگو snake_case است (Prisma @map) — املای
+            // camelCase قبلی هیچ فیلدی برنمی‌گرداند ⇒ صفر تسک، «0 فایل».
+            projection: {
+              storage_key: 1,
+              thumb_storage_key: 1,
+              url: 1,
+              thumb_url: 1,
+              size: 1,
+              // بیمه: اگر روزی املای camelCase هم پیدا شد برداشته شود
+              storageKey: 1,
+              thumbStorageKey: 1,
+              thumbUrl: 1,
+            },
+          },
         )
         .toArray();
-      const tasks = [];
-      for (const r of rows) {
-        if (r.storageKey && r.url) {
-          liveKeys.add(r.storageKey);
-          tasks.push({ key: r.storageKey, url: r.url, size: r.size });
-        }
-        if (r.thumbStorageKey && r.thumbUrl) {
-          liveKeys.add(r.thumbStorageKey);
-          tasks.push({ key: r.thumbStorageKey, url: r.thumbUrl, size: null });
-        }
-      }
+      const tasks = collectFileTasks(rows, liveKeys);
       emit({ ev: 'files', done: 0, total: tasks.length, errors: 0 });
       const queue = [...tasks];
       const worker = async () => {
@@ -464,21 +490,24 @@ export async function syncFilesOnly(opts = {}) {
       .collection('File')
       .find(
         {},
-        { projection: { storageKey: 1, thumbStorageKey: 1, url: 1, thumbUrl: 1, size: 1 } },
+        {
+          // نام‌های واقعی در مونگو snake_case است (Prisma @map) — املای
+          // camelCase قبلی هیچ فیلدی برنمی‌گرداند ⇒ صفر تسک، «0 فایل».
+          projection: {
+            storage_key: 1,
+            thumb_storage_key: 1,
+            url: 1,
+            thumb_url: 1,
+            size: 1,
+            storageKey: 1,
+            thumbStorageKey: 1,
+            thumbUrl: 1,
+          },
+        },
       )
       .toArray();
     const liveKeys = new Set();
-    const tasks = [];
-    for (const r of rows) {
-      if (r.storageKey && r.url) {
-        liveKeys.add(r.storageKey);
-        tasks.push({ key: r.storageKey, url: r.url, size: r.size });
-      }
-      if (r.thumbStorageKey && r.thumbUrl) {
-        liveKeys.add(r.thumbStorageKey);
-        tasks.push({ key: r.thumbStorageKey, url: r.thumbUrl, size: null });
-      }
-    }
+    const tasks = collectFileTasks(rows, liveKeys);
     let filesDone = 0;
     let filesErr = 0;
     emit({ ev: 'files', done: 0, total: tasks.length, errors: 0 });
