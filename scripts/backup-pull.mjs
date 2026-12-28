@@ -13,6 +13,7 @@
  * پوشهٔ uploads لوکال دقیقاً معادل سرور می‌شوند — بدون دانلود کل ۱۰ گیگ.
  *
  * پیکربندی (env یا آرگومان):
+ *   فایل .env ریشهٔ ریپو به‌طور خودکار خوانده می‌شود (متغیرهای واقعی/env شل تقدم دارند).
  *   IMCH_API_URL       پیش‌فرض https://imach.ir/api
  *   IMCH_BACKUP_TOKEN  توکن بک‌آپ — از پنل ادمین ← بک‌آپ و همگام‌سازی
  *   LOCAL_MONGO_URL    پیش‌فرض mongodb://127.0.0.1:27017
@@ -24,6 +25,7 @@
  *           --uploads <dir> --dir <backupDir> --skip-files --prune-files
  */
 
+import 'dotenv/config'; // .env ریشهٔ ریپو — مطابق راهنمای پنل ادمین؛ env موجود شل را بازنویسی نمی‌کند
 import { createWriteStream } from 'node:fs';
 import { mkdir, stat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';

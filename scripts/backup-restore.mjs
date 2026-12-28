@@ -21,10 +21,11 @@
  *        [--mongo mongodb://127.0.0.1:27017] [--db imach] [--uploads ./uploads] \
  *        [--api https://imach.ir/api] [--token <توکن>] [--prune-files] [--skip-files]
  *
- * متغیرهای محیطی هم پشتیبانی می‌شوند: LOCAL_MONGO_URL، LOCAL_DB،
- * LOCAL_UPLOADS_DIR، IMCH_API_URL، IMCH_BACKUP_TOKEN
+ * متغیرهای محیطی هم پشتیبانی می‌شوند (فایل .env ریشهٔ ریپو خودکار خوانده می‌شود):
+ * LOCAL_MONGO_URL، LOCAL_DB، LOCAL_UPLOADS_DIR، IMCH_API_URL، IMCH_BACKUP_TOKEN
  */
 
+import 'dotenv/config'; // .env ریشهٔ ریپو — env موجود شل تقدم دارد
 import { createReadStream } from 'node:fs';
 import { mkdir, readFile, readdir, stat, writeFile, unlink } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
