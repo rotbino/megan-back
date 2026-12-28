@@ -294,4 +294,4 @@ cd /var/www/megan-back && git pull && npm run build && pm2 restart megan-back
 
 ## ۸. خلاصه یک‌خطی برای هوش مصنوعی بعدی
 
-> سرور Ubuntu 26.04 با IP `45.159.150.182`، بک‌اند NestJS+Fastify+Prisma روی `127.0.0.1:4000` (مسیرها با `/api/v1/`)، فرانت Next.js 16.5.1 روی `127.0.0.1:3000`، Nginx روی پورت 80 با `rewrite /api/ → /api/v1/` و غیرفعال‌سازی کش/بافر RSC. APIها از طریق Nginx و مرورگر کار می‌کنند، اما **ناوبری سمت کلاینت Next.js (RSC) برای صفحات دسته‌بندی ناقص است**. آخرین تغییر اعمال‌نشده: `experimental.validateRSCRequestHeaders: false` در `next.config.ts` که باید روی سرور بیلد و ری‌استارت شود.
+> سرور Ubuntu 26.04 با IP `45.159.150.182`، بک‌اند NestJS+Fastify+Prisma روی `127.0.0.1:4000` (مسیرها با `/api/v1/`)، فرانت Next.js 16.5.1 روی `127.0.0.1:3000`، Nginx روی پورت 80 با `rewrite /api/ → /api/v1/` و غیرفعال‌سازی کش/بافر RSC. APIها از طریق Nginx و مرورگر کار می‌کنند، اما **ناوبری سمت کلاینت Next.js (RSC) برای صفحات دسته‌بندی ناقص است**. آخرین تغییر اعمال‌نشده: `experimental.validateRSCRequestHeaders: false` در `next.config.ts` که باید روی سرور بیلد و ری‌استارت شود..
