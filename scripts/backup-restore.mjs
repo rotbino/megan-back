@@ -16,10 +16,18 @@
  *     عمومی (CDN آروان) دانلود می‌شوند — با ۸ دانلود موازی
  *  ۶) گزارش فارسی: شمار اسناد هر کالکشن لوکال در برابر سرور + ✅/⚠️
  *
+ *  ۷) (۲۹-۱۲) حالت‌های پنل لوکال — admin/backup-restore:
+ *     • --wipe: پیش از اعمالِ باندلِ کامل، همهٔ کالکشن‌های غیر سیستمی مقصد
+ *       دراپ می‌شوند ⇒ «فول ری‌استور» واقعی (دیتای قبلی کاملاً می‌رود)
+ *     • --files-only (بدون باندل): فقط همگام‌سازی تصاویر از جدول File
+ *     • opts.onEvent(ev): رویدادهای ساخت‌یافتهٔ پیشرفت برای UI پنل —
+ *       {ev:'manifest'|'phase'|'coll'|'files'|'log'|'done', …}
+ *
  * اجرا (از ریشهٔ ریپوی بک‌اند — Node 18+):
  *   node scripts/backup-restore.mjs <bundle.tar.gz> \
  *        [--mongo mongodb://127.0.0.1:27017] [--db imach] [--uploads ./uploads] \
- *        [--api https://imach.ir/api] [--token <توکن>] [--prune-files] [--skip-files]
+ *        [--api https://imach.ir/api] [--token <توکن>] [--prune-files] [--skip-files] \
+ *        [--wipe] [--files-only] [--refresh-size]
  *
  * متغیرهای محیطی هم پشتیبانی می‌شوند (فایل .env ریشهٔ ریپو خودکار خوانده می‌شود):
  * LOCAL_MONGO_URL، LOCAL_DB، LOCAL_UPLOADS_DIR، IMCH_API_URL، IMCH_BACKUP_TOKEN
@@ -129,8 +137,14 @@ function makeLineSink(onLine) {
 
 // ─── هستهٔ restore ───────────────────────────────────────────────────────────
 
+/** رویداد پیشرفت — opts.onEvent سرویس پنل لوکال آن را به job تبدیل می‌کند */
 export async function restoreBundle(bundlePath, opts = {}) {
+  const emit = opts.onEvent || (() => {});
   const log = opts.log || ((m) => console.log(m));
+  const logged = (m) => {
+    log(m);
+    emit({ ev: 'log', msg: m });
+  };
   const o = {
     mongoUrl: opts.mongoUrl || process.env.LOCAL_MONGO_URL || 'mongodb://127.0.0.1:27017',
     dbName: opts.dbName || process.env.LOCAL_DB || null,
@@ -139,12 +153,13 @@ export async function restoreBundle(bundlePath, opts = {}) {
     token: opts.token || process.env.IMCH_BACKUP_TOKEN || null,
     pruneFiles: !!opts.pruneFiles,
     skipFiles: !!opts.skipFiles,
+    wipe: !!opts.wipe,
     refreshSize: !!opts.refreshSize,
     statePath: opts.statePath || join(dirname(bundlePath), '.imch-sync-state.json'),
   };
 
   const st = await stat(bundlePath);
-  log(`▪ باندل: ${bundlePath} (${mb(st.size)})`);
+  logged(`▪ باندل: ${bundlePath} (${mb(st.size)})`);
 
   // ── ۱) manifest (اولین ورودی آرشیو) ──
   const manifest = await readManifest(bundlePath);
@@ -155,7 +170,19 @@ export async function restoreBundle(bundlePath, opts = {}) {
   const collByName = new Map();
   for (const c of manifest.collections) collByName.set(safeFile(c.name), c);
   const collByFile = new Map(manifest.collections.map((c) => [safeFile(c.name), c.name]));
-  log(
+  const collTotal = manifest.collections.filter((c) => c.type === 'collection').length;
+  emit({
+    ev: 'manifest',
+    manifest: {
+      database: manifest.database,
+      since: manifest.since,
+      snapshotAt: manifest.snapshotAt,
+      full: manifest.since == null,
+      collections: collTotal,
+      docs: manifest.collections.reduce((s, c) => s + c.delta, 0),
+    },
+  });
+  logged(
     `▪ دیتابیس مقصد: ${dbName} — باندل ${manifest.since ? 'افزایشی از ' + manifest.since.slice(0, 16).replace('T', ' ') : 'کامل (بار اول)'} — لحظهٔ اسنپ‌شات: ${manifest.snapshotAt.slice(0, 16).replace('T', ' ')}`,
   );
 
@@ -169,6 +196,17 @@ export async function restoreBundle(bundlePath, opts = {}) {
   let upsertedTotal = 0;
 
   try {
+    // ── ۱/۵) پاک‌سازی کامل (--wipe) — «فول ری‌استور»: دیتای قبلی حذف کامل ──
+    if (o.wipe) {
+      emit({ ev: 'phase', phase: 'wipe' });
+      const all = await db.listCollections().toArray();
+      const victims = all.filter((c) => !/^system\./.test(c.name) && c.type !== 'view');
+      for (const c of victims) {
+        await db.collection(c.name).drop().catch(() => {});
+      }
+      if (victims.length) logged(`  ${fa(victims.length)} کالکشن قدیمی دراپ شد (پاک‌سازی کامل)`);
+    }
+
     // ── ۲) اعمال دلتا + جمع‌آوری ids + ایندکس‌ها ──
     const pendingBulk = new Map(); // collection → ops[]
     const BULK = 500;
@@ -225,9 +263,11 @@ export async function restoreBundle(bundlePath, opts = {}) {
       },
     });
     await applyIndexes(bundlePath, db, collByFile);
+    emit({ ev: 'phase', phase: 'prune' });
 
     // ── ۳) حذف اسناد مرده (هایی که روی سرور نیستند) ──
-    log('▪ حذف اسنادِ حذف‌شده روی سرور…');
+    logged('▪ حذف اسنادِ حذف‌شده روی سرور…');
+    let collDone = 0;
     for (const [coll, set] of idSets) {
       const dead = [];
       const cursor = db.collection(coll).find({}, { projection: { _id: 1 }, batchSize: 2000 });
@@ -245,13 +285,16 @@ export async function restoreBundle(bundlePath, opts = {}) {
         upsert: set.size,
         dead: dead.length,
       });
-      if (dead.length) log(`  ${coll}: ${fa(dead.length)} سند مرده حذف شد`);
+      collDone++;
+      emit({ ev: 'coll', name: coll, done: collDone, total: idSets.size, dead: dead.length, row: report[report.length - 1] });
+      if (dead.length) logged(`  ${coll}: ${fa(dead.length)} سند مرده حذف شد`);
     }
 
     // ── ۴) خودترمیمی با سرور (اختیاری — دقیق‌ترین حالت) ──
     let healed = 0;
     if (o.api && o.token) {
-      log('▪ خودترمیمی — مقایسهٔ مهر زمانی با سرور…');
+      emit({ ev: 'phase', phase: 'heal' });
+      logged('▪ خودترمیمی — مقایسهٔ مهر زمانی با سرور…');
       for (const [coll, set] of idSets) {
         const need = [];
         const cursor = db
@@ -278,7 +321,7 @@ export async function restoreBundle(bundlePath, opts = {}) {
           await db.collection(coll).bulkWrite(ops, { ordered: false });
           healed += ops.length;
         }
-        if (need.length) log(`  ${coll}: ${fa(need.length)} سند تازه گرفته شد`);
+        if (need.length) logged(`  ${coll}: ${fa(need.length)} سند تازه گرفته شد`);
       }
     }
 
@@ -287,7 +330,8 @@ export async function restoreBundle(bundlePath, opts = {}) {
     let filesErr = 0;
     const liveKeys = new Set();
     if (!o.skipFiles) {
-      log('▪ همگام‌سازی تصاویر/فایل‌ها از جدول File…');
+      emit({ ev: 'phase', phase: 'files' });
+      logged('▪ همگام‌سازی تصاویر/فایل‌ها از جدول File…');
       const rows = await db
         .collection('File')
         .find(
@@ -306,6 +350,7 @@ export async function restoreBundle(bundlePath, opts = {}) {
           tasks.push({ key: r.thumbStorageKey, url: r.thumbUrl, size: null });
         }
       }
+      emit({ ev: 'files', done: 0, total: tasks.length, errors: 0 });
       const queue = [...tasks];
       const worker = async () => {
         for (;;) {
@@ -325,10 +370,12 @@ export async function restoreBundle(bundlePath, opts = {}) {
           } catch (e) {
             filesErr++;
           }
+          if ((filesDone + filesErr) % 25 === 0) emit({ ev: 'files', done: filesDone, total: tasks.length, errors: filesErr });
         }
       };
       await Promise.all(Array.from({ length: 8 }, worker));
-      log(`  ${fa(filesDone)} از ${fa(tasks.length)} فایل آماده است${filesErr ? ` — ${fa(filesErr)} خطا` : ''}`);
+      emit({ ev: 'files', done: filesDone, total: tasks.length, errors: filesErr });
+      logged(`  ${fa(filesDone)} از ${fa(tasks.length)} فایل آماده است${filesErr ? ` — ${fa(filesErr)} خطا` : ''}`);
 
       // فایل‌های یتیم (ربط به File زنده ندارند) — فقط با --prune-files
       if (o.pruneFiles) {
@@ -344,17 +391,18 @@ export async function restoreBundle(bundlePath, opts = {}) {
           }
         };
         await walk(o.uploadsDir);
-        if (orphans) log(`  ${fa(orphans)} فایل یتیم حذف شد`);
+        if (orphans) logged(`  ${fa(orphans)} فایل یتیم حذف شد`);
       }
     }
 
     // ── ۶) گزارش راستی‌آزمایی ──
+    emit({ ev: 'phase', phase: 'report' });
     log('\n▪ راستی‌آزمایی (اسناد لوکال در برابر سرور):');
     let allOk = true;
     for (const r of report) {
       const ok = r.local === r.server;
       if (!ok) allOk = false;
-      log(`  ${ok ? '✅' : '⚠️ '} ${r.coll}: لوکال ${fa(r.local)} / سرور ${fa(r.server)} — دلتا ${fa(r.upsert)}${r.dead ? ` — مرده ${fa(r.dead)}` : ''}`);
+      logged(`  ${ok ? '✅' : '⚠️ '} ${r.coll}: لوکال ${fa(r.local)} / سرور ${fa(r.server)} — دلتا ${fa(r.upsert)}${r.dead ? ` — مرده ${fa(r.dead)}` : ''}`);
     }
 
     // ── ۷) وضعیت برای باندل بعدی ──
@@ -375,10 +423,109 @@ export async function restoreBundle(bundlePath, opts = {}) {
       'utf8',
     );
 
-    log(
+    logged(
       `\n✅ اعمال باندل تمام شد — ${fa(upsertedTotal)} سند upsert${healed ? `، ${fa(healed)} التیام از سرور` : ''}${o.skipFiles ? '' : `، ${fa(filesDone)} فایل`}. وضعیت برای باندل بعدی: ${o.statePath}`,
     );
-    return { ok: allOk, upserted: upsertedTotal, healed, filesDone, filesErr, report };
+    const result = { ok: allOk, upserted: upsertedTotal, healed, filesDone, filesErr, report, wiped: o.wipe };
+    emit({ ev: 'done', result });
+    return result;
+  } finally {
+    await client.close().catch(() => {});
+  }
+}
+
+// ─── فقط همگام‌سازی تصاویر (پنل لوکال — بدون باندل) ─────────────────────────
+
+/** دکمهٔ «همگام‌سازی تصاویر» پنل لوکال: از جدول Fileِ موجود، فایل‌های غایب
+ *  لوکال از URLهای عمومی دانلود می‌شوند (۸ موازی) + حذف یتیم‌ها با pruneFiles.
+ *  بعد از اعمالِ هر باندلی هم قابل اجراست — فقط تصاویر را کامل می‌کند. */
+export async function syncFilesOnly(opts = {}) {
+  const emit = opts.onEvent || (() => {});
+  const log = opts.log || ((m) => console.log(m));
+  const logged = (m) => {
+    log(m);
+    emit({ ev: 'log', msg: m });
+  };
+  const o = {
+    mongoUrl: opts.mongoUrl || process.env.LOCAL_MONGO_URL || 'mongodb://127.0.0.1:27017',
+    dbName: opts.dbName || process.env.LOCAL_DB || null,
+    uploadsDir: opts.uploadsDir || process.env.LOCAL_UPLOADS_DIR || './uploads',
+    pruneFiles: !!opts.pruneFiles,
+    refreshSize: !!opts.refreshSize,
+  };
+  if (!o.dbName) throw new Error('نام دیتابیس مقصد لازم است (--db یا LOCAL_DB).');
+  const client = new MongoClient(o.mongoUrl, { serverSelectionTimeoutMS: 8000, maxPoolSize: 10 });
+  await client.connect();
+  const db = client.db(o.dbName);
+  try {
+    emit({ ev: 'phase', phase: 'files' });
+    logged('▪ همگام‌سازی تصاویر/فایل‌ها از جدول File…');
+    const rows = await db
+      .collection('File')
+      .find(
+        {},
+        { projection: { storageKey: 1, thumbStorageKey: 1, url: 1, thumbUrl: 1, size: 1 } },
+      )
+      .toArray();
+    const liveKeys = new Set();
+    const tasks = [];
+    for (const r of rows) {
+      if (r.storageKey && r.url) {
+        liveKeys.add(r.storageKey);
+        tasks.push({ key: r.storageKey, url: r.url, size: r.size });
+      }
+      if (r.thumbStorageKey && r.thumbUrl) {
+        liveKeys.add(r.thumbStorageKey);
+        tasks.push({ key: r.thumbStorageKey, url: r.thumbUrl, size: null });
+      }
+    }
+    let filesDone = 0;
+    let filesErr = 0;
+    emit({ ev: 'files', done: 0, total: tasks.length, errors: 0 });
+    const queue = [...tasks];
+    const worker = async () => {
+      for (;;) {
+        const t = queue.shift();
+        if (!t) return;
+        const local = join(o.uploadsDir, t.key);
+        try {
+          const st2 = await stat(local).catch(() => null);
+          if (st2 && (!o.refreshSize || t.size == null || st2.size === t.size)) {
+            filesDone++;
+            continue;
+          }
+          const res = await fetchWithRetry(t.url);
+          await mkdir(dirname(local), { recursive: true });
+          await writeFile(local, Buffer.from(await res.arrayBuffer()));
+          filesDone++;
+        } catch (e) {
+          filesErr++;
+        }
+        if ((filesDone + filesErr) % 25 === 0) emit({ ev: 'files', done: filesDone, total: tasks.length, errors: filesErr });
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, worker));
+    emit({ ev: 'files', done: filesDone, total: tasks.length, errors: filesErr });
+    logged(`  ${fa(filesDone)} از ${fa(tasks.length)} فایل آماده است${filesErr ? ` — ${fa(filesErr)} خطا` : ''}`);
+    let orphans = 0;
+    if (o.pruneFiles) {
+      const walk = async (d) => {
+        for (const e of await readdir(d, { withFileTypes: true }).catch(() => [])) {
+          const p = join(d, e.name);
+          if (e.isDirectory()) await walk(p);
+          else if (!liveKeys.has(relative(o.uploadsDir, p).split('\\').join('/'))) {
+            await unlink(p).catch(() => {});
+            orphans++;
+          }
+        }
+      };
+      await walk(o.uploadsDir);
+      if (orphans) logged(`  ${fa(orphans)} فایل یتیم حذف شد`);
+    }
+    const result = { ok: filesErr === 0, upserted: 0, healed: 0, filesDone, filesErr, orphans, report: [] };
+    logged(`\n✅ همگام‌سازی تصاویر تمام شد — ${fa(filesDone)} فایل${orphans ? `، ${fa(orphans)} یتیم حذف شد` : ''}`);
+    emit({ ev: 'done', result });
+    return result;
   } finally {
     await client.close().catch(() => {});
   }
@@ -386,7 +533,9 @@ export async function restoreBundle(bundlePath, opts = {}) {
 
 // ─── manifest (ورودی اول آرشیو) ──────────────────────────────────────────────
 
-async function readManifest(bundlePath) {
+/** خواندن manifest باندل — فقط ورودی اول آرشیو را می‌خواند (سبک و سریع).
+ *  پنل لوکال بعد از آپلود برای نمایش خلاصهٔ باندل (کامل/افزایشی) صدا می‌زند. */
+export async function readManifest(bundlePath) {
   let data = null;
   const ctx = { stop: false };
   const sink = (chunk) => {
@@ -503,22 +652,30 @@ const isMain = process.argv[1] && import.meta.url === new URL(`file://${process.
 
 if (isMain) {
   const args = parseArgs(process.argv.slice(2));
+  const filesOnly = !!args.flags['files-only'];
   const bundle = args.positional[0] || process.env.IMCH_BUNDLE;
-  if (!bundle) {
+  if (!bundle && !filesOnly) {
     console.error('استفاده: node scripts/backup-restore.mjs <bundle.tar.gz> [گزینه‌ها]');
-    console.error('گزینه‌ها: --mongo --db --uploads --api --token --prune-files --skip-files --refresh-size');
+    console.error('گزینه‌ها: --mongo --db --uploads --api --token --prune-files --skip-files --wipe --files-only --refresh-size');
     process.exit(1);
   }
-  restoreBundle(bundle, {
+  const common = {
     mongoUrl: typeof args.flags.mongo === 'string' ? args.flags.mongo : undefined,
     dbName: typeof args.flags.db === 'string' ? args.flags.db : undefined,
     uploadsDir: typeof args.flags.uploads === 'string' ? args.flags.uploads : undefined,
-    api: typeof args.flags.api === 'string' ? args.flags.api : undefined,
-    token: typeof args.flags.token === 'string' ? args.flags.token : undefined,
     pruneFiles: !!args.flags['prune-files'],
-    skipFiles: !!args.flags['skip-files'],
     refreshSize: !!args.flags['refresh-size'],
-  }).catch((e) => {
+  };
+  const run = filesOnly
+    ? syncFilesOnly(common)
+    : restoreBundle(bundle, {
+        ...common,
+        api: typeof args.flags.api === 'string' ? args.flags.api : undefined,
+        token: typeof args.flags.token === 'string' ? args.flags.token : undefined,
+        skipFiles: !!args.flags['skip-files'],
+        wipe: !!args.flags.wipe,
+      });
+  run.catch((e) => {
     console.error(`✗ ${e.message}`);
     process.exit(1);
   });

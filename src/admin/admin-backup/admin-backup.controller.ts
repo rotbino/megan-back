@@ -1,18 +1,23 @@
-import { Body, Controller, Post, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import type { FastifyReply } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { createReadStream } from 'node:fs';
 import { AdminJwtAuthGuard } from '../admin-auth/admin-jwt.guard';
 import { AdminBackupAccessGuard } from './admin-backup-access.guard';
+import { AdminRestoreAccessGuard } from './admin-backup-restore-access.guard';
 import { ok } from '../../common/api-response';
 import { AdminBackupService } from './admin-backup.service';
 import { AdminBackupSyncService } from './admin-backup-sync.service';
+import { AdminBackupRestoreService } from './admin-backup-restore.service';
 import {
   BackupBundleIdDto,
   BackupFetchDocsDto,
+  BackupFilesSyncDto,
   BackupJobDto,
   BackupPrepareDto,
+  BackupPullDto,
+  BackupRestoreStartDto,
   BackupTransferDto,
 } from './dto';
 
@@ -36,6 +41,7 @@ export class AdminBackupController {
   constructor(
     private readonly backup: AdminBackupService,
     private readonly sync: AdminBackupSyncService,
+    private readonly restore: AdminBackupRestoreService,
   ) {}
 
   // ─── انتقال کامل (تسک ۳۳) — فقط JWT ادمین ─────────────────────────────────
@@ -126,5 +132,55 @@ export class AdminBackupController {
   @ApiOperation({ summary: 'چرخاندن توکن بک‌آپ — توکن قدیمی بلافاصله بی‌اعتبار می‌شود' })
   async rotateToken() {
     return ok(await this.sync.rotateBackupToken());
+  }
+
+  // ─── ری‌استور لوکال (۲۹-۱۲) — صفحهٔ /admin/backup-restore ───────────────────
+
+  @Post('restore/getStatus')
+  @ApiOperation({ summary: 'فعال/غیرفعال بودن ری‌استور + تنظیم سرور — بدون دادهٔ حساس، بدون گارد' })
+  async restoreStatus() {
+    return ok(this.restore.getStatus());
+  }
+
+  @Post('restore/getInfo')
+  @UseGuards(AdminRestoreAccessGuard)
+  @ApiOperation({ summary: 'وضعیت کامل ری‌استور: دیتابیس لوکال، آخرین همگام‌سازی، باندل‌های محلی' })
+  async restoreInfo() {
+    return ok(await this.restore.getInfo());
+  }
+
+  @Post('restore/uploadBundle')
+  @UseGuards(AdminRestoreAccessGuard)
+  @ApiOperation({ summary: 'آپلود باندل tar.gz (بدنهٔ خام application/gzip) + خواندن manifest' })
+  async restoreUpload(@Req() req: FastifyRequest, @Query('name') _name?: string) {
+    return ok(await this.restore.uploadBundle(req));
+  }
+
+  @Post('restore/start')
+  @UseGuards(AdminRestoreAccessGuard)
+  @ApiOperation({ summary: 'اعمال باندل روی دیتابیس لوکال — wipe=true یعنی پاک‌سازی کامل و جایگزینی' })
+  async restoreStart(@Body() dto: BackupRestoreStartDto) {
+    return ok(await this.restore.startRestore(dto));
+  }
+
+  @Post('restore/startFilesSync')
+  @UseGuards(AdminRestoreAccessGuard)
+  @ApiOperation({ summary: 'فقط همگام‌سازی تصاویر — دانلود فایل‌های غایب از جدول File' })
+  async restoreFiles(@Body() dto: BackupFilesSyncDto) {
+    return ok(await this.restore.startFilesSync(dto));
+  }
+
+  @Post('restore/startPull')
+  @UseGuards(AdminRestoreAccessGuard)
+  @ApiOperation({ summary: 'همگام‌سازی یک‌کلیکی با سرور — باندل افزایشی می‌گیرد و اعمال می‌کند' })
+  async restorePull(@Body() dto: BackupPullDto) {
+    return ok(await this.restore.startPull(dto));
+  }
+
+  @Post('restore/getJob')
+  @UseGuards(AdminRestoreAccessGuard)
+  @ApiOperation({ summary: 'پیشرفت لحظه‌ای ری‌استور/همگام‌سازی تصاویر/pull' })
+  async restoreJob(@Body() dto: BackupJobDto) {
+    return ok(await this.restore.getJob(dto.jobId));
   }
 }

@@ -23,6 +23,13 @@
  *
  * گزینه‌ها: --full --api <url> --token <t> --mongo <url> --db <name>
  *           --uploads <dir> --dir <backupDir> --skip-files --prune-files
+ *
+ * (۲۹-۱۲) runPull(cfg, onEvent) صادر می‌شود تا سرویس پنل لوکال
+ * (admin/backup-restore — دکمهٔ «همگام‌سازی یک‌کلیکی با سرور») همان چرخه را
+ * بدون ترمینال اجرا کند؛ CLI فقط پوششی روی همین تابع است. رویدادها:
+ *   {ev:'phase', phase:'remote-info'|'remote-prepare'|'download'|…}
+ *   {ev:'remote-job', job}  {ev:'since', since, full}  {ev:'log', msg}
+ *   + رویدادهای ساخت‌یافتهٔ restoreBundle (manifest/coll/files/done)
  */
 
 import 'dotenv/config'; // .env ریشهٔ ریپو — مطابق راهنمای پنل ادمین؛ env موجود شل را بازنویسی نمی‌کند
@@ -52,48 +59,46 @@ function parseArgs(argv) {
   return out;
 }
 
-const args = parseArgs(process.argv.slice(2));
-const cfg = {
-  api: typeof args.flags.api === 'string' ? args.flags.api : process.env.IMCH_API_URL || 'https://imach.ir/api',
-  token:
-    typeof args.flags.token === 'string' ? args.flags.token : process.env.IMCH_BACKUP_TOKEN || '',
-  mongoUrl:
-    typeof args.flags.mongo === 'string' ? args.flags.mongo : process.env.LOCAL_MONGO_URL || 'mongodb://127.0.0.1:27017',
-  dbName: typeof args.flags.db === 'string' ? args.flags.db : process.env.LOCAL_DB || null,
-  uploadsDir:
-    typeof args.flags.uploads === 'string' ? args.flags.uploads : process.env.LOCAL_UPLOADS_DIR || './uploads',
-  backupDir: typeof args.flags.dir === 'string' ? args.flags.dir : process.env.IMCH_BACKUP_DIR || './backups',
-  full: !!args.flags.full,
-  skipFiles: !!args.flags['skip-files'],
-  pruneFiles: !!args.flags['prune-files'],
-};
+// ─── هستهٔ pull — قابل فراخوانی از سرویس پنل لوکال ───────────────────────────
 
-async function apiPost(path, body) {
-  const res = await fetch(`${cfg.api.replace(/\/$/, '')}${path}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-backup-token': cfg.token },
-    body: JSON.stringify(body ?? {}),
-  });
-  const j = await res.json().catch(() => null);
-  if (res.status === 401 || res.status === 403) {
-    throw new Error('توکن بک‌آپ رد شد — از پنل ادمین ← «بک‌آپ و همگام‌سازی» توکن تازه بگیرید.');
-  }
-  if (!res.ok || !j?.status) throw new Error(j?.message || `خطای سرور (${res.status}) — ${path}`);
-  return j.data;
-}
-
-async function main() {
+/** چرخهٔ کامل یک‌فرمانی: getSyncInfo → prepare(since=آخرین اسنپ‌شات) →
+ *  نظرسنجی → دانلود → restoreBundle (upsert + حذف مرده + خودترمیمی + تصاویر).
+ *  cfg: { api, token, mongoUrl, dbName, uploadsDir, backupDir, full,
+ *         skipFiles, pruneFiles, log? }  — onEvent(ev) برای پیشرفت UI. */
+export async function runPull(cfg, onEvent = () => {}) {
+  const emit = onEvent;
+  const log = cfg.log || ((m) => console.log(m));
+  const logged = (m) => {
+    log(m);
+    emit({ ev: 'log', msg: m });
+  };
   if (!cfg.token) {
-    console.error('✗ IMCH_BACKUP_TOKEN تنظیم نشده. از پنل ادمین ← بک‌آپ و همگام‌سازی، توکن را کپی و در .env یا --token بگذارید.');
-    process.exit(1);
+    throw new Error(
+      'IMCH_BACKUP_TOKEN تنظیم نشده. از پنل ادمین ← «بک‌آپ و همگام‌سازی» توکن را کپی و در .env بگذارید.',
+    );
   }
   await mkdir(cfg.backupDir, { recursive: true });
   const statePath = join(cfg.backupDir, '.imch-sync-state.json');
   const state = JSON.parse(await readFile(statePath, 'utf8').catch(() => 'null'));
 
+  const apiPost = async (path, body) => {
+    const res = await fetch(`${cfg.api.replace(/\/$/, '')}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-backup-token': cfg.token },
+      body: JSON.stringify(body ?? {}),
+    });
+    const j = await res.json().catch(() => null);
+    if (res.status === 401 || res.status === 403) {
+      throw new Error('توکن بک‌آپ رد شد — از پنل ادمین ← «بک‌آپ و همگام‌سازی» توکن تازه بگیرید.');
+    }
+    if (!res.ok || !j?.status) throw new Error(j?.message || `خطای سرور (${res.status}) — ${path}`);
+    return j.data;
+  };
+
   // ۱) سلامت اتصال + نمای کلی سرور
+  emit({ ev: 'phase', phase: 'remote-info' });
   const info = await apiPost('/admin/backup/getSyncInfo', {});
-  console.log(
+  logged(
     `▪ سرور: دیتابیس «${info.source.database}» — ${fa(info.source.objects ?? 0)} سند، ${fa(
       info.collections.length,
     )} کالکشن، ${fa(info.files.count)} فایل (${mb(info.files.totalBytes)})`,
@@ -102,17 +107,20 @@ async function main() {
   // ۲) since = آخرین اسنپ‌شاتِ اعمال‌شده روی همین سیستم
   let since = state?.snapshotAt ?? null;
   if (cfg.full) since = null;
+  emit({ ev: 'since', since, full: since == null });
   if (since) {
-    console.log(`▪ بک‌آپ افزایشی از ${since.slice(0, 16).replace('T', ' ')} (آخرین همگام‌سازی همین سیستم)`);
+    logged(`▪ بک‌آپ افزایشی از ${since.slice(0, 16).replace('T', ' ')} (آخرین همگام‌سازی همین سیستم)`);
   } else {
-    console.log('▪ باندل «کامل» ساخته می‌شود (بار اول یا --full) — کمی طول می‌کشد…');
+    logged('▪ باندل «کامل» ساخته می‌شود (بار اول یا --full) — کمی طول می‌کشد…');
   }
 
   // ۳) ساخت باندل در پس‌زمینه + نظرسنجی
+  emit({ ev: 'phase', phase: 'remote-prepare' });
   const { jobId } = await apiPost('/admin/backup/prepare', { since });
   let job;
   for (;;) {
     job = await apiPost('/admin/backup/getPrepareJob', { jobId });
+    emit({ ev: 'remote-job', job });
     if (job.status !== 'running') break;
     const where = job.currentCollection ? `— ${job.currentCollection} (${job.collectionsDone}/${job.collectionsTotal})` : '';
     process.stdout.write(`\r  ${job.phase === 'collecting' ? 'جمع‌آوری' : job.phase === 'packaging' ? 'بسته‌بندی' : 'اتصال'}${where}   `);
@@ -120,9 +128,10 @@ async function main() {
   }
   process.stdout.write('\r' + ' '.repeat(60) + '\r');
   if (job.status === 'error') throw new Error(`ساخت باندل شکست خورد: ${job.error}`);
-  console.log(`▪ باندل آماده شد — ${fa(job.docsFound)} سند دلتا، ${mb(job.bundleBytes ?? 0)}`);
+  logged(`▪ باندل آماده شد — ${fa(job.docsFound)} سند دلتا، ${mb(job.bundleBytes ?? 0)}`);
 
   // ۴) دانلود استریمی
+  emit({ ev: 'phase', phase: 'download' });
   const dl = await fetch(`${cfg.api.replace(/\/$/, '')}/admin/backup/downloadBundle`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-backup-token': cfg.token },
@@ -130,11 +139,14 @@ async function main() {
   });
   if (!dl.ok) throw new Error(`دانلود باندل ناموفق بود (HTTP ${dl.status})`);
   const fileMatch = /filename="?([^";]+)"?/.exec(dl.headers.get('content-disposition') || '');
-  const fileName = `imch-backup-${job.bundleId}.tar.gz`.replace(/imch-backup-imch-backup-/, 'imch-backup-') || fileMatch?.[1] || `bundle-${job.bundleId}.tar.gz`;
+  const fileName =
+    `imch-backup-${job.bundleId}.tar.gz`.replace(/imch-backup-imch-backup-/, 'imch-backup-') ||
+    fileMatch?.[1] ||
+    `bundle-${job.bundleId}.tar.gz`;
   const bundlePath = join(cfg.backupDir, fileName);
   await pipeline(Readable.fromWeb(dl.body), createWriteStream(bundlePath));
   const st = await stat(bundlePath);
-  console.log(`▪ دانلود شد: ${bundlePath} (${mb(st.size)})`);
+  logged(`▪ دانلود شد: ${bundlePath} (${mb(st.size)})`);
 
   // ۵) اعمال روی مونگو + تصاویر لوکال (+ خودترمیمی با سرور)
   const result = await restoreBundle(bundlePath, {
@@ -146,16 +158,38 @@ async function main() {
     pruneFiles: cfg.pruneFiles,
     skipFiles: cfg.skipFiles,
     statePath,
-    log: (m) => console.log(m),
+    log,
+    onEvent: emit,
   });
 
   if (!result.ok) {
-    console.log('\n⚠️ برخی کالکشن‌ها هنوز هم‌شمار سرور نیستند — دوباره همین دستور را اجرا کنید (باندل بعدی اختلاف را می‌پوشاند).');
+    log('\n⚠️ برخی کالکشن‌ها هنوز هم‌شمار سرور نیستند — دوباره همین دستور را اجرا کنید (باندل بعدی اختلاف را می‌پوشاند).');
   }
-  console.log('\n✅ همگام‌سازی کامل شد. باندل بعدی فقط تغییرات را می‌آورد.');
+  log('\n✅ همگام‌سازی کامل شد. باندل بعدی فقط تغییرات را می‌آورد.');
+  return { result, bundlePath, since };
 }
 
-main().catch((e) => {
-  console.error(`✗ ${e.message}`);
-  process.exit(1);
-});
+// ─── CLI ─────────────────────────────────────────────────────────────────────
+
+const isMain = process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href;
+
+if (isMain) {
+  const args = parseArgs(process.argv.slice(2));
+  const cfg = {
+    api: typeof args.flags.api === 'string' ? args.flags.api : process.env.IMCH_API_URL || 'https://imach.ir/api',
+    token: typeof args.flags.token === 'string' ? args.flags.token : process.env.IMCH_BACKUP_TOKEN || '',
+    mongoUrl:
+      typeof args.flags.mongo === 'string' ? args.flags.mongo : process.env.LOCAL_MONGO_URL || 'mongodb://127.0.0.1:27017',
+    dbName: typeof args.flags.db === 'string' ? args.flags.db : process.env.LOCAL_DB || null,
+    uploadsDir:
+      typeof args.flags.uploads === 'string' ? args.flags.uploads : process.env.LOCAL_UPLOADS_DIR || './uploads',
+    backupDir: typeof args.flags.dir === 'string' ? args.flags.dir : process.env.IMCH_BACKUP_DIR || './backups',
+    full: !!args.flags.full,
+    skipFiles: !!args.flags['skip-files'],
+    pruneFiles: !!args.flags['prune-files'],
+  };
+  runPull(cfg).catch((e) => {
+    console.error(`✗ ${e.message}`);
+    process.exit(1);
+  });
+}

@@ -58,3 +58,43 @@ export class BackupJobDto {
   @MaxLength(64)
   jobId!: string;
 }
+
+// ─── ری‌استور لوکال (۲۹-۱۲ — پنل /admin/backup-restore) ──────────────────────
+
+/** POST /admin/backup/restore/start — اعمال باندل موجود در فهرست لوکال */
+export class BackupRestoreStartDto {
+  /** شناسهٔ باندل در فهرست (bundles.json) */
+  @IsString()
+  @Matches(/^[A-Za-z0-9._-]{1,120}$/, { message: 'شناسهٔ باندل معتبر نیست.' })
+  id!: string;
+
+  /** فول ری‌استور: همهٔ کالکشن‌های غیرسیستمی دراپ و بعد باندل اعمال می‌شود */
+  @IsOptional()
+  @IsBoolean()
+  wipe?: boolean;
+
+  /** اعمال اسناد بدون همگام‌سازی تصاویر */
+  @IsOptional()
+  @IsBoolean()
+  skipFiles?: boolean;
+
+  /** حذف فایل‌های یتیم لوکال (که در جدول File زنده نیستند) */
+  @IsOptional()
+  @IsBoolean()
+  pruneFiles?: boolean;
+}
+
+/** POST /admin/backup/restore/startFilesSync — فقط همگام‌سازی تصاویر */
+export class BackupFilesSyncDto {
+  @IsOptional()
+  @IsBoolean()
+  pruneFiles?: boolean;
+}
+
+/** POST /admin/backup/restore/startPull — همگام‌سازی یک‌کلیکی با سرور */
+export class BackupPullDto {
+  /** true = باندل کامل (like --full)؛ پیش‌فرض افزایشی از آخرین اسنپ‌شات */
+  @IsOptional()
+  @IsBoolean()
+  full?: boolean;
+}

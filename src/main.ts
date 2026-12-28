@@ -76,6 +76,45 @@ async function bootstrap(): Promise<void> {
   });
   await app.register(fastifyCompress);
 
+  // ── آپلود باندل بک‌آپ (۲۹-۱۲): بدنهٔ خام application/gzip استریم می‌شود ────
+  // پارسر content-type مخصوص — بدون این، سقف سراسری ~۲۲MB باندل‌های بزرگ را
+  // 413 می‌کرد و multipart (سقف ۵MB فایل) هم جوابگو نبود. استریم همان payload
+  // فستیفای است (بدون بافرینگ)؛ کنترلر restore/uploadBundle آن را با pipeline
+  // روی دیسک می‌ریزد — حافظهٔ ثابت برای باندل‌های چندصد مگابایتی.
+  // نکتهٔ fastify v5: bodyLimit گزینهٔ پارسرِ سفارشی فقط «بالا می‌برد» و چیزی
+  // را بلاک نمی‌کند ⇒ سقف را خودمان اعمال می‌کنیم: چک content-length + شمارندهٔ
+  // بایت روی استریم (بدنهٔ chunked) — با 413 (Payload Too Large).
+  {
+    const fastifyRaw = app.getHttpAdapter().getInstance();
+    const BUNDLE_BODY_LIMIT = Math.max(
+      1024 * 1024,
+      Number(process.env.IMCH_BUNDLE_MAX_BYTES) || 2 * 1024 * 1024 * 1024,
+    );
+    const tooLarge = () => {
+      const err = new Error(
+        `حجم باندل بیش از سقف مجاز است (${Math.round(BUNDLE_BODY_LIMIT / 1024 / 1024)}MB — IMCH_BUNDLE_MAX_BYTES).`,
+      );
+      (err as { statusCode?: number }).statusCode = 413;
+      return err;
+    };
+    const bundleParser = async (
+      req: import('fastify').FastifyRequest,
+      payload: import('node:http').IncomingMessage,
+    ): Promise<unknown> => {
+      const declared = Number(req.headers['content-length'] ?? 0);
+      if (declared && declared > BUNDLE_BODY_LIMIT) throw tooLarge();
+      let seen = 0;
+      payload.on('data', (chunk: Buffer) => {
+        seen += chunk.length;
+        if (seen > BUNDLE_BODY_LIMIT) payload.destroy(tooLarge());
+      });
+      return payload; // استریم خام به‌عنوان body — کنترلر با pipeline روی دیسک می‌ریزد
+    };
+    for (const ct of ['application/gzip', 'application/x-gzip', 'application/x-tar+gzip', 'application/octet-stream']) {
+      fastifyRaw.addContentTypeParser(ct, { bodyLimit: BUNDLE_BODY_LIMIT }, bundleParser);
+    }
+  }
+
   // ── چت لحظه‌ای (B8): socket.io روی همان پورت Fastify ───────────────────
   // احراز هویت handshake با توکن JWT (query: token — سوکت‌ها هدر سفارشی
   // راحت نمی‌فرستند)؛ کاربر به اتاق شخصی‌اش user:{id} می‌پیوندد.

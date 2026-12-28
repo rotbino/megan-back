@@ -45,8 +45,10 @@ const SYSTEM_COLLECTION_RE = /^system\./;
 const SAFE_COLLECTION = /^[A-Za-z0-9_.-]{1,120}$/;
 /** کالکشن بی‌updatedAt که کوچک‌تر از این است هر بار کامل منتقل می‌شود */
 const SMALL_COLLECTION_FULL_LIMIT = 5000;
-/** سقف باندل‌های نگه‌داشته روی سرور */
-const KEEP_BUNDLES = 10;
+/** سقف باندل‌های نگه‌داشته روی سرور (۲۹-۱۲ — خواستهٔ مالک: با هر بک‌آپ
+ *  جدید، قبلی‌ها پاک شوند تا دیسک سرور پر نشود؛ ۲ = جدید‌ترین + یکی قبل
+ *  برای اطمینان. با BACKUP_KEEP_BUNDLES در .env قابل تغییر.) */
+const KEEP_BUNDLES = Math.max(1, Number(process.env.BACKUP_KEEP_BUNDLES) || 2);
 /** سقف اسناد هر فراخوانی fetchDocs */
 const FETCH_DOCS_LIMIT = 1000;
 
@@ -247,6 +249,13 @@ export class AdminBackupSyncService {
       out.push({ ...row, bytes: st.size });
     }
     return { items: out.sort((a, b) => b.createdAt.localeCompare(a.createdAt)) };
+  }
+
+  /** ثبت باندلِ خارج از چرخهٔ prepare (آپلود پنل لوکال یا دانلودِ pull) در
+ *  bundles.json تا در فهرست صفحه بیاید — بدون هرس: آرشیوِ لوکالِ مالک
+ *  دست‌نخورده می‌ماند؛ هرس فقط بعد از prepare روی سرور انجام می‌شود. */
+  async registerBundle(row: BundleRowDto): Promise<void> {
+    await this.appendBundleRow(row);
   }
 
   /** مسیر فایل باندل برای دانلود — کنترلر استریم می‌کند */
