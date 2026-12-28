@@ -11,7 +11,7 @@ const BOOKID_RE = /^[a-z0-9-]{3,30}$/;
 const BOOKID_HINT =
   'آیدی دفتر خرید باید ۳ تا ۳۰ نویسه باشد؛ فقط حروف کوچک لاتین، رقم و خط تیره (-).';
 const BOOKID_TAKEN = 'این آیدی قبلاً گرفته شده است؛ یکی دیگر انتخاب کنید.';
-const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+// (۲۸-۱۲ برندبوک v8) HEX_RE حذف شد — فیلد brandColor دیگر پذیرفته نمی‌شود
 /** سقف URL لوگو — عین استاب */
 const LOGO_MAX = 600;
 /** سقف ذخیره‌شده‌ها — هم‌قاعدهٔ کاتالوگ و علاقه‌مندی‌ها */
@@ -39,12 +39,11 @@ function buyerRole(unit: string, volumeMin: number): 'عمده‌خریدار' |
 }
 
 /** تنظیمات دفترِ حل‌شده — هم‌شکل BuyerBookSettings فرانت (lib/types.ts) و
- *  استاب سندباکس؛ مقدار null = پیش‌فرض آیمچ (رنگ/لوگو) */
+ *  استاب سندباکس؛ مقدار null = پیش‌فرض آیمچ. (۲۸-۱۲) brandColor حذف شد —
+ *  همهٔ دفترها همیشه هم‌رنگ برند آیمچ (قرمز دیواری) هستند. */
 export interface BuyerBookSettingsDto {
   /** بخش آخر لینک عمومی — همیشه پس از ensure مقدار دارد */
   bookId: string | null;
-  /** رنگ برند hex — null = رنگ پیش‌فرض آیمچ */
-  brandColor: string | null;
   /** URL لوگوی آپلودی — null = آواتار/حرف اول نام خریدار */
   logo: string | null;
 }
@@ -105,11 +104,10 @@ interface UserBrief {
   lastName: string;
 }
 
-/** ردیف UserBuyerBook که سرویس می‌خواند */
+/** ردیف UserBuyerBook که سرویس می‌خواند (۲۸-۱۲ — brandColor کنار گذاشته شد) */
 interface BookRow {
   id: string;
   bookId: string;
-  brandColor: string | null;
   logo: string | null;
 }
 
@@ -188,7 +186,7 @@ export class BuyerBookService {
     if (!user) throw AppError.notFound('کاربر یافت نشد.');
 
     /** تغییرات مرحله‌ای — فقط بعد از عبور همهٔ ولیدیشن‌ها نوشته می‌شود */
-    const patch: Partial<{ bookId: string; brandColor: string | null; logo: string | null }> = {};
+    const patch: Partial<{ bookId: string; logo: string | null }> = {};
 
     if (dto.bookId !== undefined) {
       const id = String(dto.bookId ?? '').trim().toLowerCase();
@@ -198,13 +196,6 @@ export class BuyerBookService {
       const owner = await this.bookIdOwner(id, userId);
       if (owner) throw AppError.conflict(BOOKID_TAKEN, 'BOOK_ID_TAKEN');
       patch.bookId = id;
-    }
-    if (dto.brandColor !== undefined) {
-      const bc = String(dto.brandColor ?? '').trim();
-      if (bc && !HEX_RE.test(bc)) {
-        throw AppError.badRequest('رنگ برند نامعتبر است (مثال: #0891b2).', 'INVALID_BRAND_COLOR');
-      }
-      patch.brandColor = bc ? bc.toLowerCase() : null;
     }
     if (dto.logo !== undefined) {
       const lg = String(dto.logo ?? '').trim();
@@ -459,9 +450,9 @@ export class BuyerBookService {
 
   // ─── خصوصی‌ها ────────────────────────────────────────────────────────
 
-  /** حل تنظیمات — عین استاب: مقادیر ذخیره‌شده؛ null رنگ/لوگو = پیش‌فرض آیمچ */
+  /** حل تنظیمات — عین استاب: مقادیر ذخیره‌شده؛ null لوگو = پیش‌فرض آیمچ */
   private resolvedSettings(row: BookRow): BuyerBookSettingsDto {
-    return { bookId: row.bookId, brandColor: row.brandColor, logo: row.logo };
+    return { bookId: row.bookId, logo: row.logo };
   }
 
   /** ردیف دفتر کاربر — با اولین نیاز ساخته می‌شود و آیدی تصادفیِ پیش‌فرض
@@ -713,11 +704,10 @@ export class BuyerBookService {
   }
 }
 
-/** ستون‌های تنظیمات که سرویس می‌خواند */
+/** ستون‌های تنظیمات که سرویس می‌خواند (۲۸-۱۲ — brandColor کنار گذاشته شد) */
 const BOOK_SELECT = {
   id: true,
   bookId: true,
-  brandColor: true,
   logo: true,
 } as const;
 

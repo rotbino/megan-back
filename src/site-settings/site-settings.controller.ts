@@ -1,28 +1,18 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AdminJwtAuthGuard } from '../admin/admin-auth/admin-jwt.guard';
-import { AdminId } from '../admin/admin-auth/admin-auth.controller';
 import { SiteSettingsService } from './site-settings.service';
 import { ok } from '../common/api-response';
-import { IsOptional, IsString, Matches } from 'class-validator';
 
-/** انتخاب برندبوک — admin/site-settings/setBrandTheme
- *  (۲۴-۱۲) کلید دلخواه «custom:#RRGGBB» پذیرفته می‌شود — کتاب شناخته‌شده یا
- *  هگز معتبر؛ نامعتبر → نرمالایزر به blue برمی‌گردد. */
-class SetBrandThemeDto {
-  @IsOptional()
-  @IsString()
-  @Matches(/^custom:#[0-9a-fA-F]{6}$/, { message: 'رنگ دلخواه باید به شکل custom:#RRGGBB باشد.' })
-  custom?: string;
-
-  @IsOptional()
-  @IsString()
-  @Matches(/^(blue|gold|amber|teal|green|violet|rose|slate|divar|red)$/)
-  key?: string;
-}
-
-/** تنظیمات عمومی — پیکربندی صورتحساب برای صفحات کیف پول/خریداران/بسته‌ها */
+/**
+ * تنظیمات عمومی — پیکربندی صورتحساب برای صفحات کیف پول/خریداران/بسته‌ها
+ *
+ * (۲۸-۱۲ برندبوک v8 — رفع ریشه‌ای) اندپوینت‌های رنگ برند (getBrandTheme
+ * عمومی و admin/site-settings/setBrandTheme) به‌طور کامل حذف شدند — خواستهٔ
+ * مالک: «اون تنظیم رو از ادمین بردار و بقیهٔ رنگ‌ها رو هم بردار و هاردکدی
+ * به کل سایت قرمز دیواری رو اعمال کن». رنگ برند اکنون ثابت در کد فرانت
+ * است (src/lib/theme.ts — قرمز دیواری #C32E2E) و از هیچ سروری نمی‌آید.
+ */
 @ApiTags('site-settings')
 @Throttle({ default: { limit: 60, ttl: 60_000 } })
 @Controller('site-settings')
@@ -43,31 +33,5 @@ export class SiteSettingsController {
   @ApiOperation({ summary: 'آمار عمومی صفحهٔ اول — خریداران/فروشندگان/محصولات (واقعی، کش‌شده)' })
   async getPublicStats() {
     return ok(await this.settings.publicStats());
-  }
-
-  // (۲۴-۱۲ — خواستهٔ مالک) برندبوک فعال — عمومی؛ فرانت CSS vars برند را
-  // می‌سازد. پالت کامل + فهرست برندبوک‌ها برای نمایش است.
-  @Post('getBrandTheme')
-  @ApiOperation({ summary: 'برندبوک فعال + فهرست برندبوک‌ها — عمومی برای فرانت' })
-  async getBrandTheme() {
-    return ok(await this.settings.publicBrandTheme());
-  }
-}
-
-/** پنل ادمین — انتخاب برندبوک فعال (۲۴-۱۲) */
-@ApiTags('admin-site-settings')
-@UseGuards(AdminJwtAuthGuard)
-@Throttle({ default: { limit: 30, ttl: 60_000 } })
-@Controller('admin/site-settings')
-export class AdminSiteSettingsController {
-  constructor(private readonly settings: SiteSettingsService) {}
-
-  @Post('setBrandTheme')
-  @ApiOperation({ summary: 'انتخاب برندبوک رنگ برند — کل کلاینتها بعد از رفرش تغییر می‌کنند' })
-  async setBrandTheme(@AdminId() adminId: string, @Body() dto: SetBrandThemeDto) {
-    // (۲۴-۱۲) updatedBy ستون ObjectId است — رشتهٔ ثابت «admin» خطای
-    // Malformed ObjectID می‌داد؛ id واقعی ادمینِ احرازشده پاس می‌شود.
-    // کلید دلخواه custom:#hex یا کلید کتاب شناخته‌شده — سرویس نرمال می‌کند.
-    return ok(await this.settings.setBrandTheme(dto.custom ?? dto.key, adminId));
   }
 }

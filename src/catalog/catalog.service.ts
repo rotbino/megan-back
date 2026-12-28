@@ -10,7 +10,7 @@ import type { UpdateSettingsDto } from './dto';
 const CATALOGID_RE = /^[a-z0-9-]{3,30}$/;
 const CATALOGID_HINT = 'آیدی کاتالوگ باید ۳ تا ۳۰ نویسه باشد؛ فقط حروف کوچک لاتین، رقم و خط تیره (-).';
 const CATALOGID_TAKEN = 'این آیدی قبلاً گرفته شده است؛ یکی دیگر انتخاب کنید.';
-const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+// (۲۸-۱۲ برندبوک v8) HEX_RE حذف شد — فیلد brandColor دیگر پذیرفته نمی‌شود
 const BRAND_NAME_MAX = 40;
 const ICON_RE = /^[a-z0-9-]{2,30}$/;
 /** سقف ذخیره‌شده‌ها — هم‌قاعدهٔ علاقه‌مندی‌ها */
@@ -23,14 +23,13 @@ const fmtDate = (d: Date | null | undefined): string =>
   d ? new Date(d).toISOString().slice(0, 19).replace('T', ' ') : '';
 
 /** تنظیمات کاتالوگِ حل‌شده — هم‌شکل CatalogSettings فرانت (lib/types.ts) و
- *  استاب سندباکس؛ مقدار null = پیش‌فرض آیمچ (رنگ/آیکون) */
+ *  استاب سندباکس؛ مقدار null = پیش‌فرض آیمچ. (۲۸-۱۲) brandColor حذف شد —
+ *  همهٔ کاتالوگ‌ها همیشه هم‌رنگ برند آیمچ (قرمز دیواری) هستند. */
 export interface CatalogSettingsDto {
   /** بخش آخر لینک عمومی — پیش‌فرض userName فروشنده */
   catalogId: string;
   /** نام برند — پیش‌فرض نام کامل فروشنده */
   brandName: string | null;
-  /** رنگ برند hex — null = رنگ پیش‌فرض آیمچ */
-  brandColor: string | null;
   /** کلید آیکون — پیش‌فرض 'store' */
   brandIcon: string;
 }
@@ -69,7 +68,6 @@ interface UserBrief {
 interface CatalogRow {
   catalogId: string | null;
   brandName: string | null;
-  brandColor: string | null;
   brandIcon: string | null;
 }
 
@@ -99,8 +97,8 @@ export interface CatalogStatsDto {
  * کاتالوگ فروشنده همان صفحهٔ عمومی اوست (/c/{catalogId}) — صفحهٔ مستقل
  * جداگانه‌ای وجود ندارد و «ساختن کاتالوگ» هم ندارد؛ با ثبت اولین محصول،
  * کاتالوگ خودبه‌خود هست. این سرویس فقط شخصی‌سازی (آیدی لینک، نام برند،
- * رنگ، آیکون) و دفترچهٔ ذخیرهٔ خریداران را نگه می‌دارد؛ کلید همه‌جا
- * userName فروشنده است.
+ * آیکون) و دفترچهٔ ذخیرهٔ خریداران را نگه می‌دارد؛ کلید همه‌جا userName
+ * فروشنده است. (۲۸-۱۲) رنگ کاتالوگ از دست کاربر گرفته شد — ثابتِ برند.
  *
  * قرارداد کامل و دادهٔ نمونه در استاب سندباکس (megan-web/scripts/stub-backend.mjs)
  * مستند است — پیام‌های خطا عیناً همان‌ها هستند تا UX فرانت یکدست بماند.
@@ -166,13 +164,6 @@ export class CatalogService {
         throw AppError.badRequest('نام برند حداکثر ۴۰ نویسه است.', 'INVALID_BRAND_NAME');
       }
       patch.brandName = bn || null;
-    }
-    if (dto.brandColor !== undefined) {
-      const bc = String(dto.brandColor ?? '').trim();
-      if (bc && !HEX_RE.test(bc)) {
-        throw AppError.badRequest('رنگ برند نامعتبر است (مثال: #0e9f6e).', 'INVALID_BRAND_COLOR');
-      }
-      patch.brandColor = bc ? bc.toLowerCase() : null;
     }
     if (dto.brandIcon !== undefined) {
       const bi = String(dto.brandIcon ?? '').trim();
@@ -452,12 +443,11 @@ export class CatalogService {
   // ─── خصوصی‌ها ────────────────────────────────────────────────────────
 
   /** حل تنظیمات — مقادیر ذخیره‌شده روی پیش‌فرض‌ها می‌نشینند (عین استاب):
-   *  آیدی = userName، برند = نام کامل، رنگ = null (آیمچ)، آیکون = store. */
+   *  آیدی = userName، برند = نام کامل، آیکون = store. */
   private resolvedSettings(user: UserBrief, row: CatalogRow | null): CatalogSettingsDto {
     return {
       catalogId: row?.catalogId ?? user.userName,
       brandName: row?.brandName ?? `${user.firstName} ${user.lastName}`.trim(),
-      brandColor: row?.brandColor ?? null,
       brandIcon: row?.brandIcon ?? 'store',
     };
   }
@@ -495,7 +485,7 @@ export class CatalogService {
   }
 
   /** کشِ پروفایل فروشنده و کارت‌های آگهی بی‌اعتبار می‌شود — شخصی‌سازی
-   *  (رنگ/نام برند) در صفحهٔ عمومی دیده می‌شود و باید فوراً به‌روز باشد */
+   *  (نام برند) در صفحهٔ عمومی دیده می‌شود و باید فوراً به‌روز باشد */
   private async invalidateSellerCaches(userId: string): Promise<void> {
     const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { userName: true } });
     if (u?.userName) this.cache.invalidateTag(`seller:${u.userName.trim()}`);
@@ -526,11 +516,10 @@ export class CatalogService {
   }
 }
 
-/** ستون‌های تنظیمات که سرویس می‌خواند */
+/** ستون‌های تنظیمات که سرویس می‌خواند (۲۸-۱۲ — brandColor کنار گذاشته شد) */
 const CATALOG_SELECT = {
   catalogId: true,
   brandName: true,
-  brandColor: true,
   brandIcon: true,
 } as const;
 

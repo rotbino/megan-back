@@ -7,7 +7,6 @@ import {
   customChargeMin,
   normalizeBilling,
 } from './billing';
-import { BRAND_BOOKS, DEFAULT_BRAND_KEY, brandBookByKey, normalizeBrandTheme } from './brand-theme';
 
 /**
  * updated_by ستون ObjectId است — رشتهٔ نامعتبر (خالی/«admin») خطای
@@ -26,16 +25,16 @@ function safeObjectId(value: unknown): string | null {
  * ثابت‌های کد. کش درون‌حافظه ۱۵ ثانیه‌ای: خواندنِ هر درخواست یک کوئری اضافه
  * به Atlas تحمیل نمی‌کند؛ نوشتن ادمین کش را فوری بیات می‌کند.
  *
- * (۲۴-۱۲) brandTheme: کلید برندبوکِ فعال در همان سند، زیر کلید «brandTheme»؛
- * فرانت تم را از getPublicConfig می‌خواند و CSS vars برند را override می‌کند.
+ * (۲۸-۱۲ برندبوک v8) کلید «brandTheme» دیگر خوانده/نوشته نمی‌شود — رنگ برند
+ * ثابت «قرمز دیواری» در کد فرانت است (src/lib/theme.ts) و از هیچ سروری
+ * نمی‌آید؛ اندپوینت‌های getBrandTheme/setBrandTheme حذف شدند (خواستهٔ مالک:
+ * «تنظیم رنگ از ادمین بردار، بقیهٔ رنگ‌ها رو هم بردار»).
  */
 @Injectable()
 export class SiteSettingsService {
   private static CACHE_TTL_MS = 15_000;
 
   private cache: { value: BillingConfig; at: number } | null = null;
-  /** کلید برندبوک فعال — کش کنار billing */
-  private brandCache: { key: string; at: number } | null = null;
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -73,50 +72,6 @@ export class SiteSettingsService {
   /** بیات کردن کش (بعد از هر تغییر) */
   invalidate(): void {
     this.cache = null;
-    this.brandCache = null;
-  }
-
-  // ─── برندبوک (۲۴-۱۲ — خواستهٔ مالک) ─────────────────────────────────────────
-  //
-  // «امکان تغییر رنگ برند در مدیریت ادمین — چند برندبوک آماده، یکی یکی
-  // تست کنم ببینم کدام بهتره». کلید در SiteSetting.data.brandTheme می‌نشیند؛
-  // پالت کامل از BRAND_BOOKS ساخته می‌شود (فرانت CSS vars را می‌ریزد).
-
-  /** کلید برندبوک فعال (کش ۱۵ث) */
-  async getBrandKey(): Promise<string> {
-    if (this.brandCache && Date.now() - this.brandCache.at < SiteSettingsService.CACHE_TTL_MS) {
-      return this.brandCache.key;
-    }
-    const doc = await this.prisma.siteSetting.findUnique({ where: { id: 'main' } });
-    const raw = (doc?.data as Record<string, unknown> | null)?.brandTheme;
-    const { key } = normalizeBrandTheme(raw ?? DEFAULT_BRAND_KEY);
-    this.brandCache = { key, at: Date.now() };
-    return key;
-  }
-
-  /** پالت برند فعال + فهرست برندبوک‌ها (عمومی — فرانت تم را می‌سازد) */
-  async publicBrandTheme() {
-    const key = await this.getBrandKey();
-    const book = brandBookByKey(key);
-    return {
-      active: key,
-      books: BRAND_BOOKS.map(({ key: k, label, primary }) => ({ key: k, label, primary })),
-      palette: book,
-    };
-  }
-
-  /** انتخاب برندبوک (ادمین) — کلید نرمال‌شده در سند ذخیره و کش بیات می‌شود */
-  async setBrandTheme(rawKey: unknown, adminId: string): Promise<string> {
-    const { key } = normalizeBrandTheme(rawKey);
-    const doc = await this.prisma.siteSetting.findUnique({ where: { id: 'main' } });
-    const data = { ...(doc?.data as Record<string, unknown> | null ?? {}), brandTheme: key };
-    await this.prisma.siteSetting.upsert({
-      where: { id: 'main' },
-      create: { id: 'main', data: data as Prisma.InputJsonValue, updatedBy: safeObjectId(adminId) },
-      update: { data: data as Prisma.InputJsonValue, updatedBy: safeObjectId(adminId) },
-    });
-    this.brandCache = { key, at: Date.now() };
-    return key;
   }
 
   /** شکل عمومی برای کلاینت — شامل حداقلِ محاسبه‌شدهٔ شارژ دلخواه */

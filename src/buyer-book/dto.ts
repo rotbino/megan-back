@@ -26,17 +26,14 @@ export class ResolveBookIdDto {
 }
 
 /** ذخیرهٔ تنظیمات — هر فیلد اختیاری؛ فقط همان‌هایی که آمده‌اند عوض
- *  می‌شوند (ویرایش جزئی). مقادیر null/خالی = «پیش‌فرض» همان فیلد. */
+ *  می‌شوند (ویرایش جزئی). مقادیر null/خالی = «پیش‌فرض» همان فیلد.
+ *  (۲۸-۱۲ برندبوک v8) brandColor حذف شد — دفترها همیشه هم‌رنگ برند
+ *  آیمچ (قرمز دیواری) هستند. */
 export class UpdateBookSettingsDto {
   /** بخش آخر لینک عمومی — لاتین کوچک/رقم/خط تیره ۳ تا ۳۰ */
   @IsOptional()
   @IsString()
   bookId?: string | null;
-
-  /** hex مثل #0891b2 */
-  @IsOptional()
-  @IsString()
-  brandColor?: string | null;
 
   /** URL لوگوی آپلودی — حداکثر ۶۰۰ نویسه */
   @IsOptional()
