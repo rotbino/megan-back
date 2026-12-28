@@ -27,76 +27,76 @@ datasource db {
 // ─── Users & Auth ────────────────────────────────────────────────────────────
 
 model User {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  id                String    @id @default(auto()) @map("_id") @db.ObjectId
   /// شماره موبایل — تنها راه ورود (روش سشن؛ OTP برای آینده پنل پیامک)
-  phone     String   @unique
+  phone             String    @unique
   /// رمز عبور اختیاری پنل — تا تعیین نشود، ورود فقط با موبایل ممکن است
   /// (scrypt؛ خالی = کاربر هنوز رمز تعیین نکرده — بنر قرمز پنل فعال می‌ماند)
-  passwordHash String? @map("password_hash")
+  passwordHash      String?   @map("password_hash")
   /// رمز موقتِ سیستمِ دعوت‌شده (خواستهٔ مالک ۱-۲ نهایی): وقتی فروشنده با
   /// لینک دعوت وارد می‌شود و رمزی ندارد، سیستم رمز ۴ رقمی می‌سازد و همان
   /// را در نوار قرمز پنل به خودش نشان می‌دهد؛ تا عوضش نکند دفعات بعد هم
   /// با همین رمز وارد می‌شود (password_is_temp=true تا تغییر واقعی).
-  passwordIsTemp Boolean @default(false) @map("password_is_temp")
+  passwordIsTemp    Boolean   @default(false) @map("password_is_temp")
   /// نمایشِ همان رمز موقت — عمداً قابل بازیابی است چون محصول خودش آن را
   /// روی نوار قرمز به کاربر نشان می‌دهد؛ پس از تعیین رمز واقعی null می‌شود.
-  tempPassword   String?  @map("temp_password")
+  tempPassword      String?   @map("temp_password")
   /// شناسه عمومی پروفایل مثل پاسکال (wbrstu2g1) — هنگام ثبت‌نام تولید می‌شود
-  userName  String   @unique @map("user_name")
-  firstName String   @default("") @map("first_name")
-  lastName  String   @default("") @map("last_name")
+  userName          String    @unique @map("user_name")
+  firstName         String    @default("") @map("first_name")
+  lastName          String    @default("") @map("last_name")
   /// «آقا» / «خانم» — مثل پاسکال
-  sex       String?
-  role      String   @default("USER") // USER | ADMIN
+  sex               String?
+  role              String    @default("USER") // USER | ADMIN
   /// احراز هویت واقعی آیمچ (کارت ملی + سلفی) — فقط از فلوی مدارک پر می‌شود:
   /// کاربر مدارک می‌فرستد (VerificationOrder) و ادمین تأیید می‌کند. هیچ منبع
   /// دیگری (پاسکال/ایمپورت) حق ندارد این فیلد را true کند (خواستهٔ مالک ۲۰-۱۱).
-  isVerified   Boolean @default(false) @map("is_verified")
+  isVerified        Boolean   @default(false) @map("is_verified")
   /// احراز هویتِ «پاسکال» — دادهٔ رفتاری نگهداری‌شده برای اطلاع ادمین؛ در
   /// اعتبار آیمچ هیچ اثری ندارد. ایمپورتر/ایمپورت وب اینجا مقدار پاسکال را
   /// می‌ریزد (همتای bUserName — خواستهٔ مالک ۲۰-۱۱).
-  bVerified    Boolean @default(false) @map("b_verified")
+  bVerified         Boolean   @default(false) @map("b_verified")
   /// تایید موبایل (خواستهٔ مالک ۱-۱۲): کاربری که با لینک دعوتِ کارشناس فروش
   /// (کوکی imach_ref) وارد شده = مالک واقعی شماره‌اش → true؛ ورود خودشود
   /// (بدون دعوت، مثل گوگل) false می‌ماند تا بعداً با پیامک واقعی تایید شود.
-  mobileVerified Boolean @default(false) @map("mobile_verified")
+  mobileVerified    Boolean   @default(false) @map("mobile_verified")
   /// «عدم نمایش محصولات» (خواستهٔ مالک ۱-۱۲): کاربر موقتاً محصولاتش را از
   /// جستجو/دسته‌بندی‌ها کنار می‌کشد (اکانت و آگهی‌ها سالم می‌مانند؛ کاتالوگ و
   /// پروفایل مستقیم دیده می‌شوند)؛ خودش هر وقت خواست از پروفایل دوباره فعال
   /// می‌کند. بازاریاب معرف و ادمین از تغییرش مطلع می‌شوند.
-  productsHidden Boolean @default(false) @map("products_hidden")
+  productsHidden    Boolean   @default(false) @map("products_hidden")
   /// نقش فعال پنل — پیش‌فرض فروشنده (خواسته مالک)؛ با سوییچ پنل عوض می‌شود
   /// و همان انتخاب ماندگار است (is_buyer=true و is_seller=false → پنل خریدار)
-  isBuyer      Boolean @default(false) @map("is_buyer")
-  isSeller     Boolean @default(true) @map("is_seller")
+  isBuyer           Boolean   @default(false) @map("is_buyer")
+  isSeller          Boolean   @default(true) @map("is_seller")
   /// غیرفعال توسط ادمین (A3) — ورود مسدود و محتوا از لیست‌های عمومی پنهان
   /// می‌شود؛ داده‌ها حذف نمی‌شوند (حذف نرم، نه سخت)
-  isActive     Boolean  @default(true) @map("is_active")
-  lastLoginAt  DateTime? @map("last_login_at")
+  isActive          Boolean   @default(true) @map("is_active")
+  lastLoginAt       DateTime? @map("last_login_at")
   /// آخرین نبض حضور — heartbeat/WS آن را تازه می‌کند؛ «آنلاین» یعنی
   /// تازه‌تر از پنجره ~۹۰ ثانیه (grace برای پرش شبکه). ایندکس desc برای
   /// شمار/فیلتر آنلاین‌ها در پنل ادمین.
-  lastSeenAt   DateTime? @map("last_seen_at")
+  lastSeenAt        DateTime? @map("last_seen_at")
   /// مهر خروج صریح — بستن صفحه (بیکن leave)، لاگ‌اوت یا قطع آخرین سوکت.
   /// «آنلاین» = lastSeenAt تازه «و» offlineAt نداشتن؛ هر touch این فیلد را
   /// null می‌کند و هر خروج واقعی هر دو مهر را به «اکنون» می‌زند — خروج
   /// بدون انتظار برای پیرشدن پنجره ۹۰ثانیه‌ای فوری دیده می‌شود.
-  offlineAt    DateTime? @map("offline_at")
+  offlineAt         DateTime? @map("offline_at")
   /// مهر زمان ابطال همه نشست‌ها (لاگ‌اوت سمت سرور) — توکن‌هایی که
   /// iat قبل از آن باشند رد می‌شوند؛ null یعنی هیچ ابطالی ثبت نشده
   sessionsRevokedAt DateTime? @map("sessions_revoked_at")
-  walletBalance Int     @default(0) @map("wallet_balance") // تومان
-  avatarUrl    String? @map("avatar_url")
-  businessDesc String? @map("business_desc")
+  walletBalance     Int       @default(0) @map("wallet_balance") // تومان
+  avatarUrl         String?   @map("avatar_url")
+  businessDesc      String?   @map("business_desc")
   /// مکان پیش‌فرض کاربر — ثبت‌نام/فرم‌ها با آن پیش‌پر می‌شوند (id عددی پاسکال)
-  provinceId   Int?    @map("province_id")
-  cityId       Int?    @map("city_id")
+  provinceId        Int?      @map("province_id")
+  cityId            Int?      @map("city_id")
   /// امکان تماس (خواسته مالک ۴-۱۱) — کاربر می‌تواند خاموش کند تا فقط چت فعال
   /// بماند؛ اسناد قدیمیِ بدون فیلد «روشن» در نظر گرفته می‌شوند (گیت‌ها فقط
   /// allowCalls === false را می‌گیرند)
-  allowCalls   Boolean @default(true) @map("allow_calls")
+  allowCalls        Boolean   @default(true) @map("allow_calls")
   /// پروفایل کسب‌وکار embedded — فیلدهای myuser_profiles پاسکال
-  profile    Json?
+  profile           Json?
 
   // ── بازاریابی افلیت (۱۷-۱۱) ──
   /// هر کاربر یک کد رفرال عددی دارد که در انتهای لینک دعوتش می‌آید: /?ref=10234
@@ -115,12 +115,12 @@ model User {
   /// ⚠️ عمداً بدون @unique: ایندکس یونیک مونگو، سندهای بدون فیلد را null
   /// می‌شمارد و با کاربران عادی (بدون این فیلد) تداخل می‌کند؛ یکتایی در
   /// جریان ایمپورت (تک‌جاب + بررسی وجود) تضمین می‌شود.
-  bUserName    String?  @map("b_user_name")
+  bUserName    String? @map("b_user_name")
   /// ایمپورت لیستی این کاربران را هم رد می‌کند (ضدتکرار). خطای هر رکورد
   /// جاب را نمی‌اندازد (دلیلش روی profile.bImportError ذخیره و رد می‌شود)؛
   /// فقط تکرار پیاپی همین خطا (پیش‌فرض ۱۰ بار، IMPORTER_MAX_REPEAT_FAILS)
   /// جاب را متوقف می‌کند.
-  failedImport Boolean  @default(false) @map("failed_import")
+  failedImport Boolean @default(false) @map("failed_import")
 
   /// 📦 داده‌های پاسکال این کاربر — «سند رفتار کاربر در پاسکال» (خواستهٔ مالک
   /// ۱۳-۱۱): همهٔ فیلدهای مختص پاسکال که برای بازاریابی/تحلیل لازم است، در
@@ -161,79 +161,83 @@ model User {
   /// با تماس/تخفیف، خود کاربر آن را بخرد؛ effectivePakageType در
   /// پکیج‌سرویس محاسبه می‌شود (انقضای گذشته عملاً رایگان است؛ فیلد
   /// دست‌نخورده می‌ماند تا سابقه پس از تمدید دوباره زنده شود).
-  activePakageType Int        @default(0) @map("active_pakage_type")
+  activePakageType Int       @default(0) @map("active_pakage_type")
   /// انقضای بسته فعال — null یعنی هیچ بسته‌ای خریداری نشده
-  packageExpiresAt DateTime?  @map("package_expires_at")
+  packageExpiresAt DateTime? @map("package_expires_at")
   /// شروع دوره بسته جاری (مبنای نمودار دایره‌ای «آیمچ من» — کل دوره =
   /// expiresAt − startedAt). هنگام تأیید سفارش روی مبنا (اکنون یا انقضای
   /// زنده فعلی در تمدید/رزرو) ست می‌شود؛ null = دوره قدیمی بدون مبنای ثبت‌شده.
-  packageStartedAt DateTime?  @map("package_started_at")
+  packageStartedAt DateTime? @map("package_started_at")
 
-  files        File[]         @relation("FileOwner")
-  products     Product[]      @relation("ProductOwner")
-  refreshTokens RefreshToken[]
-  verificationOrders VerificationOrder[] @relation("VerificationOwner")
-  buyRequests  BuyRequest[]   @relation("BuyRequestOwner")
-  chargeOrders ChargeOrder[]  @relation("ChargeOrderOwner")
-  ladderOrders LadderOrder[]  @relation("LadderOrderOwner")
-  followFolders FollowFolder[] @relation("FollowFolderOwner")
-  followItems   FollowItem[]   @relation("FollowItemOwner")
-  chatThreadsAsSeller ChatThread[] @relation("ChatThreadSeller")
-  chatThreadsAsBuyer  ChatThread[] @relation("ChatThreadBuyer")
+  files                 File[]              @relation("FileOwner")
+  products              Product[]           @relation("ProductOwner")
+  refreshTokens         RefreshToken[]
+  verificationOrders    VerificationOrder[] @relation("VerificationOwner")
+  buyRequests           BuyRequest[]        @relation("BuyRequestOwner")
+  chargeOrders          ChargeOrder[]       @relation("ChargeOrderOwner")
+  ladderOrders          LadderOrder[]       @relation("LadderOrderOwner")
+  followFolders         FollowFolder[]      @relation("FollowFolderOwner")
+  followItems           FollowItem[]        @relation("FollowItemOwner")
+  chatThreadsAsSeller   ChatThread[]        @relation("ChatThreadSeller")
+  chatThreadsAsBuyer    ChatThread[]        @relation("ChatThreadBuyer")
   /// گزارش تماس — تماس‌گیرنده (شماره طرف را دیده/زنگ زده)
-  callsMade     CallLog[]      @relation("CallCaller")
+  callsMade             CallLog[]           @relation("CallCaller")
   /// گزارش تماس — دریافت‌کننده (صاحب شماره)
-  callsReceived CallLog[]      @relation("CallCallee")
-  pushSubscriptions  PushSubscription[] @relation("PushOwner")
-  walletAdjustments  WalletAdjustment[] @relation("WalletAdjustmentOwner")
+  callsReceived         CallLog[]           @relation("CallCallee")
+  pushSubscriptions     PushSubscription[]  @relation("PushOwner")
+  walletAdjustments     WalletAdjustment[]  @relation("WalletAdjustmentOwner")
   /// پیام‌های مستقیم پشتیبانی (ادمین → کاربر) — یک‌طرفه با خوانده‌شدن
-  adminMessages   AdminMessage[] @relation("AdminMessageOwner")
+  adminMessages         AdminMessage[]      @relation("AdminMessageOwner")
   /// نظراتی که درباره این کاربر (به‌عنوان فروشنده) نوشته شده
-  reviewsReceived SellerReview[] @relation("ReviewSeller")
+  reviewsReceived       SellerReview[]      @relation("ReviewSeller")
   /// نظراتی که این کاربر درباره فروشندگان نوشته
-  reviewsWritten SellerReview[] @relation("ReviewAuthor")
+  reviewsWritten        SellerReview[]      @relation("ReviewAuthor")
   /// کامنت‌های پاسکالی که درباره این فروشنده (ایمپورت‌شده) است — نویسنده‌ها در
   /// جدول جدا user_for_b_comment اند، نه در جدول کاربران (خواستهٔ مالک ۱۳-۱۱)
-  bComments       BComment[]      @relation("BCommentSeller")
+  bComments             BComment[]          @relation("BCommentSeller")
   /// سفارش‌های خرید بسته اشتراک این کاربر (کارت‌به‌کارت + فیش)
-  packageOrders  PackageOrder[] @relation("PackageOrderOwner")
+  packageOrders         PackageOrder[]      @relation("PackageOrderOwner")
   /// پرداخت‌های آنلاین زیبال این کاربر (شارژ کیف + خرید بسته — ۱۷-۱۲)
-  onlinePayments OnlinePayment[] @relation("OnlinePaymentOwner")
+  onlinePayments        OnlinePayment[]     @relation("OnlinePaymentOwner")
   /// بازخورد و نیازهای این کاربر در نظرسنجی (چندتایی — /panel/survey)
-  feedbackItems   FeedbackItem[]  @relation("FeedbackAuthor")
+  feedbackItems         FeedbackItem[]      @relation("FeedbackAuthor")
   /// موافقت‌های این کاربر با بازخورد دیگران («من هم همین را دارم»)
-  feedbackUpvotes FeedbackUpvote[] @relation("FeedbackUpvoter")
+  feedbackUpvotes       FeedbackUpvote[]    @relation("FeedbackUpvoter")
   /// گفتگوی پشتیبانی این کاربر (دوطرفه: کاربر ↔ پشتیبان — /panel/support)
-  supportMessages SupportMessage[] @relation("SupportMessageOwner")
+  supportMessages       SupportMessage[]    @relation("SupportMessageOwner")
   /// آگهی‌هایی که این کاربر نشان کرده (علاقه‌مندی‌ها — ۳۰-۱۰)
-  favoriteProducts FavoriteProduct[] @relation("FavoriteProductOwner")
+  favoriteProducts      FavoriteProduct[]   @relation("FavoriteProductOwner")
   /// فروشنده‌هایی که این کاربر ذخیره کرده
-  favoriteSellers  FavoriteSeller[]  @relation("FavoriteSellerOwner")
+  favoriteSellers       FavoriteSeller[]    @relation("FavoriteSellerOwner")
   /// کاربرانی که این فروشنده را ذخیره کرده‌اند
-  favoritedBy      FavoriteSeller[]  @relation("FavoriteSellerTarget")
+  favoritedBy           FavoriteSeller[]    @relation("FavoriteSellerTarget")
   /// دفتر خرید من — دسته‌های برگ + بازه حجم خرید ماهانه (خریداران — ۳۱-۱۰)
-  buyerCategories  BuyerCategory[]   @relation("BuyerCategoryOwner")
+  buyerCategories       BuyerCategory[]     @relation("BuyerCategoryOwner")
   /// پیشنهادهای تامین ارسالی این کاربر (به‌عنوان فروشندهٔ دارندهٔ بسته)
-  supplyOffersSent SupplyOffer[]     @relation("SupplyOfferSeller")
+  supplyOffersSent      SupplyOffer[]       @relation("SupplyOfferSeller")
   /// پیشنهادهای تامین دریافتی این کاربر (به‌عنوان خریدار)
-  supplyOffersReceived SupplyOffer[] @relation("SupplyOfferBuyer")
+  supplyOffersReceived  SupplyOffer[]       @relation("SupplyOfferBuyer")
   /// مخاطبین گوشی این کاربر — «ارسال به مخاطبین» (۴-۱۱): یک‌بار از
   /// Contact Picker مرورگر لود می‌شود و در آیمچ می‌ماند
-  contacts Contact[] @relation("ContactOwner")
+  contacts              Contact[]           @relation("ContactOwner")
   /// تنظیمات کاتالوگ این کاربر — شخصی‌سازی صفحهٔ عمومی /c/{catalogId} (۱۰-۱۱)
-  catalog UserCatalog? @relation("UserCatalogOwner")
+  catalog               UserCatalog?        @relation("UserCatalogOwner")
+  /// استعلام‌های دریافتی این کاربر از کاتالوگش (۲۸-۱۲ — کاتالوگ حرفه‌ای)
+  inquiriesReceived     CatalogInquiry[]    @relation("CatalogInquirySeller")
+  /// استعلام‌های ارسالی این کاربر به کاتالوگ فروشندگان
+  inquiriesSent         CatalogInquiry[]    @relation("CatalogInquiryBuyer")
   /// کاتالوگ‌هایی که این کاربر ذخیره کرده — دفترچهٔ پنل خریدار (۱۰-۱۱)
-  savedCatalogs SavedCatalog[] @relation("SavedCatalogOwner")
+  savedCatalogs         SavedCatalog[]      @relation("SavedCatalogOwner")
   /// تنظیمات دفتر خرید این کاربر — شخصی‌سازی صفحهٔ عمومی /b/{bookId} (۱۰-۱۱ دور ۵)
-  buyerBook UserBuyerBook? @relation("UserBuyerBookOwner")
+  buyerBook             UserBuyerBook?      @relation("UserBuyerBookOwner")
   /// دفاتر خریدی که این کاربر (فروشنده) ذخیره کرده — تب «دفاتر ذخیره شده» (۱۰-۱۱ دور ۵)
-  savedBuyerBooks SavedBuyerBook[] @relation("SavedBuyerBookOwner")
+  savedBuyerBooks       SavedBuyerBook[]    @relation("SavedBuyerBookOwner")
   /// ثبت‌نام‌های این کاربر در سرویس‌های تخصصی ارزش‌افزوده (۱۱-۱۲)
-  serviceSignups ServiceSignup[] @relation("ServiceSignupOwner")
+  serviceSignups        ServiceSignup[]     @relation("ServiceSignupOwner")
   /// پروفایل بازاریابی این کاربر (نقش سیستمی مستقل — افلیت ۱۷-۱۱)
-  affiliateProfile AffiliateProfile? @relation("AffiliateMarketer")
+  affiliateProfile      AffiliateProfile?   @relation("AffiliateMarketer")
   /// پرداخت‌هایی که این کاربر به‌عنوان مشتری انجام داده و کمیسیون تولید کرده
-  affiliatePaidEarnings AffiliateEarning[] @relation("AffiliatePayer")
+  affiliatePaidEarnings AffiliateEarning[]  @relation("AffiliatePayer")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -251,19 +255,19 @@ model User {
 /// مدارک از جدول File (relatedModel=Verification, fieldKey=nationalCard|selfie)
 /// به سفارش می‌چسبند — دکترین ضد-فایل-سرگردان imach-back (بخش ۵ سند).
 model VerificationOrder {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId    String   @map("user_id") @db.ObjectId
-  user      User     @relation("VerificationOwner", fields: [userId], references: [id], onDelete: Cascade)
+  id     String @id @default(auto()) @map("_id") @db.ObjectId
+  userId String @map("user_id") @db.ObjectId
+  user   User   @relation("VerificationOwner", fields: [userId], references: [id], onDelete: Cascade)
 
   /// pending | approved | rejected
-  status         String   @default("pending")
+  status          String    @default("pending")
   /// personal | legal — legal = مدرک کسب‌وکار (جواز کسب/آگهی ثبت) نیز ارسال شده؛
   /// بدون پرسش کاربر، از وجود مدرک استخراج می‌شود
-  accountType    String   @default("personal") @map("account_type")
-  rejectionReason String? @map("rejection_reason")
+  accountType     String    @default("personal") @map("account_type")
+  rejectionReason String?   @map("rejection_reason")
   /// کاربر ادمین بررسی‌کننده
-  reviewedBy String?   @map("reviewed_by") @db.ObjectId
-  reviewedAt DateTime? @map("reviewed_at")
+  reviewedBy      String?   @map("reviewed_by") @db.ObjectId
+  reviewedAt      DateTime? @map("reviewed_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -288,10 +292,10 @@ model OtpCode {
 
 /// رفرش‌توکن چرخشی — فقط هش sha256 ذخیره می‌شود
 model RefreshToken {
-  id        String    @id @default(auto()) @map("_id") @db.ObjectId
-  tokenHash String    @unique @map("token_hash")
-  userId    String    @map("user_id") @db.ObjectId
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id        String @id @default(auto()) @map("_id") @db.ObjectId
+  tokenHash String @unique @map("token_hash")
+  userId    String @map("user_id") @db.ObjectId
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   expiresAt DateTime  @map("expires_at")
   revokedAt DateTime? @map("revoked_at")
@@ -305,18 +309,18 @@ model RefreshToken {
 /// src/app/admin در فرانت). ورود با نام کاربری + رمز (scrypt).
 /// SUPER_ADMIN می‌تواند ادمین بسازد/غیرفعال کند (فاز A5).
 model AdminUser {
-  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  id           String    @id @default(auto()) @map("_id") @db.ObjectId
   /// نام کاربری ورود پنل ادمین — می‌تواند شماره موبایل باشد
-  username     String   @unique
-  passwordHash String   @map("password_hash")
-  name         String   @default("مدیر سیستم")
+  username     String    @unique
+  passwordHash String    @map("password_hash")
+  name         String    @default("مدیر سیستم")
   /// SUPER_ADMIN | ADMIN (نقش‌های ریزتر در فازهای بعد)
-  role         String   @default("ADMIN")
-  isActive     Boolean  @default(true) @map("is_active")
+  role         String    @default("ADMIN")
+  isActive     Boolean   @default(true) @map("is_active")
   lastLoginAt  DateTime? @map("last_login_at")
 
   /// لاگ عملیات‌های این ادمین (AdminAction — فاز A5)
-  actions      AdminAction[] @relation("AdminActionActor")
+  actions AdminAction[] @relation("AdminActionActor")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -326,22 +330,22 @@ model AdminUser {
 /// AdminActionInterceptor (کی عملیات را انجام داده، روی چه هدفی، با چه خلاصه‌ای).
 /// فقط شناسه ادمین ذخیره می‌شود؛ نام/نقش هنگام خواندن join می‌شود (اصل نرمال‌سازی).
 model AdminAction {
-  id        String    @id @default(auto()) @map("_id") @db.ObjectId
-  adminId   String    @map("admin_id") @db.ObjectId
-  admin     AdminUser @relation("AdminActionActor", fields: [adminId], references: [id])
+  id      String    @id @default(auto()) @map("_id") @db.ObjectId
+  adminId String    @map("admin_id") @db.ObjectId
+  admin   AdminUser @relation("AdminActionActor", fields: [adminId], references: [id])
 
   /// مسیر عملیات — مثل admin/products/reviewProduct
   action     String
   /// نوع هدف — product | user | buy_request | charge_order | base_data | admin
-  targetType String?   @map("target_type")
+  targetType String? @map("target_type")
   /// شناسه هدف (اگر از body قابل استخراج باشد)
-  targetId   String?   @map("target_id")
+  targetId   String? @map("target_id")
   /// خلاصه body — بدون فیلدهای حساس (رمز…) و رشته‌های بلند
   payload    Json?
   /// پیام موفقیت عملیات (از پاسخ یکنواخت API)
   message    String?
 
-  createdAt DateTime  @default(now()) @map("created_at")
+  createdAt DateTime @default(now()) @map("created_at")
 
   @@index([adminId, createdAt(sort: Desc)])
   @@index([createdAt(sort: Desc)])
@@ -351,15 +355,15 @@ model AdminAction {
 /// اشتراک وب‌پوش مرورگر (B10) — endpoint یکتای هر مرورگر/دستگاه؛
 /// ۴۱۰/۴۰۴ از سرویس پوش = اشتراک منقضی → حذف خودکار موقع ارسال
 model PushSubscription {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId    String   @map("user_id") @db.ObjectId
-  user      User     @relation("PushOwner", fields: [userId], references: [id], onDelete: Cascade)
+  id        String  @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String  @map("user_id") @db.ObjectId
+  user      User    @relation("PushOwner", fields: [userId], references: [id], onDelete: Cascade)
   /// endpoint سرویس پوش مرورگر — سراسری یکتا (upsert بر اساس همین)
-  endpoint  String   @unique
+  endpoint  String  @unique
   /// کلیدهای رمز‌گذاری اشتراک (RFC 8291)
   p256dh    String
   auth      String
-  userAgent String?  @map("user_agent")
+  userAgent String? @map("user_agent")
 
   createdAt DateTime @default(now()) @map("created_at")
 
@@ -401,15 +405,15 @@ model Category {
 ///  • برای تطبیق «خریداران پیشنهادی» و آمار استفاده می‌شود.
 model Good {
   /// id عددی از Counter('good') — مهاجرت: همان id نودهای PRODUCT_TYPE قدیمی
-  id          Int      @id @map("_id")
+  id          Int     @id @map("_id")
   /// نام نوع — مثل «اکبری» (یکتا به‌ازای دسته)
   name        String
   /// دسته برگ که این نوع به آن تعلق دارد
-  categoryId  Int      @map("category_id")
+  categoryId  Int     @map("category_id")
   /// اولین کاربری که این نوع را وارد کرد — برای آمار/پاکسازی
-  createdById String?  @map("created_by_id") @db.ObjectId
+  createdById String? @map("created_by_id") @db.ObjectId
   /// دفعات استفاده در درخواست‌های خرید
-  usageCount  Int      @default(0) @map("usage_count")
+  usageCount  Int     @default(0) @map("usage_count")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -461,35 +465,35 @@ model Location {
 /// ⚠️ relatedId رشته ساده است (نه ObjectId) — چندریختی: id کاربر ObjectId است
 /// اما id محصول عدد پاسکال؛ هر دو به شکل رشته ذخیره/کوئری می‌شوند.
 model File {
-  id          String   @id @default(auto()) @map("_id") @db.ObjectId
-  ownerId     String   @map("owner_id") @db.ObjectId
-  owner       User     @relation("FileOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  id                  String    @id @default(auto()) @map("_id") @db.ObjectId
+  ownerId             String    @map("owner_id") @db.ObjectId
+  owner               User      @relation("FileOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   /// نام مدل مقصد — فقط مقادیر RELATED_MODELS سرویس
-  relatedModel String  @map("related_model")
+  relatedModel        String    @map("related_model")
   /// id مدل مقصد (رشته) — null یعنی staged
-  relatedId   String?  @map("related_id")
+  relatedId           String?   @map("related_id")
   /// اسلات: avatar | gallery | receipt | …
-  fieldKey    String   @map("field_key")
+  fieldKey            String    @map("field_key")
   /// توضیح اختیاری
-  description String?
+  description         String?
   /// نام فایل اصلی (فقط نمایش)
-  name        String
-  mimeType    String   @map("mime_type")
+  name                String
+  mimeType            String    @map("mime_type")
   /// حجم فایل اصلی بعد از فشرده‌سازی (بایت)
-  size        Int
+  size                Int
   /// URL عمومی مستقیم — بدون توکن، از CDN
-  url         String
-  thumbUrl    String?  @map("thumb_url")
+  url                 String
+  thumbUrl            String?   @map("thumb_url")
   /// کلید ذخیره‌سازی فایل اصلی (دستگیره حذف/تعویض پروایدر) — null برای URL خارجی
-  storageKey  String?  @map("storage_key")
-  thumbStorageKey String? @map("thumb_storage_key")
+  storageKey          String?   @map("storage_key")
+  thumbStorageKey     String?   @map("thumb_storage_key")
   /// متادیتا (ابعاد، حجم اصلی، …)
-  metadata    Json?
+  metadata            Json?
   /// (۱۹-۱۱ «شکار واترمارک» — سه‌حالته، خواستهٔ مالک ۱۹-۱۱ شب):
   /// true = واترمارک دارد (صف حذف) | false = بررسی‌شده، بدون واترمارک |
   /// null/غایب = هنوز بررسی نشده. دقت: false بودن به‌تنهایی «بررسی‌شده»
   /// نیست (ایمپورت پیش‌فرض false می‌گذارد) — ملاک، watermarkReviewedAt است.
-  hasWatermark Boolean? @map("has_watermark")
+  hasWatermark        Boolean?  @map("has_watermark")
   /// (۱۹-۱۱ شب) زمان بررسی (تیک «دارد» یا «ندارد») — ست شدنش یعنی فایل
   /// از لیست «باقی‌مانده» خارج شده تا بررسی تکراری نباشد و لیست کم‌کم
   /// خالی شود؛ null = هنوز بررسی نشده
@@ -497,7 +501,7 @@ model File {
   /// (۱۹-۱۱) زمان اصلاح واترمارک — تصویر با موفقیت تمیز شده (AI یا دستی).
   /// اصلاح‌شده‌ها از تب «همه» کنار گذاشته می‌شوند تا لیست باقی‌مانده خلوت
   /// بماند و فقط در تب «اصلاح واترمارک» بیایند (خواستهٔ مالک)
-  watermarkFixedAt DateTime? @map("watermark_fixed_at")
+  watermarkFixedAt    DateTime? @map("watermark_fixed_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -512,31 +516,31 @@ model File {
 
 model Product {
   /// id عددی (پاسکال برای seed، Counter برای جدید)
-  id            Int     @id @map("_id")
-  productName   String  @map("product_name")
+  id          Int    @id @map("_id")
+  productName String @map("product_name")
   /// slug سئوپذیر — خرید-عمده-{نام}-{id}
-  slug          String
-  description   String
+  slug        String
+  description String
 
   /// دسته پدر (خشکبار=45)
-  categoryId    Int     @map("category_id")
+  categoryId    Int    @map("category_id")
   /// دسته برگ (پسته=44)
-  subCategoryId Int     @map("sub_category_id")
+  subCategoryId Int    @map("sub_category_id")
   /// واحد فروش دسته (کیلوگرم) — denorm
   unit          String
 
   /// مکان آگهی — nullable: آگهی‌های قدیمی/بی‌مکان NULL دارند (importer پاسکال
   /// province_id خام می‌نویسد)؛ select/groupBy روی ستون NOT-NULL با مقدار NULL
   /// کل اندپوینت را کرش می‌داد («آیتمی وجود ندارد» در /product-filter)
-  provinceId    Int?    @map("province_id")
-  cityId        Int?    @map("city_id")
+  provinceId Int? @map("province_id")
+  cityId     Int? @map("city_id")
 
   /// موجودی آماده فروش
   stock         Int
   /// حداقل میزان فروش در هر معامله
-  minSaleAmount Int     @map("min_sale_amount")
+  minSaleAmount Int @map("min_sale_amount")
   /// کف قیمت هر واحد (تومان) — 0 یعنی «تماس بگیرید»
-  minSalePrice  Int     @map("min_sale_price")
+  minSalePrice  Int @map("min_sale_price")
 
   /// اعتبار قیمت به روز (خواسته مالک ۷-۱۱ دور هفدهم) — پیش‌فرض ۳ روز؛
   /// بعد از این پنجره اگر قیمت تازه نشود، آگهی بج «قیمت منقضی شده» می‌گیرد
@@ -548,10 +552,10 @@ model Product {
   priceUpdatedAt    DateTime? @map("price_updated_at")
 
   /// جزئیات نهایی مرحله ۶ ویزارد — [{key, value}]
-  features      Json?
-  status        String  @default("pending") // pending | confirmed | rejected | deleted
+  features         Json?
+  status           String @default("pending") // pending | confirmed | rejected | deleted
   /// دلایل رد — آرایه رشته
-  rejectionReasons Json? @map("rejection_reasons")
+  rejectionReasons Json?  @map("rejection_reasons")
 
   /// نردبان — آگهی نردبان‌شده بالای «مرتبط‌ترین» (۵۰هزار/ماه)
   isLadder        Boolean   @default(false) @map("is_ladder")
@@ -559,28 +563,28 @@ model Product {
 
   /// آگهیِ فروشنده ویژه (بسته اشتراک فعال) — سورت «مرتبط‌ترین»:
   /// نردبان اول → ویژه → جدیدترین (خواسته مالک ۳۰-۱۰)؛ نگهداری با reaper
-  isElevated      Boolean   @default(false) @map("is_elevated")
+  isElevated Boolean @default(false) @map("is_elevated")
 
-  hasVideo   Boolean @default(false) @map("has_video")
-  isOld      Boolean @default(false) @map("is_old")
-  viewCount  Int     @default(0) @map("view_count")
+  hasVideo  Boolean @default(false) @map("has_video")
+  isOld     Boolean @default(false) @map("is_old")
+  viewCount Int     @default(0) @map("view_count")
 
   /// ── (۲۸-۱۱ دور ۵) شرایط معاملهٔ عمده — فیلترهای هم‌مقیاس خریدار عمده ──
   /// نوع فروشنده از نگاه خریدار (باسکول‌مقیاس): کشاورز | تولیدکننده | بسته‌بندی‌کننده
   /// | پخش رسمی | عمده‌فروش بازار | صادرکننده | واردکننده — null = هنوز اعلام‌نشده
   /// (آگهی‌های قدیمی؛ فیلترها فقط روی مقدار‌دار اعمال می‌شوند و «نامشخص» جایی نمی‌نشیند)
-  sellerType   String? @map("seller_type")
+  sellerType     String?  @map("seller_type")
   /// نحوه‌های پذیرش پرداخت — چندانتخابی: نقد | چک سررسید | اعتباری (خالی = نامشخص)
-  paymentTypes String[] @default([]) @map("payment_types")
+  paymentTypes   String[] @default([]) @map("payment_types")
   /// بار دارای گواهی/آنالیز کیفیت (آزما / به‌سایت استاندارد و …)
-  hasAnalysis  Boolean @default(false) @map("has_analysis")
+  hasAnalysis    Boolean  @default(false) @map("has_analysis")
   /// ارسال بار به محل فروشنده — خریدار بار را از محل فروشنده حمل می‌کند
-  shipping    Boolean @default(false) @map("shipping")
+  shipping       Boolean  @default(false) @map("shipping")
   /// (۲۹-۱۱) پرداخت‌کنندهٔ هزینهٔ ارسال — 'خریدار' | 'فروشنده' (فقط با shipping)
-  shippingPayer String? @map("shipping_payer")
+  shippingPayer  String?  @map("shipping_payer")
   /// (۲۸-۱۱ دور ۷) فروش حق‌العمل‌کاری — فقط محصولات کشاورزی؛ فروشنده از فرم
   /// پنل فعالش می‌کند و خریدار در فیلتر پیشرفته سوییچ «فروش حق‌العمل‌کاری» می‌گیرد
-  commissionSale Boolean @default(false) @map("commission_sale")
+  commissionSale Boolean  @default(false) @map("commission_sale")
 
   /// (۱۸-۱۱ «ثبت گروهی محصول») آگهیِ ایمپورت‌شدهٔ پیشینی که مالکش هنوز با
   /// دکمهٔ «ایمپورت از وب» اجازه/اطلاع خود را نداده — در پنل خودِ مالک
@@ -593,7 +597,7 @@ model Product {
   /// جستجوی عمومی کنار می‌رود ولی در پنل خودش (تب «عدم نمایش») می‌ماند و
   /// با یک کلیک برمی‌گردد؛ حذف نرم نیست و ظرفیت بسته را همچنان می‌گیرد.
   /// نردبان دست نمی‌خورد (مالک در پنل می‌بیند و خودش تصمیم می‌گیرد).
-  ownerPaused  Boolean @default(false) @map("owner_paused")
+  ownerPaused Boolean @default(false) @map("owner_paused")
 
   userId String @map("user_id") @db.ObjectId
   user   User   @relation("ProductOwner", fields: [userId], references: [id], onDelete: Cascade)
@@ -611,11 +615,11 @@ model Product {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  chatThreads  ChatThread[]  @relation("ChatThreadProduct")
-  ladderOrders LadderOrder[] @relation("LadderProduct")
-  callLogs     CallLog[]     @relation("CallLogProduct")
+  chatThreads      ChatThread[]      @relation("ChatThreadProduct")
+  ladderOrders     LadderOrder[]     @relation("LadderProduct")
+  callLogs         CallLog[]         @relation("CallLogProduct")
   favoriteProducts FavoriteProduct[] @relation("FavoriteProductProduct")
-  productViews    ProductView[]     @relation("ProductViewProduct")
+  productViews     ProductView[]     @relation("ProductViewProduct")
 
   /// سورت «جدیدترین» = تاریخ ثبت (خواستهٔ مالک ۱۸-۱۱: آگهی چندسالهٔ
   /// ری‌پرایس‌شدهٔ پاسکالی نباید بالای جدیدترین بنشیند)؛ «مرتبط‌ترین» = نردبان
@@ -651,33 +655,33 @@ model Product {
 /// موبایل، بعد بلافاصله ایمپورت کامل. با موفقیت ایمپورت، رکورد حذف می‌شود
 /// و کاربر از لیست خارج می‌شود (حذف در جاب تک‌کاربره/لیستی + خودترمیمی لیست).
 model PendingImportUser {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  id                String    @id @default(auto()) @map("_id") @db.ObjectId
   /// شناسهٔ کاربر پاسکال (user_info.id) — یکتا؛ کلید ثبت/به‌روزرسانی در اسکن
-  bUserId    Int      @unique @map("b_user_id")
+  bUserId           Int       @unique @map("b_user_id")
   /// یوزرنیم پاسکال — کلید تطبیق با bUserName جدول User و پاک‌سازی بعد از ایمپورت
-  bUserName  String   @map("b_user_name")
-  firstName  String   @default("") @map("first_name")
-  lastName   String   @default("") @map("last_name")
+  bUserName         String    @map("b_user_name")
+  firstName         String    @default("") @map("first_name")
+  lastName          String    @default("") @map("last_name")
   /// تاریخ ثبت‌نام در پاسکال — مرتب‌سازی «تازه‌ثبت‌نام‌تر اول»
-  bCreatedAt DateTime? @map("b_created_at")
+  bCreatedAt        DateTime? @map("b_created_at")
   /// احراز پاسکال — فقط دادهٔ رفتاری (همتای bVerified روی User)
-  isVerified Boolean  @default(false) @map("is_verified")
-  activePakageType Int @default(0) @map("active_pakage_type")
+  isVerified        Boolean   @default(false) @map("is_verified")
+  activePakageType  Int       @default(0) @map("active_pakage_type")
   /// شمارهٔ موبایل — بعد از «گرفتن موبایل» پر می‌شود؛ خالی = هنوز گرفته نشده
-  phone      String?
+  phone             String?
   /// مهر زمان گرفتن موبایل از پاسکال
-  phoneTakenAt DateTime? @map("phone_taken_at")
+  phoneTakenAt      DateTime? @map("phone_taken_at")
   /// نمونه‌آگهی برای گرفتن شماره (s_id/p_id) و نمایش در جدول
-  sampleProductId   Int    @map("sample_product_id")
-  sampleProductName String @default("") @map("sample_product_name")
+  sampleProductId   Int       @map("sample_product_id")
+  sampleProductName String    @default("") @map("sample_product_name")
   sampleCategory    String?
-  samplePrice       Int    @default(0) @map("sample_price")
+  samplePrice       Int       @default(0) @map("sample_price")
   /// چند آگهی از او در آخرین اسکن دیده شد
-  adsSeen    Int      @default(1) @map("ads_seen")
+  adsSeen           Int       @default(1) @map("ads_seen")
   /// آخرین باری که در اسکن دیده شد — برای تشخیص کهنه‌ها در آینده
-  lastSeenAt DateTime @default(now()) @map("last_seen_at")
-  createdAt  DateTime @default(now()) @map("created_at")
-  updatedAt  DateTime @updatedAt @map("updated_at")
+  lastSeenAt        DateTime  @default(now()) @map("last_seen_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
 
   /// مرتب‌سازی لیست (تازه‌ثبت‌نام‌تر اول)
   @@index([bCreatedAt(sort: Desc)])
@@ -690,7 +694,7 @@ model PendingImportUser {
 model ProductEditHistory {
   id String @id @default(auto()) @map("_id") @db.ObjectId
 
-  productId Int @map("product_id")
+  productId Int    @map("product_id")
   /// مالک آگهی در لحظهٔ رخداد (کاربر مسبب تغییر)
   userId    String @map("user_id") @db.ObjectId
 
@@ -740,7 +744,7 @@ model WebImportSession {
   /// آیا لیست کالاها کامل رسیده (پایان فاز جستجو)
   listDone Boolean @default(false) @map("list_done")
   /// رکورد بعدی لیست منبع (from_record_number)
-  listFrom Int @default(0) @map("list_from")
+  listFrom Int     @default(0) @map("list_from")
 
   /// اقلام یافت‌شده — آرایهٔ فشردهٔ فیلدهای لازم ({id,name,stock,…}) برای
   /// ثبت/به‌روزرسانی بدون تماس دوباره با منبع (تصاویر جداگانه گرفته می‌شوند)
@@ -749,13 +753,13 @@ model WebImportSession {
   /// اندیس پردازش‌شدهٔ بعدی در items
   cursor Int @default(0)
   /// کل اقلام (بعد از پایان جستجو)
-  total Int @default(0)
+  total  Int @default(0)
 
   /// شمارنده‌ها — {found, created, updated, unchanged, reassigned,
   /// skippedDeleted, skippedNew, imagesDone, imagesFailed, profileDone}
   counters Json?
   /// چند خط آخر گزارش زنده برای نمایش به کاربر — [{t, msg}] (بدون نام منبع)
-  log Json?
+  log      Json?
 
   /// گام‌های ناموفق پیاپی — پس از آستانه، جلسه failed می‌شود (پیام عمومی)
   failedSteps Int @default(0) @map("failed_steps")
@@ -763,8 +767,8 @@ model WebImportSession {
   /// خطای عمومی (نمایش‌پذیر برای کاربر) — جزئیات فنی هرگز اینجا نیست
   error String?
 
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
   finishedAt DateTime? @map("finished_at")
 
   /// جلسهٔ در جریان هر کاربر (تک‌جلسگی در سرویس تضمین می‌شود)
@@ -781,32 +785,32 @@ model WebImportSession {
 ///   categoryId = دسته برگ (نهال) — در پاسخ پاسکال subcategory_name
 model BuyRequest {
   /// id عددی پاسکال برای seed؛ Counter برای درخواست‌های جدید
-  id                Int     @id @map("_id")
+  id          Int     @id @map("_id")
   /// «نوع محصول» مثل: پاجوش پیارم — در پاسکال nullable
-  name              String?
-  description       String?
+  name        String?
+  description String?
 
   /// دسته برگ (بهداشت شخصی=1035)
-  categoryId        Int     @map("category_id")
+  categoryId Int  @map("category_id")
   /// نوع کالای انتخابی — ارجاع به جدول Good (جداشده از Category، ۳۰-۱۰)
-  goodId            Int?    @map("good_id")
+  goodId     Int? @map("good_id")
 
   /// میزان نیازمندی (۶۰۰ عدد / ۱۰٬۰۰۰ کیلوگرم)
-  requirementAmount Int     @map("requirement_amount")
+  requirementAmount Int    @map("requirement_amount")
   /// واحد سفارش — از واحد دسته
-  unit              String  @default("کیلوگرم")
+  unit              String @default("کیلوگرم")
 
-  provinceId        Int?    @map("province_id")
-  cityId            Int?    @map("city_id")
+  provinceId Int? @map("province_id")
+  cityId     Int? @map("city_id")
 
   /// هدف: price_and_buy (قیمت + خرید) | price_only (فقط اطلاع از قیمت)
-  goal              String  @default("price_and_buy")
+  goal       String  @default("price_and_buy")
   /// سابقه خرید عمده این کالا از قبل
-  hasHistory        Boolean @default(false) @map("has_history")
+  hasHistory Boolean @default(false) @map("has_history")
 
   /// pending | confirmed | rejected | deleted — تب‌های «درخواستهای من»
-  status            String  @default("pending")
-  rejectionReason   String? @map("rejection_reason")
+  status          String  @default("pending")
+  rejectionReason String? @map("rejection_reason")
 
   userId String @map("user_id") @db.ObjectId
   user   User   @relation("BuyRequestOwner", fields: [userId], references: [id], onDelete: Cascade)
@@ -871,7 +875,7 @@ model FollowItem {
 
   /// اولویت — 1: بالا، 2: متوسط، 3: کم (خواسته مالک ۷-۱۱: اولویت‌های بالا
   /// در لیست بالاتر؛ فیلتر و «تغییر اولویت» زیر سه‌نقطه و در مودال)
-  priority Int @default(2)
+  priority     Int       @default(2)
   /// تاریخ پیگیری بعدی — از اینپوت «پیگیری بعدی N روز دیگر» محاسبه می‌شود؛
   /// فیلتر «پیگیری‌های امروز» موارد سررسیده (<= پایان امروز) را نشان می‌دهد
   nextFollowAt DateTime? @map("next_follow_at")
@@ -910,25 +914,25 @@ model FollowNote {
 /// فیش در جدول File (relatedModel=ChargeOrder, fieldKey=receipt) — دکترین
 /// ضد-فایل-سرگردان imach-back: اسلات تک‌فایلی با replace + جبران در خطا.
 model ChargeOrder {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId    String   @map("user_id") @db.ObjectId
-  user      User     @relation("ChargeOrderOwner", fields: [userId], references: [id], onDelete: Cascade)
+  id     String @id @default(auto()) @map("_id") @db.ObjectId
+  userId String @map("user_id") @db.ObjectId
+  user   User   @relation("ChargeOrderOwner", fields: [userId], references: [id], onDelete: Cascade)
 
   /// کلید پکیج — p100 | p200 | p400
-  packageKey   String  @map("package_key")
+  packageKey   String @map("package_key")
   /// مبلغ واریزی کارت‌به‌کارت (تومان)
   amount       Int
   /// درصد شارژ اضافه (۰ | ۱۰ | ۲۰)
-  bonusPercent Int     @map("bonus_percent")
+  bonusPercent Int    @map("bonus_percent")
   /// اعتبار افزوده به کیف پول پس از تأیید (با احتساب شارژ اضافه)
   charge       Int
 
   /// pending | approved | rejected
-  status         String   @default("pending")
-  rejectionReason String? @map("rejection_reason")
+  status          String    @default("pending")
+  rejectionReason String?   @map("rejection_reason")
   /// کاربر ادمین بررسی‌کننده
-  reviewedBy String?   @map("reviewed_by") @db.ObjectId
-  reviewedAt DateTime? @map("reviewed_at")
+  reviewedBy      String?   @map("reviewed_by") @db.ObjectId
+  reviewedAt      DateTime? @map("reviewed_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -947,28 +951,28 @@ model ChargeOrder {
 /// سفارش‌ها فقط planKey را ارجاع می‌دهند + snapshot مبلغ تا تاریخچه پس از
 /// تغییر قیمت سالم بماند.
 model Plan {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  id         String  @id @default(auto()) @map("_id") @db.ObjectId
   /// کلید یکتا — فقط p2m | p6m | p12m (ثابت در کد)
-  key       String   @unique
-  title     String
+  key        String  @unique
+  title      String
   /// مدت (ماه) — ماه تجاری ۳۰ روزه (فیلد تاریخی — خوانده نمی‌شود)
-  months    Int
+  months     Int
   /// قیمت پایه (تومان) — قبل از تخفیف کمپین؛ قیمت نهایی = پایه × (۱ − ٪تخفیف)
-  amount    Int
+  amount     Int
   /// سطح بسته — ۱=برنزی ۲=نقره‌ای ۳=طلایی (روی activePakageType کاربر)
   pakageType Int
   bestSeller Boolean @default(false)
   /// ویژگی‌های بسته (فیلد تاریخی — از ۲۸-۱۲ ردیف‌های کارت فقط از کد می‌آیند)
-  features  Json?
+  features   Json?
   /// نمایش در صفحه بسته‌ها (فیلد تاریخی — هر سه بستهٔ کد همیشه فعال‌اند)
-  isActive  Boolean @default(true)
-  sortOrder Int     @default(0)
+  isActive   Boolean @default(true)
+  sortOrder  Int     @default(0)
   /// تعداد فروش این بسته (خواسته مالک: تعداد جذب در جدول بسته‌ها)
-  soldCount Int     @default(0)
+  soldCount  Int     @default(0)
 
   /// سهمیهٔ نردبان رایگان در هر ماه اشتراک (آگهی/ماه) — ادمین قابل ویرایش؛
   /// null = پیش‌فرض کد (برنزی ۱ / نقره‌ای ۲ / طلایی ۳)
-  ladderQuota Int?
+  ladderQuota       Int?
   /// سقف روزانهٔ آشکارسازی شمارهٔ کاربران متمایز (خریدار/روز) — ادمین قابل
   /// ویرایش؛ null = پیش‌فرض کد (برنزی ۱۰ / نقره‌ای ۲۰ / طلایی ۱۰۰)
   dailyContactLimit Int?
@@ -990,34 +994,34 @@ model Plan {
 ///    ادمین می‌تواند عدد را «الکی» بالا ببرد تا فوریت بسازد؛ مؤثر =
 ///    max(واقعی، دستی).
 model SalesCampaign {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
-  title     String
+  id                    String    @id @default(auto()) @map("_id") @db.ObjectId
+  title                 String
   /// شعار/توضیح — بالای بسته‌ها در صفحه قیمت‌ها نمایش داده می‌شود
-  description String?
+  description           String?
   /// time | quantity | new_user
-  type      String   @default("time")
+  type                  String    @default("time")
   /// درصد تخفیف (پایه — در نوع زمانی همان جاری)
-  discountPercent Int @default(0)
+  discountPercent       Int       @default(0)
   /// override دستی درصد جاری — null = محاسبه خودکار پله‌ای
-  manualDiscountPercent Int? @map("manual_discount_percent")
+  manualDiscountPercent Int?      @map("manual_discount_percent")
   /// درصد عمومی پس از اتمام پله‌های محدود — تا پایان کمپین (فقط تعدادی)
-  finalPercent Int? @map("final_percent")
+  finalPercent          Int?      @map("final_percent")
   /// شمار دستی/نمایشی خریداران — مؤثر = max(purchaseCount, این عدد)
-  manualPurchaseCount Int? @map("manual_purchase_count")
+  manualPurchaseCount   Int?      @map("manual_purchase_count")
   /// نوع کاربران جدید: طول پنجرهٔ تخفیف پس از ثبت‌نام (روز) — مهلت شخصی
   /// هر کاربر = createdAt همان کاربر + این تعداد روز (خواسته مالک ۹-۱۱)
-  newUserDays Int? @map("new_user_days")
+  newUserDays           Int?      @map("new_user_days")
   /// نوع کاربران جدید: سقف تعداد خرید بسته با تخفیف برای هر کاربر —
   /// پس از این تعداد خرید (یا پایان پنجره) تخفیف همان کاربر برداشته می‌شود
-  newUserMaxPurchases Int? @map("new_user_max_purchases")
-  startsAt  DateTime @default(now()) @map("starts_at")
+  newUserMaxPurchases   Int?      @map("new_user_max_purchases")
+  startsAt              DateTime  @default(now()) @map("starts_at")
   /// پایان کمپین — null یعنی بی‌پایان (تا غیرفعال شود)
-  endsAt    DateTime? @map("ends_at")
-  isActive  Boolean  @default(true)
+  endsAt                DateTime? @map("ends_at")
+  isActive              Boolean   @default(true)
   /// پله‌های کمپین تعدادی — [{from:1,to:10,percent:70}, …] (to=null = تا پایان)
-  tiers     Json?
+  tiers                 Json?
   /// شمار خریدهای ثبت‌شده در این کمپین (خواسته مالک: در جدول کمپین ذخیره شود)
-  purchaseCount Int @default(0) @map("purchase_count")
+  purchaseCount         Int       @default(0) @map("purchase_count")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -1028,33 +1032,33 @@ model SalesCampaign {
 /// → activePakageType کاربر روی پلن تنظیم و packageExpiresAt تمدید می‌شود.
 /// امکانات بسته: ثبت نامحدود محصول، دسترسی به خریداران، نشان فروشنده ویژه.
 model PackageOrder {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId    String   @map("user_id") @db.ObjectId
-  user      User     @relation("PackageOrderOwner", fields: [userId], references: [id], onDelete: Cascade)
+  id     String @id @default(auto()) @map("_id") @db.ObjectId
+  userId String @map("user_id") @db.ObjectId
+  user   User   @relation("PackageOrderOwner", fields: [userId], references: [id], onDelete: Cascade)
 
   /// کلید پلن — p2m | p6m | p12m | …
-  planKey   String  @map("plan_key")
+  planKey         String  @map("plan_key")
   /// مدت پلن (ماه) — ۲ | ۶ | ۱۲ | …
-  months    Int
+  months          Int
   /// مبلغ واریزی کارت‌به‌کارت (تومان) — پس از تخفیف کمپین (قابل پرداخت)
-  amount    Int
+  amount          Int
   /// قیمت پایه قبل از تخفیف — برای نمایش خط‌خورده در تاریخچه (snapshot)
-  baseAmount Int    @default(0) @map("base_amount")
+  baseAmount      Int     @default(0) @map("base_amount")
   /// درصد تخفیف کمپین لحظه خرید (snapshot — ۰ = بدون کمپین)
-  discountPercent Int @default(0) @map("discount_percent")
+  discountPercent Int     @default(0) @map("discount_percent")
   /// کمپین لحظه خرید (snapshot عنوان برای نمایش تاریخچه)
-  campaignId    String? @map("campaign_id")
-  campaignTitle String? @map("campaign_title")
+  campaignId      String? @map("campaign_id")
+  campaignTitle   String? @map("campaign_title")
 
   /// pending | approved | rejected
-  status         String  @default("pending")
-  rejectionReason String? @map("rejection_reason")
+  status          String    @default("pending")
+  rejectionReason String?   @map("rejection_reason")
   /// کاربر ادمین بررسی‌کننده
-  reviewedBy String?   @map("reviewed_by") @db.ObjectId
-  reviewedAt DateTime? @map("reviewed_at")
+  reviewedBy      String?   @map("reviewed_by") @db.ObjectId
+  reviewedAt      DateTime? @map("reviewed_at")
   /// بازه اعتبار اعمال‌شده پس از تأیید (startsAt = مبنا یا انقضای زنده قبلی)
-  startsAt  DateTime? @map("starts_at")
-  expiresAt DateTime? @map("expires_at")
+  startsAt        DateTime? @map("starts_at")
+  expiresAt       DateTime? @map("expires_at")
 
   /// روش پرداخت: card = فیش کارت‌به‌کارت (تأیید ادمین)؛ zibal = پرداخت آنلاین
   /// (فوری approved می‌شود — بدون فیش و بدون بازبینی ادمین) — ۱۷-۱۲
@@ -1078,20 +1082,20 @@ model PackageOrder {
 /// را نگه می‌دارد؛ این کالکشن فقط تراکنش‌های آنلاین است. اعمال یک‌بارمصرف است:
 /// آپدیت شرطی «فقط سند pending» داخل همان تراکنش اعمال (گارد P2025).
 model OnlinePayment {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId    String   @map("user_id") @db.ObjectId
-  user      User     @relation("OnlinePaymentOwner", fields: [userId], references: [id], onDelete: Cascade)
+  id     String @id @default(auto()) @map("_id") @db.ObjectId
+  userId String @map("user_id") @db.ObjectId
+  user   User   @relation("OnlinePaymentOwner", fields: [userId], references: [id], onDelete: Cascade)
 
   /// هدف پرداخت: wallet = شارژ کیف پول؛ package = خرید/رزرو بسته اشتراک
-  purpose  String
+  purpose String
   /// مبلغ قابل پرداخت (تومان) — به زیبال ×۱۰ (ریال) ارسال می‌شود؛
   /// پاسخ وریفای باید دقیقاً همین ×۱۰ باشد وگرنه اعمال نمی‌شود
-  amount   Int
+  amount  Int
 
   /// فقط purpose=wallet (عین ChargeOrder): کلید پکیج یا custom + شارژ اضافه
-  packageKey   String? @map("package_key")
-  bonusPercent Int?    @map("bonus_percent")
-  charge       Int?
+  packageKey      String? @map("package_key")
+  bonusPercent    Int?    @map("bonus_percent")
+  charge          Int?
   /// فقط purpose=package (عین PackageOrder): snapshot پلن و کمپین لحظه درخواست
   planKey         String? @map("plan_key")
   months          Int?
@@ -1101,7 +1105,7 @@ model OnlinePayment {
   campaignTitle   String? @map("campaign_title")
 
   /// trackId زیبال — بعد از پاسخ موفق request ذخیره می‌شود
-  trackId   String?  @unique @map("track_id")
+  trackId String? @unique @map("track_id")
 
   /// pending | paid | failed | canceled | amount_mismatch
   status      String    @default("pending")
@@ -1135,13 +1139,13 @@ model WalletAdjustment {
   user   User   @relation("WalletAdjustmentOwner", fields: [userId], references: [id], onDelete: Cascade)
 
   /// مثبت = شارژ دستی؛ منفی = کسر (تومان)
-  amount    Int
+  amount       Int
   /// دلیل — به کاربر نمایش داده می‌شود
-  reason    String
+  reason       String
   /// کاربر ادمین انجام‌دهنده
-  adminId   String @map("admin_id") @db.ObjectId
+  adminId      String @map("admin_id") @db.ObjectId
   /// موجودی پس از اعمال — برای مرور حساب
-  balanceAfter Int @map("balance_after")
+  balanceAfter Int    @map("balance_after")
 
   createdAt DateTime @default(now()) @map("created_at")
 
@@ -1157,23 +1161,23 @@ model WalletAdjustment {
 /// بستهٔ اشتراک (amount=۰)؛ admin = هدیهٔ ادمین. رکوردهای قدیمی null‌اند و
 /// همان wallet تلقی می‌شوند.
 model LadderOrder {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  id        String  @id @default(auto()) @map("_id") @db.ObjectId
   productId Int
-  product   Product  @relation("LadderProduct", fields: [productId], references: [id])
-  userId    String   @map("user_id") @db.ObjectId
-  user      User     @relation("LadderOrderOwner", fields: [userId], references: [id], onDelete: Cascade)
+  product   Product @relation("LadderProduct", fields: [productId], references: [id])
+  userId    String  @map("user_id") @db.ObjectId
+  user      User    @relation("LadderOrderOwner", fields: [userId], references: [id], onDelete: Cascade)
 
   /// مبلغ پرداختی از کیف پول (تومان) — سهمیهٔ بسته (source=package) و هدیهٔ
   /// ادمین = ۰
-  amount    Int
+  amount      Int
   /// تعداد ماه نردبان — ۱ تا ۴ (خواسته مالک ۳۱-۱۰؛ پیش‌فرض ۱)
-  months    Int      @default(1)
+  months      Int       @default(1)
   /// منبع نردبان — wallet | package | admin (null قدیمی‌ها = wallet)
-  source    String?
+  source      String?
   /// شروع پنجرهٔ سهمیهٔ ماهی که مصرف شده (فقط source=package — گزارش/ادمین)
   windowStart DateTime? @map("window_start")
-  startsAt  DateTime @map("starts_at")
-  expiresAt DateTime @map("expires_at")
+  startsAt    DateTime  @map("starts_at")
+  expiresAt   DateTime  @map("expires_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -1211,10 +1215,10 @@ model ChatThread {
   productId Int?
   product   Product? @relation("ChatThreadProduct", fields: [productId], references: [id])
 
-  sellerId  String   @map("seller_id") @db.ObjectId
-  seller    User     @relation("ChatThreadSeller", fields: [sellerId], references: [id])
-  buyerId   String   @map("buyer_id") @db.ObjectId
-  buyer     User     @relation("ChatThreadBuyer", fields: [buyerId], references: [id])
+  sellerId String @map("seller_id") @db.ObjectId
+  seller   User   @relation("ChatThreadSeller", fields: [sellerId], references: [id])
+  buyerId  String @map("buyer_id") @db.ObjectId
+  buyer    User   @relation("ChatThreadBuyer", fields: [buyerId], references: [id])
 
   /// برای سورت لیست مکالمات بدون join آخرین پیام
   lastMessageAt DateTime? @map("last_message_at")
@@ -1233,31 +1237,31 @@ model ChatThread {
 
 /// پیام — متن ساده در v1 (بدون فایل)؛ خوانده‌شدن با readAt
 model ChatMessage {
-  id        String     @id @default(auto()) @map("_id") @db.ObjectId
-  threadId  String     @map("thread_id") @db.ObjectId
-  thread    ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  id       String     @id @default(auto()) @map("_id") @db.ObjectId
+  threadId String     @map("thread_id") @db.ObjectId
+  thread   ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
 
   /// فرستنده — عضو مکالمه اعتبارسنجی می‌شود
-  senderId  String     @map("sender_id") @db.ObjectId
-  text      String
-  readAt    DateTime?  @map("read_at")
+  senderId String    @map("sender_id") @db.ObjectId
+  text     String
+  readAt   DateTime? @map("read_at")
 
   /// نوع پیام — متن | تصویر | ویدئو | فایل (خواسته مالک ۷-۱۱)
-  kind      String     @default("text") @map("kind")
+  kind     String    @default("text") @map("kind")
   /// URL عمومی فایل پیوست — null یعنی پیام متنی
-  fileUrl   String?    @map("file_url")
+  fileUrl  String?   @map("file_url")
   /// کلید ذخیره‌سازی (برای حذف بایت‌ها هنگام حذف پیام — ضد فایل سرگردان)
-  fileKey   String?    @map("file_key")
+  fileKey  String?   @map("file_key")
   /// نام اصلی فایل (نمایش/دانلود)
-  fileName  String?    @map("file_name")
+  fileName String?   @map("file_name")
   /// حجم بایت
-  fileSize  Int?       @map("file_size")
+  fileSize Int?      @map("file_size")
   /// MIME اعلام‌شده هنگام آپلود
-  fileMime  String?    @map("file_mime")
+  fileMime String?   @map("file_mime")
   /// مهر ویرایش — null یعنی ویرایش نشده؛ ویرایش فقط تا قبل از مشاهده طرف مقابل
-  editedAt  DateTime?  @map("edited_at")
+  editedAt DateTime? @map("edited_at")
 
-  createdAt DateTime   @default(now()) @map("created_at")
+  createdAt DateTime @default(now()) @map("created_at")
 
   @@index([threadId, createdAt(sort: Desc)])
   @@index([threadId, readAt])
@@ -1269,21 +1273,29 @@ model ChatMessage {
 /// عضویت در آیمچ لحظهٔ نمایش از روی User.phone همان شماره محاسبه می‌شود
 /// (isMember) — غیراعضا دکمهٔ «دعوت به آیمچ» (پیامک sms:) می‌گیرند.
 model Contact {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  id     String @id @default(auto()) @map("_id") @db.ObjectId
   /// صاحب مخاطب — کسی که مخاطبینش را در آیمچ لود کرده
-  userId    String   @map("user_id") @db.ObjectId
-  user      User     @relation("ContactOwner", fields: [userId], references: [id], onDelete: Cascade)
+  userId String @map("user_id") @db.ObjectId
+  user   User   @relation("ContactOwner", fields: [userId], references: [id], onDelete: Cascade)
 
   /// نام ذخیره‌شده در گوشی — نمایشی
-  name      String?
+  name  String?
   /// شماره نرمال‌شده (۰۹xxxxxxxxx هم‌شکل User.phone؛ غیرایرانی = ارقام خام)
-  phone     String
+  phone String
+
+  /// دفتر مشتریان (۲۸-۱۲ «کاتالوگ حرفه‌ای») — این مخاطب «مشتری» علامت خورده
+  /// است؛ null/غایب = false (رکوردهای قدیمی بدون db push). همان ردیف مخاطب،
+  /// هم در «ارسال به مخاطبین» می‌آید هم در دفتر مشتریان — یک لیست تلفنی واحد.
+  isCustomer Boolean? @default(false) @map("is_customer")
+  /// یادداشت فروشنده دربارهٔ مشتری — محل تحویل، شرایط خاص، سابقه و…
+  note       String?
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([userId, phone])
   @@index([userId])
+  @@index([userId, isCustomer])
 }
 
 /// پیام مستقیم پشتیبانی (ادمین → کاربر) — یک‌طرفه برای اطلاع‌رسانی/حذف نرم
@@ -1291,14 +1303,14 @@ model Contact {
 /// جدا می‌سازد تا خوانده‌شدن per-user دقیق بماند (الگوی denorm پاسکال).
 /// user-side: مکالمه سنجاق‌شده «پشتیبانی آیمچ» در /panel/messages.
 model AdminMessage {
-  id     String  @id @default(auto()) @map("_id") @db.ObjectId
-  userId String  @map("user_id") @db.ObjectId
-  user   User    @relation("AdminMessageOwner", fields: [userId], references: [id], onDelete: Cascade)
+  id     String @id @default(auto()) @map("_id") @db.ObjectId
+  userId String @map("user_id") @db.ObjectId
+  user   User   @relation("AdminMessageOwner", fields: [userId], references: [id], onDelete: Cascade)
 
   /// نام کاربری ادمین فرستنده (نمایشی) — AdminUser جداست؛ username کافی است
   adminUsername String @map("admin_username")
   /// متن پیام — ساده در v1 (بدون فایل/عنوان)
-  text    String
+  text          String
 
   /// شناسهٔ دستهٔ ارسال (خواستهٔ مالک ۸-۱۱ دور ۲۴: «پیام به کاربران») —
   /// ارسال گروهی = چند ردیف با batchId یکسان؛ تاریخچه به‌صورت دسته نمایش
@@ -1306,7 +1318,7 @@ model AdminMessage {
   batchId String? @map("batch_id")
 
   /// null = خوانده‌نشده — با باز کردن مکالمه پشتیبانی توسط کاربر پر می‌شود
-  readAt  DateTime? @map("read_at")
+  readAt DateTime? @map("read_at")
 
   createdAt DateTime @default(now()) @map("created_at")
 
@@ -1322,12 +1334,12 @@ model AdminMessage {
 /// readAt = لحظهٔ خواندن توسط «گیرنده»: پیام کاربر را ادمین با باز کردن
 /// گفتگو می‌خواند؛ پیام پشتیبان را کاربر با باز کردن صفحه پشتیبانی.
 model SupportMessage {
-  id     String  @id @default(auto()) @map("_id") @db.ObjectId
-  userId String  @map("user_id") @db.ObjectId
-  user   User    @relation("SupportMessageOwner", fields: [userId], references: [id], onDelete: Cascade)
+  id     String @id @default(auto()) @map("_id") @db.ObjectId
+  userId String @map("user_id") @db.ObjectId
+  user   User   @relation("SupportMessageOwner", fields: [userId], references: [id], onDelete: Cascade)
 
   /// user | admin — فرستندهٔ پیام
-  senderRole   String
+  senderRole    String
   /// نام کاربری ادمین پاسخ‌دهنده — فقط وقتی senderRole = admin
   adminUsername String? @map("admin_username")
 
@@ -1335,21 +1347,21 @@ model SupportMessage {
   text String
 
   /// نوع پیام — متن | تصویر | ویدئو | فایل (قرینهٔ ChatMessage)
-  kind      String  @default("text") @map("kind")
+  kind     String  @default("text") @map("kind")
   /// URL عمومی فایل پیوست — null یعنی پیام متنی
-  fileUrl   String? @map("file_url")
+  fileUrl  String? @map("file_url")
   /// کلید ذخیره‌سازی (برای پاک‌سازی آتی فایل‌های یتیم)
-  fileKey   String? @map("file_key")
+  fileKey  String? @map("file_key")
   /// نام اصلی فایل (نمایش/دانلود)
-  fileName  String? @map("file_name")
+  fileName String? @map("file_name")
   /// حجم بایت
-  fileSize  Int?    @map("file_size")
+  fileSize Int?    @map("file_size")
   /// MIME اعلام‌شده هنگام آپلود
-  fileMime  String? @map("file_mime")
+  fileMime String? @map("file_mime")
 
   /// null = گیرنده هنوز نخوانده
-  readAt   DateTime? @map("read_at")
-  createdAt DateTime @default(now()) @map("created_at")
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
 
   @@index([userId, createdAt(sort: Desc)])
   @@index([senderRole, readAt, createdAt(sort: Desc)])
@@ -1406,7 +1418,7 @@ model SellerReview {
   /// عمومی می‌شود؛ تا آن زمان فقط خودِ نویسنده آن را می‌بیند (زیرش نوشته
   /// «نظر شما بعد از تحقیق و تایید منتشر میشود»). ویرایش نظر = بازگشت به
   /// صف بررسی. ردشده هم فقط برای نویسنده visible است (برای اصلاح دوباره).
-  status  String @default("pending") // pending | approved | rejected
+  status String @default("pending") // pending | approved | rejected
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -1433,11 +1445,11 @@ model UserForBComment {
   id String @id @default(auto()) @map("_id") @db.ObjectId
 
   /// شناسهٔ عددی کاربر پاسکال — ضدتکرار نویسندهٔ کامنت
-  bUserId Int? @map("b_user_id")
+  bUserId    Int? @map("b_user_id")
   /// شناسهٔ کامنت پاسکال — ضدتکرار وقتی user_id در پاسخ نیست
   bCommentId Int? @map("b_comment_id")
 
-  firstName String @default("") @map("first_name")
+  firstName String  @default("") @map("first_name")
   lastName  String  @default("") @map("last_name")
   /// نام شهر نویسنده از پاسکال — زیر کامنت نمایش داده می‌شود (خواستهٔ مالک ۱۳-۱۱)
   city      String?
@@ -1464,7 +1476,7 @@ model BComment {
   seller   User   @relation("BCommentSeller", fields: [sellerId], references: [id])
 
   /// نویسندهٔ ساختگی — جدول user_for_b_comment
-  authorId String @map("author_id") @db.ObjectId
+  authorId String          @map("author_id") @db.ObjectId
   author   UserForBComment @relation("BCommentAuthor", fields: [authorId], references: [id])
 
   /// ۱ تا ۵ ستاره — همان امتیاز پاسکال
@@ -1486,15 +1498,15 @@ model BComment {
 model FeedbackItem {
   id String @id @default(auto()) @map("_id") @db.ObjectId
 
-  user   User  @relation("FeedbackAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  user   User   @relation("FeedbackAuthor", fields: [userId], references: [id], onDelete: Cascade)
   userId String @map("user_id") @db.ObjectId
 
   /// bug | critique | improvement | feature (۴ دسته بازخورد)
   category String
   /// عنوان کوتاه — قدیمی؛ فرم جدید فقط شرح دارد (خواستهٔ مالک ۸-۱۱)
-  title String?
+  title    String?
   /// شرح کامل نیاز/مشکل — ۲۰ تا ۲۰۰۰ نویسه
-  body  String
+  body     String
 
   /// نوشته تیم آیمچ؟ (بج «تیم آیمچ» در فید — نمونه‌های راهنما)
   isStaff Boolean @default(false)
@@ -1513,10 +1525,10 @@ model FeedbackItem {
 model FeedbackUpvote {
   id String @id @default(auto()) @map("_id") @db.ObjectId
 
-  item FeedbackItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
-  itemId String @map("item_id") @db.ObjectId
+  item   FeedbackItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  itemId String       @map("item_id") @db.ObjectId
 
-  user User  @relation("FeedbackUpvoter", fields: [userId], references: [id], onDelete: Cascade)
+  user   User   @relation("FeedbackUpvoter", fields: [userId], references: [id], onDelete: Cascade)
   userId String @map("user_id") @db.ObjectId
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -1535,23 +1547,23 @@ model ActivityLog {
   id String @id @default(auto()) @map("_id") @db.ObjectId
 
   /// search | category_view | page_view | catalog_view
-  type String
+  type      String
   /// کاربر واردشده — مهمان = null
   userId    String? @map("user_id") @db.ObjectId
   /// نشست مرورگر مهمان — uuid در localStorage فرانت (تجمیع بازدید مهمان)
   sessionId String? @map("session_id")
 
   /// متن جستجو (type=search)
-  q String?
+  q               String?
   /// دسته انتخاب‌شده از سایدبار (type=category_view) — نام + id در صورت resolve
-  categoryId   Int?    @map("category_id")
-  categoryName String? @map("category_name")
+  categoryId      Int?    @map("category_id")
+  categoryName    String? @map("category_name")
   /// کاتالوگ دیده‌شده (type=catalog_view) — userName فروشندهٔ صاحب کاتالوگ
   /// (خواستهٔ مالک ۱۸-۱۱: ردپای «کاتالوگ کدام کاربر را دیده» برای شخصی‌سازی)
   catalogUserName String? @map("catalog_user_name")
   /// مسیر صفحه (type=page_view)
-  path     String?
-  userAgent String? @map("user_agent")
+  path            String?
+  userAgent       String? @map("user_agent")
 
   createdAt DateTime @default(now()) @map("created_at")
 
@@ -1569,9 +1581,9 @@ model ActivityLog {
 // آمار آگهی (چه کسانی ذخیره کردند) از همین جدول‌ها خوانده می‌شود.
 
 model FavoriteProduct {
-  id      String @id @default(auto()) @map("_id") @db.ObjectId
-  user    User   @relation("FavoriteProductOwner", fields: [userId], references: [id], onDelete: Cascade)
-  userId  String @map("user_id") @db.ObjectId
+  id     String @id @default(auto()) @map("_id") @db.ObjectId
+  user   User   @relation("FavoriteProductOwner", fields: [userId], references: [id], onDelete: Cascade)
+  userId String @map("user_id") @db.ObjectId
 
   /// آگهی نشان‌شده
   productId Int
@@ -1584,9 +1596,9 @@ model FavoriteProduct {
 }
 
 model FavoriteSeller {
-  id      String @id @default(auto()) @map("_id") @db.ObjectId
-  user    User   @relation("FavoriteSellerOwner", fields: [userId], references: [id], onDelete: Cascade)
-  userId  String @map("user_id") @db.ObjectId
+  id     String @id @default(auto()) @map("_id") @db.ObjectId
+  user   User   @relation("FavoriteSellerOwner", fields: [userId], references: [id], onDelete: Cascade)
+  userId String @map("user_id") @db.ObjectId
 
   /// فروشنده ذخیره‌شده
   sellerId String @map("seller_id") @db.ObjectId
@@ -1611,9 +1623,9 @@ model ProductView {
   product   Product @relation("ProductViewProduct", fields: [productId], references: [id], onDelete: Cascade)
 
   /// بیننده واردشده — مهمان = null
-  viewerId   String? @map("viewer_id") @db.ObjectId
+  viewerId  String? @map("viewer_id") @db.ObjectId
   /// نشست مرورگر مهمان (تجمیع بازدیدهای مهمان)
-  sessionId  String? @map("session_id")
+  sessionId String? @map("session_id")
 
   createdAt DateTime @default(now()) @map("created_at")
 
@@ -1637,7 +1649,7 @@ model SiteSetting {
   data Json
 
   /// کاربر ادمین آخرین ویرایش‌کننده — برای لاگ عملیات
-  updatedBy String? @map("updated_by") @db.ObjectId
+  updatedBy String?  @map("updated_by") @db.ObjectId
   updatedAt DateTime @updatedAt
 }
 
@@ -1652,9 +1664,9 @@ model BuyerCategory {
   user   User   @relation("BuyerCategoryOwner", fields: [userId], references: [id], onDelete: Cascade)
 
   /// دستهٔ برگ درخت کالا (Category بدون فرزند) — id عددی پاسکال
-  categoryId Int  @map("category_id")
+  categoryId Int    @map("category_id")
   /// حداقل حجم خرید در هر دوره (به واحد دسته)
-  volumeMin  Int  @map("volume_min")
+  volumeMin  Int    @map("volume_min")
   /// دوره خرید — daily | weekly | monthly | yearly | occasional
   period     String @default("monthly") @map("period")
   /// واحد دسته (denorm برای نمایش) — کیلوگرم | تن | عدد | بسته | لیتر
@@ -1662,15 +1674,15 @@ model BuyerCategory {
 
   /// نوع کالای انتخابی — ارجاع به جدول Good (اختیاری، عین درخواست فوری —
   /// خواستهٔ مالک ۹-۱۱: کاربر می‌تواند مثل درخواست فوری «سیب از نوع قرمز» ثبت کند)
-  goodId     Int?   @map("good_id")
+  goodId Int? @map("good_id")
 
   /// pending | confirmed | rejected — بازبینی ادمین (خواستهٔ مالک ۸-۱۱:
   /// درخواست‌های خرید دوره‌ای هم مثل فوری تایید ادمین می‌خواهند)
-  status     String @default("pending") @map("status")
+  status           String    @default("pending") @map("status")
   /// دلایل رد ادمین — در پنل خریدار کنار آیتم نمایش داده می‌شود
-  rejectionReasons String[] @default([]) @map("rejection_reasons")
+  rejectionReasons String[]  @default([]) @map("rejection_reasons")
   /// زمان بازبینی آخر
-  reviewedAt DateTime? @map("reviewed_at")
+  reviewedAt       DateTime? @map("reviewed_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -1696,30 +1708,30 @@ model SupplyOffer {
   buyer    User   @relation("SupplyOfferBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
 
   /// متن پیشنهاد — شرایط ویژه/تخفیف داخل متن (فرم فوق‌ساده)
-  message  String
+  message String
   /// ارسال گروهی (پولی) یا تکی (سهمیهٔ روزانه)
-  isGroup  Boolean @default(false) @map("is_group")
+  isGroup Boolean @default(false) @map("is_group")
   /// هزینهٔ این ردیف از کیف پول فروشنده — تکی 0، گروهی perRecipientPrice
-  fee      Int     @default(0)
+  fee     Int     @default(0)
 
   /// دستهٔ کالای پیشنهاد — همیشه آخرین سطح (برگ)؛ گیت سمت سرور هم تکرار می‌شود
-  categoryId Int?
+  categoryId      Int?
   /// نوع کالا از زبان فروشنده — اختیاری (مثل «آگریا» برای سیب زمینی)
-  productType String?
+  productType     String?
   /// پرداخت با چک پذیرفته می‌شود
-  checkAccepted Boolean @default(false) @map("check_accepted")
+  checkAccepted   Boolean @default(false) @map("check_accepted")
   /// درصد مبلغ قابل پرداخت با چک (۱۰ تا ۱۰۰) — فقط با checkAccepted
-  checkPercent  Int?
+  checkPercent    Int?
   /// حداکثر سرسید چک (روز) — فقط با checkAccepted
-  checkMaxDays  Int? @map("check_max_days")
+  checkMaxDays    Int?    @map("check_max_days")
   /// ارسال به محل خریدار انجام می‌شود
   deliveryToBuyer Boolean @default(false) @map("delivery_to_buyer")
   /// پرداخت‌کنندهٔ هزینهٔ حمل — 'seller' | 'customer' (فقط با deliveryToBuyer)
-  shippingCostBy String? @map("shipping_cost_by")
+  shippingCostBy  String? @map("shipping_cost_by")
   /// حداقل مقدار خرید این پیشنهاد (به واحد دسته)
-  minOrderAmount Int? @map("min_order_amount")
+  minOrderAmount  Int?    @map("min_order_amount")
   /// گفتگوی تحویل پیشنهاد — لینک «مشاهدهٔ گفتگو» در پنل خریدار
-  threadId String? @map("thread_id") @db.ObjectId
+  threadId        String? @map("thread_id") @db.ObjectId
 
   createdAt DateTime @default(now()) @map("created_at")
 
@@ -1750,15 +1762,15 @@ model UserCatalog {
   /// null = پیش‌فرض (همان userName مالک). یکتایی در سرویس چک می‌شود (در برابر
   /// آیدی سفارشی دیگران + userName همهٔ کاربران — عین استاب) چون null های
   /// تکراری با ایندکس یکتای مونگو نمی‌سازند.
-  catalogId String? @map("catalog_id")
+  catalogId  String? @map("catalog_id")
   /// نام برند/فروشگاه — null = نام کامل فروشنده
-  brandName String? @map("brand_name")
+  brandName  String? @map("brand_name")
   /// رنگ برند hex (مثل #0e9f6e) — null = رنگ پیش‌فرض آیمچ
   brandColor String? @map("brand_color")
   /// کلید آیکون برند از فهرست رسمی فرانت (lib/catalog-brand) — null = 'store'
-  brandIcon String? @map("brand_icon")
+  brandIcon  String? @map("brand_icon")
 
-  createdAt DateTime @default(now()) @map("created_at")
+  createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime? @map("updated_at")
 
   /// کسانی که این کاتالوگ را ذخیره کرده‌اند
@@ -1777,7 +1789,7 @@ model SavedCatalog {
 
   /// کاتالوگ ذخیره‌شده
   catalog   UserCatalog @relation("SavedCatalogTarget", fields: [catalogId], references: [id], onDelete: Cascade)
-  catalogId String @map("catalog_id") @db.ObjectId
+  catalogId String      @map("catalog_id") @db.ObjectId
 
   createdAt DateTime @default(now()) @map("created_at")
 
@@ -1802,13 +1814,13 @@ model UserBuyerBook {
   /// کاتالوگ پیش‌فرضِ تصادفی است (مثل b7k2m9x) و با اولین نیاز (خواندن
   /// تنظیمات/رزولو/ذخیره توسط فروشنده) ساخته می‌شود. یکتایی سخت با ایندکس
   /// (همیشه مقدار دارد) + تداخل با userName هر کاربری در سرویس چک می‌شود.
-  bookId String @unique @map("book_id")
+  bookId     String  @unique @map("book_id")
   /// رنگ برند hex (مثل #0891b2) — null = رنگ پیش‌فرض آیمچ
   brandColor String? @map("brand_color")
   /// URL لوگوی آپلودی — null = آواتار/حرف اول نام خریدار
-  logo String?
+  logo       String?
 
-  createdAt DateTime @default(now()) @map("created_at")
+  createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime? @map("updated_at")
 
   /// فروشنده‌هایی که این دفتر را ذخیره کرده‌اند
@@ -1826,7 +1838,7 @@ model SavedBuyerBook {
 
   /// دفتر خرید ذخیره‌شده
   book        UserBuyerBook @relation("SavedBuyerBookTarget", fields: [buyerBookId], references: [id], onDelete: Cascade)
-  buyerBookId String       @map("buyer_book_id") @db.ObjectId
+  buyerBookId String        @map("buyer_book_id") @db.ObjectId
 
   createdAt DateTime @default(now()) @map("created_at")
 
@@ -1857,7 +1869,7 @@ model ServiceSignup {
   role String? @map("role")
 
   /// صنف — متن آزاد (مثلاً تولیدکنندهٔ لبنیات)
-  guild String
+  guild        String
   /// نام کسب‌وکار — اختیاری از ۱۷-۱۱ (فرم سریع فقط صنف را الزامی می‌دارد)
   businessName String @default("") @map("business_name")
 
@@ -1897,25 +1909,25 @@ model AffiliateProfile {
 
   // ── snapshot قرارداد (تغییر تنظیمات ادمین این مقادیر را عوض نمی‌کند) ──
   /// درصد سهم بازاریاب از پرداخت مستقیم دعوت‌شده‌ها (پیش‌فرض ۵۰)
-  level1Percent Int @default(50) @map("level1_percent")
+  level1Percent            Int      @default(50) @map("level1_percent")
   /// درصد اضافه مدیر از فروش مشتریان زیرمجموعه‌ها (پیش‌فرض ۱۰)
-  level2Percent Int @default(10) @map("level2_percent")
+  level2Percent            Int      @default(10) @map("level2_percent")
   /// تا چند سال از پرداخت هر مشتری سهم تعلق می‌گیرد
-  commissionYears Int @default(2) @map("commission_years")
+  commissionYears          Int      @default(2) @map("commission_years")
   /// تیک ادمین: خرید بسته مشمول کمیسیون است (پیش‌فرض روشن)
-  commissionOnPackage Boolean @default(true) @map("commission_on_package")
+  commissionOnPackage      Boolean  @default(true) @map("commission_on_package")
   /// تیک ادمین: شارژ کیف پول مشمول کمیسیون است (پیش‌فرض خاموش)
-  commissionOnWalletCharge Boolean @default(false) @map("commission_on_wallet_charge")
+  commissionOnWalletCharge Boolean  @default(false) @map("commission_on_wallet_charge")
   contractAcceptedAt       DateTime @map("contract_accepted_at")
 
   /// مدیرِ این بازاریاب (سطح ۲) — کاربری که با لینک مدیر ثبت‌نام و بازاریاب شده.
   /// ⚠️ self-relation مونگو: NoAction الزامی است؛ جداسازی در لایه سرویس.
-  parentManagerId String?           @map("parent_manager_id") @db.ObjectId
-  parentManager   AffiliateProfile? @relation("AffiliateSubMarketers", fields: [parentManagerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  parentManagerId String?            @map("parent_manager_id") @db.ObjectId
+  parentManager   AffiliateProfile?  @relation("AffiliateSubMarketers", fields: [parentManagerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   subMarketers    AffiliateProfile[] @relation("AffiliateSubMarketers")
 
   /// ادمین می‌تواند بازاریاب را غیرفعال کند (حذف نرم)
-  isActive  Boolean @default(true) @map("is_active")
+  isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -1929,8 +1941,8 @@ model AffiliateProfile {
 /// هر ردیف = یک کمیسیون — با «تایید پرداخت مشتری» به کیف پول واریز می‌شود
 /// (paidAt=null یعنی فیش هنوز تایید نشده؛ سهم در وضعیت «در انتظار» است)
 model AffiliateEarning {
-  id          String @id @default(auto()) @map("_id") @db.ObjectId
-  affiliateId String @map("affiliate_id") @db.ObjectId
+  id          String           @id @default(auto()) @map("_id") @db.ObjectId
+  affiliateId String           @map("affiliate_id") @db.ObjectId
   affiliate   AffiliateProfile @relation("AffiliateEarnings", fields: [affiliateId], references: [id], onDelete: Cascade)
 
   /// مشتری که پرداخت را انجام داده (دعوت‌شده‌ی بازاریاب)
@@ -1938,11 +1950,11 @@ model AffiliateEarning {
   payer   User   @relation("AffiliatePayer", fields: [payerId], references: [id], onDelete: Cascade)
 
   /// PACKAGE (خرید بسته/ارتقا عضویت) | WALLET (شارژ کیف پول)
-  source String
+  source        String
   /// «بسته ویژه — یک‌ماهه» / «شارژ کیف پول» — ادمین می‌بیند مشتری بابت چه چیزی پرداخته
-  sourceTitle  String @map("source_title")
+  sourceTitle   String  @map("source_title")
   /// مبلغ پرداخت مشتری (تومان)
-  paymentAmount Int   @map("payment_amount")
+  paymentAmount Int     @map("payment_amount")
   /// درصد اعمال‌شده از snapshot قرارداد بازاریاب
   percent       Int
   /// کمیسیون واریزی (paymentAmount × percent)
@@ -1954,7 +1966,7 @@ model AffiliateEarning {
 
   /// زمان واریز به کیف پول — null یعنی فیش هنوز تایید نشده
   paidAt    DateTime?
-  createdAt DateTime @default(now()) @map("created_at")
+  createdAt DateTime  @default(now()) @map("created_at")
 
   @@index([affiliateId, createdAt(sort: Desc)])
   @@index([payerId])
@@ -1962,12 +1974,12 @@ model AffiliateEarning {
 
 /// پیام‌رسانی ادمین ↔ بازاریاب
 model AffiliateMessage {
-  id          String @id @default(auto()) @map("_id") @db.ObjectId
-  affiliateId String @map("affiliate_id") @db.ObjectId
+  id          String           @id @default(auto()) @map("_id") @db.ObjectId
+  affiliateId String           @map("affiliate_id") @db.ObjectId
   affiliate   AffiliateProfile @relation("AffiliateMessages", fields: [affiliateId], references: [id], onDelete: Cascade)
 
   /// true = از ادمین | false = از بازاریاب
-  fromAdmin Boolean @default(true) @map("from_admin")
+  fromAdmin Boolean   @default(true) @map("from_admin")
   body      String
   readAt    DateTime? @map("read_at")
   createdAt DateTime  @default(now()) @map("created_at")
@@ -1988,7 +2000,7 @@ model AffiliateSetting {
   data Json
 
   /// کاربر ادمین آخرین ویرایش‌کننده — برای لاگ عملیات
-  updatedBy String? @map("updated_by") @db.ObjectId
+  updatedBy String?  @map("updated_by") @db.ObjectId
   updatedAt DateTime @updatedAt
 }
 
@@ -2002,26 +2014,26 @@ model AffiliateSetting {
 /// حساب ورودش (اختیاری) AdminUser با role=SUPPORTER است؛ لینک دعوتش با
 /// کد رفرال روی User همتایش (زیرمجموعه‌گیری و پاداش آینده).
 model CrmSupporter {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
-  name      String
+  id          String  @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
   /// شماره موبایل پشتیبان — یکتا؛ هم برای تماس‌های واقعی هم به‌عنوان username ورود
-  phone     String   @unique
+  phone       String  @unique
   /// AdminUser وصل به این پشتیبان (role=SUPPORTER) — ورود پنل CRM
   adminUserId String? @map("admin_user_id") @db.ObjectId
   /// User پشتیبان — برای کد رفرال/زیرمجموعه‌های لینک دعوت
-  userId    String?  @map("user_id") @db.ObjectId
+  userId      String? @map("user_id") @db.ObjectId
 
   /// گره‌های دستهٔ سپرده‌شده — id عددی تاکسونومی (ریشه یا هر زیرگروه؛
   /// ترکیبی و بدون محدودیت تعداد؛ دامنهٔ دید پشتیبان = اجتماع زیردرخت‌ها)
-  categoryIds Int[]  @map("category_ids")
+  categoryIds Int[] @map("category_ids")
 
   /// سهمیهٔ تماس جدید روزانه (کارتابل) — خواستهٔ مالک: حداقل ۳۰
-  dailyTarget Int     @default(30) @map("daily_target")
+  dailyTarget       Int     @default(30) @map("daily_target")
   /// سهم کارشناس از خرید بستهٔ زیرمجموعه‌ها (٪) — مدیر تعیین می‌کند (خواستهٔ مالک ۱-۱۲)
-  commissionPercent Int @default(10) @map("commission_percent")
-  isManager   Boolean @default(false) @map("is_manager")
-  isActive    Boolean @default(true) @map("is_active")
-  note        String?
+  commissionPercent Int     @default(10) @map("commission_percent")
+  isManager         Boolean @default(false) @map("is_manager")
+  isActive          Boolean @default(true) @map("is_active")
+  note              String?
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt
@@ -2033,44 +2045,44 @@ model CrmSupporter {
 /// snapshot هستند (هنگام شروع/سینک تازه می‌شوند) برای سورت/فیلتر سبک؛
 /// حقیقت زنده همیشه از User/Product خوانده می‌شود.
 model CrmLead {
-  id          String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId      String   @map("user_id") @db.ObjectId
+  id     String @id @default(auto()) @map("_id") @db.ObjectId
+  userId String @map("user_id") @db.ObjectId
   /// شماره موبایل کاربر هدف — یکتا (کلید شروع دعوت)
-  phone       String   @unique
+  phone  String @unique
 
   /// پشتیبانِ مالک فرایند (null = رهاشده/برگشتی به استخر)
-  supporterId String?  @map("supporter_id") @db.ObjectId
+  supporterId String? @map("supporter_id") @db.ObjectId
 
   /// قیف دعوت — فقط به جلو می‌رود مگر NO_ANSWER/OPTED_OUT:
   /// NEW → NO_ANSWER (جواب نداد — در «کاربران منتظر دعوت» می‌ماند تا دوباره تماس)
   /// → CALLED → AGREED → LINK_SENT → LOGGED_IN → IMPORTED → ACTIVE
   /// OPTED_OUT جدا است (درخواست خود کاربر: اکانت غیرفعال شد)
-  stage       String   @default("NEW")
+  stage          String    @default("NEW")
   stageChangedAt DateTime? @map("stage_changed_at")
 
   // ── snapshot (سینک/شروع تازه می‌کند) ──
-  adsCount        Int       @default(0) @map("ads_count")
+  adsCount          Int       @default(0) @map("ads_count")
   lastPriceUpdateAt DateTime? @map("last_price_update_at")
-  lastLoginAt     DateTime? @map("last_login_at")
-  provinceId      Int?
-  cityId          Int?
+  lastLoginAt       DateTime? @map("last_login_at")
+  provinceId        Int?
+  cityId            Int?
   /// دستهٔ اصلی کاربر (پرمصرف‌ترین دستهٔ آگهی‌هایش) — برای گزارش به تفکیک گروه
-  categoryId      Int?
+  categoryId        Int?
   /// امتیاز اهمیت ۰..۱۰۰ — تازگی آپدیت باسکول + تعداد آگهی + پرمیوم/احراز
-  score           Int       @default(0)
+  score             Int       @default(0)
   /// آخرین رویداد خودکار کاربر که سینک دید (login/import/price)
-  lastEventAt     DateTime? @map("last_event_at")
+  lastEventAt       DateTime? @map("last_event_at")
 
   /// پیامرسان‌های کاربر (خواستهٔ مالک ۱-۱۲ شب): در تماس می‌پرسیم «لینک را
   /// کجا بفرستم؟ روی چه پیامرسانی دارید؟» — چندتایی انتخاب می‌شود؛
   /// بعداً ارسال لیست غیر از پیامک از همین‌ها هم ممکن می‌شود.
   /// Json؟ برای سازگاری سند‌های قدیمی (null = پرسیده نشده) — بدون مهاجرت.
-  messengers     Json?
+  messengers Json?
 
   /// تیک «لینک ورود به پنل را برای کاربر ارسال کردم» (خواستهٔ مالک ۱-۱۲-۴):
   /// کارشناس فقط بعد از ارسالِ واقعی، تیک مدال ارسال لینک را می‌زند؛
   /// تب «وارد نشده» از همین مهر + مرحلهٔ LINK_SENT ساخته می‌شود.
-  linkSentAt      DateTime? @map("link_sent_at")
+  linkSentAt DateTime? @map("link_sent_at")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2083,7 +2095,7 @@ model CrmLead {
 
 /// یاداشت تایم‌لاین سرنخ — هم پشتیبان می‌نویسد هم سیستم (رویدادهای خودکار)
 model CrmLeadNote {
-  id String @id @default(auto()) @map("_id") @db.ObjectId
+  id     String @id @default(auto()) @map("_id") @db.ObjectId
   leadId String @map("lead_id") @db.ObjectId
 
   /// SUPPORTER | SYSTEM | MANAGER
@@ -2103,18 +2115,18 @@ model CrmLeadNote {
 
 /// تسک کارتابل پشتیبان — تا «انجام» شود همان‌جا می‌ماند (خواستهٔ مالک)
 model CrmTask {
-  id String @id @default(auto()) @map("_id") @db.ObjectId
-  leadId String @map("lead_id") @db.ObjectId
+  id          String  @id @default(auto()) @map("_id") @db.ObjectId
+  leadId      String  @map("lead_id") @db.ObjectId
   /// پشتیبان مالک تسک — null = تسک رهاشده (سرنخ به استخر برگشته)
   supporterId String? @map("supporter_id") @db.ObjectId
 
   /// FIRST_CALL | FOLLOWUP | TRAINING | PRICE | OTHER
-  type   String @default("FOLLOWUP")
+  type   String    @default("FOLLOWUP")
   title  String
   /// موعد — سررسی/امروز/آینده از همین فیلد جدا می‌شود
-  dueAt  DateTime @map("due_at")
+  dueAt  DateTime  @map("due_at")
   /// OPEN | DONE | CANCELED
-  status String @default("OPEN")
+  status String    @default("OPEN")
   doneAt DateTime? @map("done_at")
   /// نتیجه/متن خلاصهٔ هنگام انجام
   result String?
@@ -2128,15 +2140,15 @@ model CrmTask {
 
 /// اطلاع‌رسانی درون-CRM برای پشتیبان — «فلان کاربر وارد شد/قیمت آپدیت کرد»
 model CrmNotification {
-  id String @id @default(auto()) @map("_id") @db.ObjectId
-  supporterId String @map("supporter_id") @db.ObjectId
-  leadId String? @map("lead_id") @db.ObjectId
+  id          String  @id @default(auto()) @map("_id") @db.ObjectId
+  supporterId String  @map("supporter_id") @db.ObjectId
+  leadId      String? @map("lead_id") @db.ObjectId
 
   /// LOGIN | IMPORT | PRICE | STAGE | TASK_OVERDUE | LEAD_NEW
   /// | PRODUCTS_HIDDEN | PRODUCTS_VISIBLE (سوییچ «عدم نمایش محصولات» — خواستهٔ مالک ۱-۱۲)
-  type  String
-  title String
-  body  String?
+  type   String
+  title  String
+  body   String?
   readAt DateTime? @map("read_at")
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -2149,22 +2161,22 @@ model CrmNotification {
 /// با تأیید خرید بستهٔ هر زیرمجموعه، سهمِ درصدی کارشناس ثبت می‌شود و
 /// موجودی کیف پولش را بالا می‌برد (موجودی = جمع درآمدها − برداشت‌های تأییدشده).
 model CrmEarning {
-  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  id          String @id @default(auto()) @map("_id") @db.ObjectId
   /// کارشناس ذی‌نفع — CrmSupporter.id
-  supporterId  String   @map("supporter_id") @db.ObjectId
+  supporterId String @map("supporter_id") @db.ObjectId
   /// زیرمجموعه (خریدار بسته) — User.id
-  userId       String   @map("user_id") @db.ObjectId
+  userId      String @map("user_id") @db.ObjectId
 
   /// مبلغ پرداخت مشتری (تومان)
-  sourceAmount Int      @default(0) @map("source_amount")
+  sourceAmount Int @default(0) @map("source_amount")
   /// درصد اعمال‌شده از snapshot کارشناس در لحظهٔ خرید
-  percent      Int      @default(10)
+  percent      Int @default(10)
   /// سهم کارشناس (تومان) = sourceAmount × percent ÷ 100
-  amount       Int      @default(0)
+  amount       Int @default(0)
 
   /// عنوان پرداخت — «بسته ویژه — یک‌ماهه»
-  sourceTitle  String   @map("source_title")
-  createdAt    DateTime @default(now()) @map("created_at")
+  sourceTitle String   @map("source_title")
+  createdAt   DateTime @default(now()) @map("created_at")
 
   @@index([supporterId, createdAt])
   @@index([userId])
@@ -2174,24 +2186,23 @@ model CrmEarning {
 /// کارشناس درخواست می‌زند → ما کارت‌به‌کارت می‌کنیم و فیش را برایش می‌فرستیم
 /// → تأیید می‌کنیم → مبلغ از موجودی‌اش کم می‌شود (خواستهٔ مالک ۱-۱۲).
 model CrmWithdrawal {
-  id          String    @id @default(auto()) @map("_id") @db.ObjectId
-  supporterId String    @map("supporter_id") @db.ObjectId
+  id          String @id @default(auto()) @map("_id") @db.ObjectId
+  supporterId String @map("supporter_id") @db.ObjectId
 
   /// مبلغ درخواستی (تومان)
-  amount      Int
+  amount     Int
   /// pending | approved | rejected
-  status      String    @default("pending")
+  status     String    @default("pending")
   /// یاداشت مدیر — شماره پیگیری/توضیح کارت‌به‌کارت یا دلیل رد
-  note        String?
-  reviewedAt  DateTime? @map("reviewed_at")
-  reviewedBy  String?   @map("reviewed_by") @db.ObjectId
+  note       String?
+  reviewedAt DateTime? @map("reviewed_at")
+  reviewedBy String?   @map("reviewed_by") @db.ObjectId
 
-  createdAt   DateTime  @default(now()) @map("created_at")
+  createdAt DateTime @default(now()) @map("created_at")
 
   @@index([status, createdAt])
   @@index([supporterId, createdAt])
 }
-
 
 // ─── گزینه‌های پویای «سایر» (۲۳-۱۲ خواستهٔ مالک) ─────────────────────────────
 //
@@ -2208,11 +2219,11 @@ model CustomAttrOption {
   /// کلید v2 برگِ ثبت‌کننده — مثل agri.fruit.apple
   categoryKey String @map("category_key")
   /// کلید ویژگی — مثل pack / brand / ctype
-  attrKey String @map("attr_key")
+  attrKey     String @map("attr_key")
   /// متن خودِ فروشنده (نرمال‌شده: trim + فاصله‌های تکراری)
-  label String
+  label       String
   /// چند آگهی این مقدار را نوشته‌اند
-  count Int @default(1)
+  count       Int    @default(1)
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
@@ -2220,4 +2231,97 @@ model CustomAttrOption {
   @@unique([categoryKey, attrKey, label])
   @@index([categoryKey, attrKey, count])
   @@map("custom_attr_options")
+}
+
+// ─── کاتالوگ حرفه‌ای (۲۸-۱۲) — استعلام/پیش‌فاکتور دفتری کاتالوگ ──────────────
+//
+// حلقهٔ ارزش کاتالوگ برای فروشندهٔ عمده: خریدار از صفحهٔ عمومی کاتالوگ چند
+// کالا را با مقادیر دلخواه انتخاب و «استعلام» می‌فرستد (بدون واسطه، بدون
+// فرم‌های تکراری)؛ فروشنده در پنل با پیش‌فاکتور رسمی (اقلام + قیمت واحد +
+// هزینه حمل + شرایط پرداخت) پاسخ می‌دهد؛ خریدار تأیید یا درخواست اصلاح
+// می‌کند. ادامهٔ مذاکره در چت موجود (productId=null مستقیم) — هیچ پیام‌رسان
+// موازی ساخته نمی‌شود؛ هر رویداد چرخه یک پیام خودکار شفاف در همان گفتگو
+// می‌نشیند تا طرف مقابل هم‌زمان باخبر شود (push وب‌پوش هم می‌گیرد).
+// برای همهٔ کاربران بدون محدودیت (قاعدهٔ مالک ۲۸-۱۲: درخواست‌ها نامحدود).
+
+/// استعلام قیمت/پیش‌فاکتور — خریدار → فروشنده، چند قلم کالا
+model CatalogInquiry {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  /// فروشندهٔ صاحب کاتالوگ
+  sellerId String @map("seller_id") @db.ObjectId
+  seller   User   @relation("CatalogInquirySeller", fields: [sellerId], references: [id], onDelete: Cascade)
+  /// خریدارِ فرستنده
+  buyerId  String @map("buyer_id") @db.ObjectId
+  buyer    User   @relation("CatalogInquiryBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
+
+  /// یادداشت خریدار — نیاز خاص، زمان تحویل، شهر بار و…
+  note     String?
+  /// new | quoted | accepted | cancelled — چرخهٔ پاسخ
+  status   String  @default("new") @map("status")
+  /// گفتگوی مرتبط — با ارسال استعلام یافته/ساخته می‌شود؛ ادامهٔ مذاکره همان‌جاست
+  threadId String? @map("thread_id") @db.ObjectId
+
+  items    CatalogInquiryItem[]
+  /// پیش‌فاکتور فعال — تا پذیرش، بازصدور همان را بازنویسی می‌کند
+  proforma ProformaInvoice?
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([sellerId, status, createdAt(sort: Desc)])
+  @@index([buyerId, createdAt(sort: Desc)])
+}
+
+/// قلم استعلام — اسنپ‌شات نام/واحد در لحظهٔ ارسال؛ productId نال‌پذیر تا حذفِ
+/// بعديِ آگهی سابقهٔ خریدار/فروشنده را خراب نکند
+model CatalogInquiryItem {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  inquiryId String         @map("inquiry_id") @db.ObjectId
+  inquiry   CatalogInquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+
+  /// آگهی زمینه — نال = آگهی حذف‌شده (اسنپ‌شات نام می‌ماند)
+  productId   Int?
+  productName String @map("product_name")
+  /// واحد فروش اسنپ‌شات‌شده (کیلوگرم/تن/عدد/…)
+  unit        String
+  /// مقدار درخواستی خریدار (به همان واحد)
+  quantity    Int
+
+  @@index([inquiryId])
+}
+
+/// پیش‌فاکتور صدوریافتهٔ فروشنده در پاسخ استعلام — یک سند فعال روی هر
+/// استعلام؛ نسخه‌بندی با number (هر بازصدور پس از «درخواست اصلاح» یکی
+/// بالا می‌رود)؛ اقلام [{productName, unit, quantity, unitPrice}] ساختار
+/// ثابت Json دارند تا فروشنده بتواند مقدار/قیمت را نسبت به استعلام تنظیم کند.
+model ProformaInvoice {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  inquiryId String         @unique @map("inquiry_id") @db.ObjectId
+  inquiry   CatalogInquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+
+  items        Json
+  /// هزینه حمل (تومان) — ۰ = درج نشده/رایگان
+  shippingCost Int     @default(0) @map("shipping_cost")
+  /// اعتبار پیش‌فاکتور از لحظهٔ صدور (روز) — پیش‌فرض ۷
+  validDays    Int     @default(7) @map("valid_days")
+  /// شرایط پرداخت — متن آزاد (نقد، چک ۴۵ روزه، اعتباری و…)
+  paymentTerms String? @map("payment_terms")
+  /// یادداشت فروشنده روی سند
+  note         String?
+  /// sent | accepted | edit_requested
+  status       String  @default("sent")
+  /// پیام خریدار هنگام درخواست اصلاح — چرا و چه چیزی
+  editNote     String? @map("edit_note")
+  /// شمارهٔ نسخهٔ سند — ۱ = اولین پیش‌فاکتور، ۲ = بازصدور بعد از اصلاح…
+  number       Int     @default(1)
+
+  quotedAt   DateTime? @map("quoted_at")
+  acceptedAt DateTime? @map("accepted_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt
+
+  @@index([inquiryId, status])
 }

@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsOptional, IsString, Length, MaxLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsOptional, IsString, Length, MaxLength, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 /** یک مخاطب گوشی — نام نمایشی + شماره (نرمال‌سازی سمت سرور) */
@@ -31,3 +31,45 @@ export class ContactIdDto {
   @Length(1, 40)
   id!: string;
 }
+
+// ─── دفتر مشتریان (۲۸-۱۲ «کاتالوگ حرفه‌ای») ─────────────────────────────
+
+/** POST /contacts/addCustomer — افزودن مشتری دستی (نام + شماره + یادداشت) */
+export class AddCustomerDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  name?: string;
+
+  @IsString()
+  @Length(1, 32)
+  phone!: string;
+
+  /** یادداشت فروشنده — محل تحویل، شرایط خاص و… */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+/** POST /contacts/updateCustomer — ویرایش نام/یادداشت مشتری */
+export class UpdateCustomerDto extends ContactIdDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+/** POST /contacts/setCustomerFlag — برداشتن/گذاشتن نشان مشتری روی مخاطب */
+export class SetCustomerFlagDto extends ContactIdDto {
+  @IsBoolean()
+  isCustomer!: boolean;
+}
+
+/** POST /contacts/importCustomers — لود مخاطبین گوشی با نشان مشتری (Picker) */
+export class ImportCustomersDto extends ImportContactsDto {}

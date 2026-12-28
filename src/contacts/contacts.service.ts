@@ -16,6 +16,24 @@ export interface ContactDto {
   memberAvatarUrl: string | null;
 }
 
+/** ردیف دفتر مشتریان (۲۸-۱۲) — مخاطبِ نشان‌شده + سوابق تعامل لحظه‌ای */
+export interface CustomerDto {
+  id: string;
+  name: string | null;
+  phone: string;
+  /** یادداشت فروشنده — محل تحویل، شرایط خاص و… */
+  note: string | null;
+  /** عضو آیمچ است (تطبیق شماره) — بدون رضایتش تماس/چت نمایش نمی‌شود */
+  isMember: boolean;
+  memberUserName: string | null;
+  memberFirstName: string | null;
+  memberLastName: string | null;
+  memberAvatarUrl: string | null;
+  /** استعلام‌های دریافتی من از این مشتری */
+  inquiriesCount: number;
+  lastInquiryAt: string | null;
+}
+
 /**
  * ─── مخاطبین گوشی (۴-۱۱) ────────────────────────────────────────────────────
  * «ارسال به مخاطبین» — دکمهٔ فقط-موبایل جعبهٔ اشتراک: مخاطبین گوشی با
@@ -112,5 +130,170 @@ export class ContactsService {
     if (!c || c.userId !== user.id) throw AppError.notFound('مخاطب یافت نشد.');
     await this.prisma.contact.delete({ where: { id } });
     return { deleted: true };
+  }
+
+  // ─── دفتر مشتریان (۲۸-۱۲ «کاتالوگ حرفه‌ای») ────────────────────────────
+  // همان ردیف‌های Contact با نشان isCustomer — یک لیست تلفنی واحد که هم در
+  // «ارسال به مخاطبین» هم در دفتر مشتریان می‌نشیند. سوابق هر مشتری (استعلام/
+  // پیش‌فاکتور) از تطبیق شماره با User.phone در لحظهٔ خواندن ساخته می‌شود.
+
+  /** POST /contacts/listCustomers — دفتر مشتریان من + سوابق تعامل */
+  async listCustomers(user: AuthUser): Promise<{ items: CustomerDto[]; total: number }> {
+    const rows = await this.prisma.contact.findMany({
+      where: { userId: user.id, isCustomer: true },
+      orderBy: [{ createdAt: 'desc' }],
+      take: 200,
+    });
+    if (rows.length === 0) return { items: [], total: 0 };
+
+    // عضویت در آیمچ + سوابق استعلام — گروهی روی شماره‌ها
+    const members = await this.prisma.user.findMany({
+      where: { phone: { in: rows.map((r) => r.phone) } },
+      select: { id: true, phone: true, userName: true, firstName: true, lastName: true, avatarUrl: true, isActive: true },
+    });
+    const memberByPhone = new Map(members.filter((m) => m.isActive).map((m) => [m.phone, m]));
+
+    const memberIds = [...new Set([...memberByPhone.values()].map((m) => m.id))];
+    const inquiryGroups =
+      memberIds.length > 0
+        ? await this.prisma.catalogInquiry.groupBy({
+            by: ['buyerId'],
+            where: { sellerId: user.id, buyerId: { in: memberIds } },
+            _count: { _all: true },
+            _max: { createdAt: true },
+          })
+        : [];
+    const inquiryByBuyer = new Map(inquiryGroups.map((g) => [g.buyerId, g]));
+
+    const items: CustomerDto[] = rows.map((r) => {
+      const m = memberByPhone.get(r.phone);
+      const inq = m ? inquiryByBuyer.get(m.id) : undefined;
+      return {
+        id: r.id,
+        name: r.name,
+        phone: r.phone,
+        note: r.note ?? null,
+        isMember: Boolean(m),
+        memberUserName: m?.userName ?? null,
+        memberFirstName: m?.firstName ?? null,
+        memberLastName: m?.lastName ?? null,
+        memberAvatarUrl: m?.avatarUrl ?? null,
+        inquiriesCount: inq?._count._all ?? 0,
+        lastInquiryAt: inq?._max.createdAt ? new Date(inq._max.createdAt).toISOString() : null,
+      };
+    });
+    return { items, total: items.length };
+  }
+
+  /** POST /contacts/addCustomer — افزودن مشتری دستی (upsert با نشان مشتری) */
+  async addCustomer(user: AuthUser, dto: { name?: string; phone: string; note?: string }): Promise<CustomerDto> {
+    const phone = ContactsService.normalizePhone(dto.phone);
+    if (!/^\d{4,24}$/.test(phone)) throw AppError.badRequest('شماره مشتری معتبر نیست.', 'BAD_PHONE');
+    const name = dto.name?.trim().slice(0, 80) || null;
+    const note = dto.note?.trim().slice(0, 500) || null;
+    const saved = await this.prisma.contact.upsert({
+      where: { userId_phone: { userId: user.id, phone } },
+      create: { userId: user.id, phone, name, note, isCustomer: true },
+      update: { isCustomer: true, ...(name ? { name } : {}), ...(note ? { note } : {}) },
+    });
+    return this.oneCustomer(saved);
+  }
+
+  /** POST /contacts/importCustomers — مخاطبین گزینش‌شدهٔ گوشی به‌عنوان مشتری */
+  async importCustomers(
+    user: AuthUser,
+    dto: { items: { name?: string; phone: string }[] },
+  ): Promise<{ imported: number }> {
+    const byPhone = new Map<string, string | null>();
+    for (const it of dto.items) {
+      const phone = ContactsService.normalizePhone(it.phone);
+      if (!/^\d{4,24}$/.test(phone)) continue;
+      const name = it.name?.trim().slice(0, 80) || null;
+      if (!byPhone.has(phone) || (!byPhone.get(phone) && name)) byPhone.set(phone, name);
+    }
+    if (byPhone.size === 0) throw AppError.badRequest('مخاطب معتبری برای ذخیره ارسال نشد.', 'NO_VALID_CONTACTS');
+
+    let imported = 0;
+    for (const [phone, name] of byPhone) {
+      const existing = await this.prisma.contact.findUnique({
+        where: { userId_phone: { userId: user.id, phone } },
+        select: { id: true, name: true },
+      });
+      if (existing) {
+        await this.prisma.contact.update({
+          where: { id: existing.id },
+          data: {
+            isCustomer: true,
+            ...(name && !existing.name ? { name } : {}),
+          },
+        });
+      } else {
+        await this.prisma.contact.create({
+          data: { userId: user.id, phone, name, isCustomer: true },
+        });
+        imported++;
+      }
+    }
+    return { imported };
+  }
+
+  /** POST /contacts/updateCustomer — ویرایش نام/یادداشت */
+  async updateCustomer(
+    user: AuthUser,
+    id: string,
+    dto: { name?: string; note?: string },
+  ): Promise<CustomerDto> {
+    const c = await this.prisma.contact.findUnique({ where: { id }, select: { userId: true } });
+    if (!c || c.userId !== user.id) throw AppError.notFound('مشتری یافت نشد.');
+    const saved = await this.prisma.contact.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name.trim().slice(0, 80) || null } : {}),
+        ...(dto.note !== undefined ? { note: dto.note.trim().slice(0, 500) || null } : {}),
+      },
+    });
+    return this.oneCustomer(saved);
+  }
+
+  /** POST /contacts/setCustomerFlag — برداشتن نشان (مخاطب حذف نمی‌شود) */
+  async setCustomerFlag(user: AuthUser, id: string, isCustomer: boolean): Promise<{ isCustomer: boolean }> {
+    const c = await this.prisma.contact.findUnique({ where: { id }, select: { userId: true } });
+    if (!c || c.userId !== user.id) throw AppError.notFound('مخاطب یافت نشد.');
+    await this.prisma.contact.update({ where: { id }, data: { isCustomer } });
+    return { isCustomer };
+  }
+
+  /** یک رکورد Contact → CustomerDto با تطبیق لحظه‌ای عضویت/سوابق */
+  private async oneCustomer(
+    row: { id: string; userId: string; name: string | null; phone: string; note: string | null },
+  ): Promise<CustomerDto> {
+    const member = await this.prisma.user.findFirst({
+      where: { phone: row.phone, isActive: true },
+      select: { id: true, userName: true, firstName: true, lastName: true, avatarUrl: true },
+    });
+    let inquiriesCount = 0;
+    let lastInquiryAt: string | null = null;
+    if (member) {
+      const agg = await this.prisma.catalogInquiry.aggregate({
+        where: { sellerId: row.userId, buyerId: member.id },
+        _count: { _all: true },
+        _max: { createdAt: true },
+      });
+      inquiriesCount = agg._count._all;
+      lastInquiryAt = agg._max.createdAt ? new Date(agg._max.createdAt).toISOString() : null;
+    }
+    return {
+      id: row.id,
+      name: row.name,
+      phone: row.phone,
+      note: row.note,
+      isMember: Boolean(member),
+      memberUserName: member?.userName ?? null,
+      memberFirstName: member?.firstName ?? null,
+      memberLastName: member?.lastName ?? null,
+      memberAvatarUrl: member?.avatarUrl ?? null,
+      inquiriesCount,
+      lastInquiryAt,
+    };
   }
 }

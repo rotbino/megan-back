@@ -3,6 +3,7 @@ import { PrismaService } from '../common/prisma/prisma.module';
 import { CacheService } from '../common/cache/cache.module';
 import { AppError } from '../common/errors/app-error';
 import { LocationsService } from '../locations/locations.service';
+import type { AuthUser } from '../common/guards';
 import type { UpdateSettingsDto } from './dto';
 
 /** قاعدهٔ آیدی سفارشی کاتالوگ — عین استاب سندباکس و فرانت (مودال تنظیمات) */
@@ -70,6 +71,26 @@ interface CatalogRow {
   brandName: string | null;
   brandColor: string | null;
   brandIcon: string | null;
+}
+
+/** آمار کاتالوگ من (۲۸-۱۲) — خروجی getMyStats پنل فروشنده */
+export interface CatalogStatsDto {
+  views: {
+    /** کل بازدیدهای صفحهٔ کاتالوگ در ۳۰ روز (ping واقعی مرورگر) */
+    total30: number;
+    /** بینندهٔ یکتا — کاربر واردشده + نشست مهمان */
+    unique30: number;
+    /** سطل روزانه {"2026-12-28", count} — نمودار پنل */
+    daily: { day: string; count: number }[];
+  };
+  /** ذخیره‌کنندگان کاتالوگ (همیشه) */
+  savers: number;
+  /** استعلام‌های دریافتی + شمار جدید */
+  inquiries: { total: number; newCount: number };
+  /** پربازدیدترین کالاها ۳۰ روز */
+  topProducts: { productId: number; productName: string; slug: string | null; views: number }[];
+  /** آگهی‌های تأییدشدهٔ فعال من */
+  productCount: number;
 }
 
 /**
@@ -341,6 +362,90 @@ export class CatalogService {
         cityName: r.user.cityId != null ? (cityNames.get(r.user.cityId) ?? null) : null,
         savedAt: fmtDate(r.createdAt),
       })),
+    };
+  }
+
+  // ─── آمار کاتالوگ من (۲۸-۱۲ «کاتالوگ حرفه‌ای») — پنل فروشنده ────────────
+
+  /** بازدیدهای ۳۰ روز اخیر + ذخیره‌کنندگان + استعلام‌ها + پربازدیدهای کالا.
+   *  همهٔ داده‌ها از ردپاهای موجود می‌آیند: ActivityLog(catalog_view) از
+   *  ping صفحهٔ عمومی، ProductView از ping صفحهٔ آگهی، SavedCatalog از
+   *  دکمهٔ ذخیره و CatalogInquiry از سبد استعلام. برای همهٔ بسته‌ها. */
+  async getMyStats(user: AuthUser): Promise<CatalogStatsDto> {
+    const me = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { id: true, userName: true },
+    });
+    if (!me) throw AppError.notFound('کاربر یافت نشد.');
+
+    const since30 = new Date(Date.now() - 30 * 86_400_000);
+
+    // بازدیدهای کاتالوگ ۳۰ روز — سطل‌بندی روزانه در JS (چند صد سطر)
+    const viewRows = await this.prisma.activityLog.findMany({
+      where: { type: 'catalog_view', catalogUserName: me.userName, createdAt: { gte: since30 } },
+      select: { createdAt: true, userId: true, sessionId: true },
+      take: 5_000,
+    });
+    const buckets = new Map<string, number>();
+    const seenUsers = new Set<string>();
+    const seenGuests = new Set<string>();
+    for (const r of viewRows) {
+      const day = new Date(r.createdAt).toISOString().slice(0, 10);
+      buckets.set(day, (buckets.get(day) ?? 0) + 1);
+      if (r.userId) seenUsers.add(r.userId);
+      else if (r.sessionId) seenGuests.add(r.sessionId);
+    }
+    const daily = [...buckets.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([day, count]) => ({ day, count }));
+
+    // ذخیره‌کنندگان — ردیف کاتالوگ من (سازندهٔ lazy) + شمارش
+    const row = await this.prisma.userCatalog.findUnique({ where: { userId: me.id }, select: { id: true } });
+    const savers = row
+      ? await this.prisma.savedCatalog.count({ where: { catalogId: row.id } })
+      : 0;
+
+    // استعلام‌ها
+    const [inquiriesTotal, inquiriesNew] = await Promise.all([
+      this.prisma.catalogInquiry.count({ where: { sellerId: me.id } }),
+      this.prisma.catalogInquiry.count({ where: { sellerId: me.id, status: 'new' } }),
+    ]);
+
+    // پربازدیدترین کالاها ۳۰ روز — فقط آگهی‌های من
+    const myProducts = await this.prisma.product.findMany({
+      where: { userId: me.id, status: 'confirmed' },
+      select: { id: true, productName: true, slug: true },
+      take: 500,
+    });
+    const byId = new Map(myProducts.map((p) => [p.id, p]));
+    const groups =
+      myProducts.length > 0
+        ? await this.prisma.productView.groupBy({
+            by: ['productId'],
+            where: { productId: { in: myProducts.map((p) => p.id) }, createdAt: { gte: since30 } },
+            _count: { _all: true },
+          })
+        : [];
+    const topProducts = groups
+      .map((g) => ({
+        productId: g.productId,
+        productName: byId.get(g.productId)?.productName ?? 'کالا',
+        slug: byId.get(g.productId)?.slug ?? null,
+        views: g._count._all,
+      }))
+      .sort((a, b) => b.views - a.views)
+      .slice(0, 5);
+
+    return {
+      views: {
+        total30: viewRows.length,
+        unique30: seenUsers.size + seenGuests.size,
+        daily,
+      },
+      savers,
+      inquiries: { total: inquiriesTotal, newCount: inquiriesNew },
+      topProducts,
+      productCount: myProducts.length,
     };
   }
 

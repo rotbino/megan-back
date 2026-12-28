@@ -34,6 +34,16 @@ export class CatalogController {
     return ok(await this.catalog.getMySettings(user.id));
   }
 
+  // ─── آمار کاتالوگ من (۲۸-۱۲ «کاتالوگ حرفه‌ای») ─────────────────────────
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Post('getMyStats')
+  @ApiOperation({ summary: 'بازدید/ذخیره/استعلام/پربازدیدها — پنل «کاتالوگ من»؛ برای همه' })
+  async getMyStats(@CurrentUser() user: AuthUser) {
+    return ok(await this.catalog.getMyStats(user));
+  }
+
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @Post('updateSettings')

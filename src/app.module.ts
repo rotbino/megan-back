@@ -33,6 +33,7 @@ import { ActivityModule } from './activity/activity.module';
 import { FavoritesModule } from './favorites/favorites.module';
 import { ContactsModule } from './contacts/contacts.module';
 import { CatalogModule } from './catalog/catalog.module';
+import { InquiriesModule } from './inquiries/inquiries.module';
 import { BuyerBookModule } from './buyer-book/buyer-book.module';
 import { TasksModule } from './tasks/tasks.module';
 import { ServiceSignupsModule } from './service-signups/service-signups.module';
@@ -79,6 +80,7 @@ import { MarketingModule } from './marketing/marketing.module';
     FavoritesModule, // علاقه‌مندی‌ها — آگهی + فروشنده (۳۰-۱۰)
     ContactsModule, // مخاطبین گوشی — «ارسال به مخاطبین» (۴-۱۱)
     CatalogModule, // کاتالوگ محصول — صفحهٔ عمومی مستقل فروشنده (۱۰-۱۱)
+    InquiriesModule, // استعلام/پیش‌فاکتور کاتالوگ — حلقهٔ ارزش کاتالوگ حرفه‌ای (۲۸-۱۲)
     BuyerBookModule, // دفتر خرید — صفحهٔ عمومی خریدار /b/{bookId} + ذخیرهٔ فروشنده‌ها (۱۰-۱۱ دور ۵)
     TasksModule, // تسک‌های کاربر — کارهای مهم مانده برای زنگولهٔ اعلان (۱۱-۱۱ دور ۴)
     ServiceSignupsModule, // ثبت‌نام سرویس‌های تخصصی — ریتو/همخرید از /services (۱۱-۱۲)
