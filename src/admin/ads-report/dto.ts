@@ -203,9 +203,17 @@ export class GetCatalogListDto {
   @IsIn(['خریدار', 'فروشنده'])
   shippingPayer?: 'خریدار' | 'فروشنده';
 
+  /** (۳۰-۱۲ سلام‌تامین) حاشیه سود خریدار — کف درصد (۲ = از ۲٪ به بالا) */
   @IsOptional()
-  @IsIn(['related', 'newest', 'price-asc', 'price-desc', 'moq-asc', 'stock-desc'])
-  sort?: 'related' | 'newest' | 'price-asc' | 'price-desc' | 'moq-asc' | 'stock-desc';
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10_000)
+  profitMin?: number;
+
+  @IsOptional()
+  @IsIn(['related', 'newest', 'price-asc', 'price-desc', 'moq-asc', 'stock-desc', 'profit-desc'])
+  sort?: 'related' | 'newest' | 'price-asc' | 'price-desc' | 'moq-asc' | 'stock-desc' | 'profit-desc';
 
   @IsOptional()
   @Type(() => Number)

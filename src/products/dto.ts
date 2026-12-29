@@ -13,6 +13,21 @@ export class ProductFeatureDto {
   value!: string;
 }
 
+/** (۳۰-۱۲ سلام‌تامین) پلهٔ تخفیف خرید — [{min, percent}]؛ min = آستانهٔ مقدار
+ *  خرید به واحد عمده، percent = درصد تخفیف از کف قیمت (۱ تا ۹۰) */
+export class TieredDiscountDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  min!: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(90)
+  percent!: number;
+}
+
 /** ورودی getProductList — منطبق ProductQuery فرانت */
 export class GetProductListDto {
   /** slug یا نام دسته (مثل «پسته») — با تمام فرزندانش فیلتر می‌شود */
@@ -266,6 +281,37 @@ export class CreateProductDto {
   @Type(() => Boolean)
   @IsBoolean()
   commissionSale?: boolean;
+
+  /* ── (۳۰-۱۲ سلام‌تامین) اقتصاد واحد مصرف‌کننده — همه اختیاری؛ خالی = نامشخص ── */
+
+  /** هر واحد عمده چند واحد مصرف دارد؟ (جعبهٔ ۱۲ عددی → 12؛ فله → 1) */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100_000)
+  consumerUnitAmount?: number;
+
+  /** واحد مصرف‌کننده — عدد | کیلوگرم | گرم | لیتر | … */
+  @IsOptional()
+  @IsString()
+  @Length(1, 20)
+  consumerUnit?: string;
+
+  /** قیمت مصرف‌کننده — قیمت خردهٔ هر واحد مصرف (تومان)؛ ۰/خالی = اعلام‌نشده */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  consumerPrice?: number;
+
+  /** تخفیف پله‌ای خرید — حداکثر ۴ پله؛ سرویس مرتب/یکتا می‌کند */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(4)
+  @ValidateNested({ each: true })
+  @Type(() => TieredDiscountDto)
+  tieredDiscounts?: TieredDiscountDto[];
 
   /** URLهای عمومی حاصل از uploadImage (حداکثر ۴ عکس مثل پاسکال) */
   @IsOptional()

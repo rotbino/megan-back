@@ -160,6 +160,12 @@ export interface AdsReportRow {
   commission_sale?: boolean;
   /** (دور ۷) ویژگی‌های آزاد واقعی (باسکولی) — برچسب→مقدار */
   extra_attrs?: Record<string, string>;
+  /** (۳۰-۱۲ سلام‌تامین) اقتصاد واحد مصرف‌کننده — null = اعلام‌نشده */
+  consumer_unit_amount?: number | null;
+  consumer_unit?: string | null;
+  consumer_price?: number | null;
+  tiered_discounts?: Array<{ min: number; percent: number }> | null;
+  profit_percent?: number | null;
 }
 
 /** ردیف عمومی کاتالوگ v2 — بدون تلفن/وضعیت ادمین (صفحهٔ /product-filter) */
@@ -197,6 +203,14 @@ export interface PublicCatalogRow {
   /** (دور ۷) ویژگی‌های آزادِ واقعیِ آگهی (مثل «تعداد در بسته»ی باسکولی) —
    *  برچسب→مقدار؛ چیزی که در تاکسونومی تعریف نشده ولی از دیتای واقعی آمده */
   extra_attrs?: Record<string, string>;
+  /** (۳۰-۱۲ سلام‌تامین) اقتصاد واحد مصرف‌کننده — null = اعلام‌نشده */
+  consumer_unit_amount?: number | null;
+  consumer_unit?: string | null;
+  consumer_price?: number | null;
+  /** پله‌های تخفیف خرید — [{min, percent}] */
+  tiered_discounts?: Array<{ min: number; percent: number }> | null;
+  /** حاشیه سود خریدار (٪) — denorm؛ null = داده ناکافی */
+  profit_percent?: number | null;
 }
 
 /** (۲۸-۱۱ دور ۵) شمارش فیلترهای شرایط معامله — کنار هر گزینه، مثل بقیهٔ فاست‌ها */
@@ -230,6 +244,9 @@ export interface PublicCatalogFacets {
   moq: { min: number | null; max: number | null };
   /** (۲۸-۱۱ دور ۵) شرایط معامله */
   trade: PublicCatalogTradeFacets;
+  /** (۳۰-۱۲ سلام‌تامین) شمار آگهی‌های دارای حاشیه سود اعلام‌شده — بقیهٔ
+   *  فیلترها اعمال شده، خودِ فیلتر سود نه (الگوی شمارش زندهٔ فاست‌ها) */
+  profit: number;
 }
 
 /** واحد فروش پرتکرار گره — برچسب واحد در فیلتر حجم خرید از اینجا می‌آید؛
@@ -742,6 +759,10 @@ export class AdsReportService {
         ? await this.viewerLocation(viewerId)
         : null;
 
+    // (۳۰-۱۲ سلام‌تامین) حاشیه سود خریدار — کف درصد؛ ۰/منفی = بی‌فیلتر
+    const profitMin = dto.profitMin && dto.profitMin > 0 ? Math.min(dto.profitMin, 10_000) : undefined;
+    const profitSort = sortKey === 'profit-desc';
+
     // بازه‌ها — منفی/صفر = نامعتبر
     const priceMin = dto.priceMin && dto.priceMin > 0 ? dto.priceMin : undefined;
     const priceMax = dto.priceMax && dto.priceMax > 0 ? dto.priceMax : undefined;
@@ -752,6 +773,8 @@ export class AdsReportService {
       ...(priceMax != null ? [{ minSalePrice: { lte: priceMax } }] : []),
       ...(moqMin != null ? [{ minSaleAmount: { gte: moqMin } }] : []),
       ...(moqMax != null ? [{ minSaleAmount: { lte: moqMax } }] : []),
+      // (۳۰-۱۲) حاشیه سود — روی denorm؛ آگهی‌های بدون سود (null) کنار می‌روند
+      ...(profitMin != null ? [{ profitPercent: { gte: profitMin } }] : []),
     ];
 
     // «base» عمداً فاقد بازه‌ها و گاردهای سورت است: بازه‌ها در مسیر SQL به
@@ -801,6 +824,8 @@ export class AdsReportService {
           // (دور ۵/۷؛ ۲۹-۱۱) شرایط معامله — فیلتر/فاست در حافظه مثل بقیه
           sellerType: true, paymentTypes: true, hasAnalysis: true, shipping: true,
           shippingPayer: true, commissionSale: true,
+          consumerUnitAmount: true, consumerUnit: true, consumerPrice: true,
+          tieredDiscounts: true, profitPercent: true,
         },
       });
 
@@ -866,6 +891,7 @@ export class AdsReportService {
           commission?: boolean;
           analysis?: boolean;
           shipping?: boolean;
+          profit?: boolean;
         } = {},
       ): boolean => {
         if (!skip.loc) {
@@ -894,6 +920,11 @@ export class AdsReportService {
           trade.sellerTypes.length &&
           !trade.sellerTypes.includes(normSeller(c.sellerType) ?? '')
         ) {
+          return false;
+        }
+        // (۳۰-۱۲ سلام‌تامین) حاشیه سود — فیلتر درصدی روی denorm؛ آگهی‌های
+        // بدون سود (null) با فیلتر فعال کنار می‌روند
+        if (!skip.profit && profitMin != null && (c.profitPercent ?? -1) < profitMin) {
           return false;
         }
         // (دور ۷) سوییچ «پرداخت چکی» — آگهی باید چک سررسید را پذیرفته باشد
@@ -932,15 +963,16 @@ export class AdsReportService {
         priceMin != null ||
         priceMax != null ||
         moqMin != null ||
-        moqMax != null;
+        moqMax != null ||
+        profitMin != null;
       const listPartial = hasAttrFilters && list.length === 0
-        ? enriched.filter((c) => matchC(c, { attr: '*', price: true, moq: true, sellerType: true, cheque: true, commission: true, analysis: true, shipping: true }))
+        ? enriched.filter((c) => matchC(c, { attr: '*', price: true, moq: true, sellerType: true, cheque: true, commission: true, analysis: true, shipping: true, profit: true }))
         : [];
       const effectiveList = list.length > 0
         ? list
         : hasAttrFilters && listPartial.length > 0
           ? listPartial
-          : enriched.filter((c) => matchC(c, { attr: '*', price: true, moq: true, sellerType: true, cheque: true, commission: true, analysis: true, shipping: true }));
+          : enriched.filter((c) => matchC(c, { attr: '*', price: true, moq: true, sellerType: true, cheque: true, commission: true, analysis: true, shipping: true, profit: true }));
 
       total = effectiveList.length;
       // مطابق‌های کامل همیشه اول؛ بعد نیمه‌مطابق‌ها (با امتیاز attrHits نزولی)
@@ -1016,13 +1048,16 @@ export class AdsReportService {
       const shippingCount = enriched
         .filter((c) => matchC(c, { shipping: true }))
         .filter((c) => c.shipping).length;
-      // (۲۹-۱۱) هزینهٔ ارسال با خریدار/فروشنده — با بقیهٔ فیلترها جز خودشان
       const shippingBuyerCount = enriched
         .filter((c) => matchC(c, { shipping: true }))
         .filter((c) => c.shipping && c.shippingPayer === 'خریدار').length;
       const shippingSellerCount = enriched
         .filter((c) => matchC(c, { shipping: true }))
         .filter((c) => c.shipping && c.shippingPayer === 'فروشنده').length;
+      // (۳۰-۱۲) شمار آگهی‌های با حاشیه سود اعلام‌شده — بقیهٔ فیلترها جز خودِ سود
+      const profitCount = enriched
+        .filter((c) => matchC(c, { profit: true }))
+        .filter((c) => c.profitPercent != null).length;
 
       // بازهٔ واقعی قیمت/حجم در همین گره — پلیس‌هولدر فرم بازه در فرانت
       const boundsSet = enriched.filter((c) => matchC(c, { price: true, moq: true }));
@@ -1041,6 +1076,7 @@ export class AdsReportService {
           shippingBuyer: shippingBuyerCount,
           shippingSeller: shippingSellerCount,
         },
+        profit: profitCount,
         price: {
           min: priced.length ? Math.min(...priced) : null,
           max: priced.length ? Math.max(...priced) : null,
@@ -1061,6 +1097,8 @@ export class AdsReportService {
           ...tConds,
           ...(priceSort ? [{ minSalePrice: { gt: 0 } }] : []),
           ...(moqSort ? [{ minSaleAmount: { gt: 0 } }] : []),
+          // (۳۰-۱۲) سورت سود فقط بین آگهی‌های دارای حاشیه سود اعلام‌شده
+          ...(profitSort ? [{ profitPercent: { not: null } }] : []),
         ],
       };
 
@@ -1158,7 +1196,9 @@ export class AdsReportService {
             ? [{ minSalePrice: 'asc' }, { updatedAt: 'desc' }]
             : sortKey === 'price-desc'
               ? [{ minSalePrice: 'desc' }, { updatedAt: 'desc' }]
-              : sortKey === 'moq-asc'
+              : sortKey === 'profit-desc'
+                ? [{ profitPercent: 'desc' }, { updatedAt: 'desc' }]
+                : sortKey === 'moq-asc'
                 ? [{ minSaleAmount: 'asc' }, { updatedAt: 'desc' }]
                 : sortKey === 'stock-desc'
                   ? [{ stock: 'desc' }, { updatedAt: 'desc' }]
@@ -1193,6 +1233,7 @@ export class AdsReportService {
         shippingN,
         shippingBuyerN,
         shippingSellerN,
+        profitN,
       ] = await Promise.all([
           this.prisma.product.groupBy({ by: ['provinceId'], _count: { _all: true }, where: facetWhere }),
           this.prisma.product.groupBy({ by: ['cityId'], _count: { _all: true }, where: facetWhere }),
@@ -1262,6 +1303,17 @@ export class AdsReportService {
               AND: [...noLocation, ...rangeConds, ...tradeConds({ ...trade, shippingOnly: false }), { shipping: true, shippingPayer: 'فروشنده' }],
             },
           }),
+          // (۳۰-۱۲ سلام‌تامین) شمار آگهی‌های با حاشیه سود — بدون فیلتر خودِ سود
+          this.prisma.product.count({
+            where: {
+              AND: [
+                ...noLocation,
+                ...rangeConds.filter((w) => !('profitPercent' in w)),
+                ...tConds,
+                { profitPercent: { not: null } },
+              ],
+            },
+          }),
         ]);
       // groupBy ممکن است گروه null بیاورد (آگهی بی‌مکان) — locRows فیلترش می‌کند
       const provinceCount = new Map<number | null, number>();
@@ -1286,6 +1338,7 @@ export class AdsReportService {
           shippingBuyer: shippingBuyerN,
           shippingSeller: shippingSellerN,
         },
+        profit: profitN,
         price: {
           min: priceAgg._min.minSalePrice ?? null,
           max: priceAgg._max.minSalePrice ?? null,
@@ -1352,6 +1405,7 @@ export class AdsReportService {
       sh: dto.shippingOnly ?? false,
       sp: dto.shippingPayer ?? '',
       so: dto.sort ?? 'related',
+      pf: dto.profitMin ?? 0,
     })}`;
     return this.cache.wrap(key, { ttlMs: TTL.MINUTE, tags: ['products'] }, () =>
       this.getPublicList(dto),
@@ -1383,6 +1437,14 @@ export class AdsReportService {
         Number(liveLadder(b)) - Number(liveLadder(a)) ||
         Number(b.isElevated) - Number(a.isElevated) ||
         score(b) - score(a) ||
+        b.updatedAt.getTime() - a.updatedAt.getTime();
+    }
+    if (sortKey === 'profit-desc') {
+      return (
+        a: { profitPercent?: number | null; updatedAt: Date },
+        b: { profitPercent?: number | null; updatedAt: Date },
+      ) =>
+        (b.profitPercent ?? -1) - (a.profitPercent ?? -1) ||
         b.updatedAt.getTime() - a.updatedAt.getTime();
     }
     switch (sortKey) {
@@ -1530,6 +1592,7 @@ export class AdsReportService {
           shippingBuyer: 0,
           shippingSeller: 0,
         },
+        profit: 0,
       } satisfies PublicCatalogFacets,
       items: [] as PublicCatalogRow[],
     };
@@ -1545,6 +1608,8 @@ export class AdsReportService {
       sellerType?: string | null; paymentTypes?: string[]; hasAnalysis?: boolean; shipping?: boolean;
       shippingPayer?: string | null;
       commissionSale?: boolean;
+      consumerUnitAmount?: number | null; consumerUnit?: string | null; consumerPrice?: number | null;
+      tieredDiscounts?: unknown; profitPercent?: number | null;
     }>,
     withAttrs: boolean,
   ): Promise<PublicCatalogRow[]> {
@@ -1580,6 +1645,12 @@ export class AdsReportService {
       ...(r.shipping && r.shipping_payer ? { shipping_payer: r.shipping_payer } : {}),
       ...(r.commission_sale ? { commission_sale: true } : {}),
       ...(r.extra_attrs ? { extra_attrs: r.extra_attrs } : {}),
+      // (۳۰-۱۲ سلام‌تامین) اقتصاد واحد مصرف‌کننده — سود + پله‌ها برای کارت بازار
+      consumer_unit_amount: r.consumer_unit_amount ?? null,
+      consumer_unit: r.consumer_unit ?? null,
+      consumer_price: r.consumer_price ?? null,
+      tiered_discounts: r.tiered_discounts ?? null,
+      profit_percent: r.profit_percent ?? null,
     }));
   }
 
@@ -1593,6 +1664,8 @@ export class AdsReportService {
       sellerType?: string | null; paymentTypes?: string[]; hasAnalysis?: boolean; shipping?: boolean;
       shippingPayer?: string | null;
       commissionSale?: boolean;
+      consumerUnitAmount?: number | null; consumerUnit?: string | null; consumerPrice?: number | null;
+      tieredDiscounts?: unknown; profitPercent?: number | null;
     }>,
     withAttrs: boolean,
   ): Promise<AdsReportRow[]> {
@@ -1666,6 +1739,14 @@ export class AdsReportService {
           ? { shipping_payer: p.shippingPayer as 'خریدار' | 'فروشنده' }
           : {}),
         ...(p.commissionSale ? { commission_sale: true } : {}),
+        // (۳۰-۱۲ سلام‌تامین) اقتصاد واحد مصرف‌کننده — عبور مستقیم برای کارت/ادمین
+        consumer_unit_amount: p.consumerUnitAmount ?? null,
+        consumer_unit: p.consumerUnit ?? null,
+        consumer_price: p.consumerPrice ?? null,
+        tiered_discounts: Array.isArray(p.tieredDiscounts)
+          ? (p.tieredDiscounts as Array<{ min: number; percent: number }>)
+          : null,
+        profit_percent: p.profitPercent ?? null,
         // (دور ۷) ویژگی‌های آزادِ واقعی (باسکولی مثل «تعداد در بسته») — آن‌هایی
         // که به اتریبیوت تعریف‌شدهٔ همین گره نمی‌خورند، با برچسب خودشان
         // به کارت می‌آیند؛ مبنای دادهٔ واقعی نه ساختگی

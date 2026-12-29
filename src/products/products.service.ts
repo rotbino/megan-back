@@ -5,6 +5,7 @@ import { PrismaService } from '../common/prisma/prisma.module';
 import { CacheService, TTL } from '../common/cache/cache.module';
 import { AppError } from '../common/errors/app-error';
 import { buskolIdsForKey, isTaxonomyKey, v2KeyForBuskol, v2PathForKey } from '../common/taxonomy';
+import { computeProfitPercent, normalizeTiers, type TieredDiscount } from '../common/consumer-price';
 import { CategoriesService } from '../categories/categories.service';
 import { LocationsService } from '../locations/locations.service';
 import { UploadsService } from '../uploads/uploads.service';
@@ -211,6 +212,13 @@ export interface ProductDto {
   /** (۲۹-۱۱) هزینهٔ ارسال با چه کسی است؟ — فقط با shipping */
   shippingPayer?: 'خریدار' | 'فروشنده' | null;
   commissionSale?: boolean;
+  /** (۳۰-۱۲ سلام‌تامین) اقتصاد واحد مصرف‌کننده — null = اعلام‌نشده */
+  consumerUnitAmount?: number | null;
+  consumerUnit?: string | null;
+  consumerPrice?: number | null;
+  tieredDiscounts?: TieredDiscount[] | null;
+  /** denorm — حاشیه سود خریدار (٪)؛ فیلتر «حاشیه سود» در بازار */
+  profitPercent?: number | null;
 }
 
 /** قالب تاریخ پاسکال: «YYYY-MM-DD HH:mm:ss» */
@@ -897,6 +905,17 @@ export class ProductsService {
         shipping: dto.shipping ?? false,
         shippingPayer: dto.shipping ? (dto.shippingPayer ?? null) : null,
         commissionSale: dto.commissionSale ?? false,
+        // (۳۰-۱۲ سلام‌تامین) اقتصاد واحد مصرف‌کننده — همه اختیاری؛ پله‌ها
+        // مرتب/یکتا می‌شوند و حاشیه سود خریدار denorm همان لحظه حساب می‌شود
+        consumerUnitAmount: dto.consumerUnitAmount ?? null,
+        consumerUnit: dto.consumerUnit?.trim() || null,
+        consumerPrice: dto.consumerPrice && dto.consumerPrice > 0 ? dto.consumerPrice : null,
+        tieredDiscounts: (normalizeTiers(dto.tieredDiscounts) ?? null) as object | null,
+        profitPercent: computeProfitPercent(
+          dto.minSalePrice,
+          dto.consumerPrice,
+          dto.consumerUnitAmount,
+        ),
         status: 'pending',
         userId: user.id,
         // فروشنده ویژه = بسته فعال — denorm برای سورت لیست (۳۰-۱۰)
@@ -1368,6 +1387,17 @@ export class ProductsService {
         shipping: dto.shipping ?? false,
         shippingPayer: dto.shipping ? (dto.shippingPayer ?? null) : null,
         commissionSale: dto.commissionSale ?? false,
+        // (۳۰-۱۲ سلام‌تامین) اقتصاد واحد مصرف‌کننده — عین ثبت جدید؛ خالی =
+        // پاک‌شدن (فرم ویرایش کل مقادیر را می‌فرستد) و سود denorm تازه می‌شود
+        consumerUnitAmount: dto.consumerUnitAmount ?? null,
+        consumerUnit: dto.consumerUnit?.trim() || null,
+        consumerPrice: dto.consumerPrice && dto.consumerPrice > 0 ? dto.consumerPrice : null,
+        tieredDiscounts: (normalizeTiers(dto.tieredDiscounts) ?? null) as object | null,
+        profitPercent: computeProfitPercent(
+          dto.minSalePrice,
+          dto.consumerPrice,
+          dto.consumerUnitAmount,
+        ),
         // بدون تایید مجدد (خواسته مالک ۴-۱۱): وضعیت فعلی می‌ماند؛ فقط ردشده
         // برای بازبینیِ اصلاحات به «در انتظار» می‌رود
         status: p.status === 'rejected' ? 'pending' : p.status,
@@ -1453,6 +1483,16 @@ export class ProductsService {
           // اعتبار به‌تنهایی پنجره را باز/بسته می‌کند ولی مهر را جابه‌جا نمی‌کند
           priceValidityDays: nextValidity,
           ...(it.minSalePrice !== p.minSalePrice ? { priceUpdatedAt: new Date() } : {}),
+          // (۳۰-۱۲) قیمت عوض شد ⇒ سود خریدار denorm دوباره حساب شود
+          ...(it.minSalePrice !== p.minSalePrice
+            ? {
+                profitPercent: computeProfitPercent(
+                  it.minSalePrice,
+                  p.consumerPrice,
+                  p.consumerUnitAmount,
+                ),
+              }
+            : {}),
         },
       });
       updated++;
@@ -1502,6 +1542,16 @@ export class ProductsService {
         // تطابق/نردبانِ مشابه‌ها برگرداند — دکمهٔ «آپدیت با همین قیمت» مدال
         // هم همین مسیر را با قیمت دست‌نخورده صدا می‌زند
         priceUpdatedAt: new Date(),
+        // (۳۰-۱۲) قیمت عوض شد ⇒ سود خریدار denorm دوباره حساب شود
+        ...(priceChanged
+          ? {
+              profitPercent: computeProfitPercent(
+                dto.minSalePrice,
+                p.consumerPrice,
+                p.consumerUnitAmount,
+              ),
+            }
+          : {}),
       },
     });
 
@@ -1965,6 +2015,11 @@ export class ProductsService {
       shipping?: boolean;
       shippingPayer?: string | null;
       commissionSale?: boolean;
+      consumerUnitAmount?: number | null;
+      consumerUnit?: string | null;
+      consumerPrice?: number | null;
+      tieredDiscounts?: unknown;
+      profitPercent?: number | null;
       createdAt: Date;
       updatedAt: Date;
     },
@@ -2053,6 +2108,20 @@ export class ProductsService {
           ? p.shippingPayer
           : null,
       commissionSale: p.commissionSale === true,
+      // (۳۰-۱۲ سلام‌تامین) اقتصاد واحد مصرف‌کننده — null = اعلام‌نشده؛ سود
+      // denorm است ولی اگر فرم قدیمی مقدار نفرستاده باشد همین‌جا حساب می‌شود
+      consumerUnitAmount: p.consumerUnitAmount ?? null,
+      consumerUnit: p.consumerUnit ?? null,
+      consumerPrice: p.consumerPrice ?? null,
+      tieredDiscounts: normalizeTiers(
+        Array.isArray(p.tieredDiscounts)
+          ? (p.tieredDiscounts as Array<{ min: number; percent: number }>)
+          : null,
+      ),
+      profitPercent:
+        p.profitPercent != null
+          ? p.profitPercent
+          : computeProfitPercent(p.minSalePrice, p.consumerPrice, p.consumerUnitAmount),
       ...(p.status !== 'confirmed' ? { rejectionReasons } : {}),
     };
   }
