@@ -46,6 +46,16 @@ export class CatalogController {
 
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
+  @Post('getMyReportActors')
+  @ApiOperation({
+    summary: 'فاعلان گزارش کاتالوگ (بازدید/ذخیره با نام و تاریخ) — فقط بستهٔ فعال؛ locked=true برای بقیه',
+  })
+  async getMyReportActors(@CurrentUser() user: AuthUser) {
+    return ok(await this.catalog.getMyReportActors(user));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @Post('updateSettings')
   @ApiOperation({ summary: 'ذخیرهٔ تنظیمات — فقط فیلدهای ارسالی عوض می‌شوند؛ آیدی تکراری 409' })
   async updateSettings(@CurrentUser() user: AuthUser, @Body() dto: UpdateSettingsDto) {

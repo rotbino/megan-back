@@ -626,8 +626,11 @@ export class ChatService {
     // همان‌جا ادغام می‌شود تا هر مخاطب فقط یک‌بار در لیست بیاید
     await this.healMyThreads(user.id);
 
+    // (۳۰-۱۲ خواستهٔ مالک) فقط مکالمه‌های دارای دست‌کم یک پیام — مکالمه‌ای که
+    // «فرم چت باز شد ولی چیزی نفرستاد» (startThread بدون sendMessage) در لیست
+    // پیام‌ها جایی ندارد؛ کاربر/ادمین فقط گفتگوهای واقعی را می‌بینند
     const threads = await this.prisma.chatThread.findMany({
-      where: { OR: [{ sellerId: user.id }, { buyerId: user.id }] },
+      where: { AND: [{ OR: [{ sellerId: user.id }, { buyerId: user.id }] }, { messages: { some: {} } }] },
       // مونگو: desc مقادیر null/missing را آخر می‌گذارد — دقیقاً سورت مطلوب
       orderBy: [{ lastMessageAt: 'desc' }, { updatedAt: 'desc' }],
       take: 100,

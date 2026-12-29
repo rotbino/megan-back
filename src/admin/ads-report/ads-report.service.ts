@@ -141,6 +141,8 @@ export interface AdsReportRow {
   min_sale_price: number;
   unit: string;
   is_ladder: boolean;
+  /** (۳۰-۱۲ خواستهٔ مالک) بج «فروشنده ویژه» روی کارت بازار — denorm بستهٔ فعال */
+  is_elevated: boolean;
   view_count: number;
   photo: string | null;
   created_at: Date;
@@ -177,6 +179,8 @@ export interface PublicCatalogRow {
   min_sale_price: number;
   unit: string;
   is_ladder: boolean;
+  /** (۳۰-۱۲ خواستهٔ مالک) بج «فروشنده ویژه» روی کارت بازار — denorm بستهٔ فعال */
+  is_elevated: boolean;
   view_count: number;
   photo: string | null;
   updated_at: Date;
@@ -1536,7 +1540,7 @@ export class AdsReportService {
     rows: Array<{
       id: number; productName: string; slug: string; status: string; categoryId: number; subCategoryId: number;
       provinceId: number | null; cityId: number | null; userId: string; stock: number; minSaleAmount: number;
-      minSalePrice: number; unit: string; isLadder: boolean; viewCount: number;
+      minSalePrice: number; unit: string; isLadder: boolean; isElevated: boolean; viewCount: number;
       createdAt: Date; updatedAt: Date;
       sellerType?: string | null; paymentTypes?: string[]; hasAnalysis?: boolean; shipping?: boolean;
       shippingPayer?: string | null;
@@ -1563,6 +1567,7 @@ export class AdsReportService {
       min_sale_price: r.min_sale_price,
       unit: r.unit,
       is_ladder: r.is_ladder,
+      is_elevated: r.is_elevated,
       view_count: r.view_count,
       photo: r.photo,
       updated_at: r.updated_at,
@@ -1583,7 +1588,7 @@ export class AdsReportService {
     rows: Array<{
       id: number; productName: string; slug: string; status: string; categoryId: number; subCategoryId: number;
       provinceId: number | null; cityId: number | null; userId: string; stock: number; minSaleAmount: number;
-      minSalePrice: number; unit: string; isLadder: boolean; viewCount: number;
+      minSalePrice: number; unit: string; isLadder: boolean; isElevated: boolean; viewCount: number;
       createdAt: Date; updatedAt: Date; features?: unknown;
       sellerType?: string | null; paymentTypes?: string[]; hasAnalysis?: boolean; shipping?: boolean;
       shippingPayer?: string | null;
@@ -1643,6 +1648,7 @@ export class AdsReportService {
         min_sale_price: p.minSalePrice,
         unit: p.unit,
         is_ladder: p.isLadder,
+        is_elevated: p.isElevated === true,
         view_count: p.viewCount,
         photo: photo?.thumbUrl ?? photo?.url ?? null,
         created_at: p.createdAt,

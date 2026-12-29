@@ -72,7 +72,10 @@ export class AdminChatsService {
     const filter = dto.filter ?? 'all';
     const s = dto.search?.trim();
 
+    // (۳۰-۱۲ خواستهٔ مالک) مکالمه‌های بدون هیچ پیامی (فرم چت باز شد و رها شد)
+    // در همهٔ حالت‌های لیست ادمین حذف می‌شوند — ادمین فقط گفتگوهای واقعی را می‌بیند
     const baseWhere = {
+      messages: { some: {} },
       ...(s
         ? {
             OR: [
@@ -232,7 +235,8 @@ export class AdminChatsService {
     startOfDay.setHours(0, 0, 0, 0);
 
     const [threads, withUnread, messagesTotal, messagesToday, recent] = await Promise.all([
-      this.prisma.chatThread.count(),
+      // (۳۰-۱۲) «مکالمات» = گفتگوهای واقعی — بدون ردیف‌های بی‌پیامِ رهاشده
+      this.prisma.chatThread.count({ where: { messages: { some: {} } } }),
       this.prisma.chatThread.count({ where: { messages: { some: { readAt: null } } } }),
       this.prisma.chatMessage.count(),
       this.prisma.chatMessage.count({ where: { createdAt: { gte: startOfDay } } }),

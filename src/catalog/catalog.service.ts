@@ -61,6 +61,32 @@ export interface CatalogSaverRowDto {
   savedAt: string;
 }
 
+/** ردیف بازدیدکنندهٔ کاتالوگ (۳۰-۱۲) — کاربر واردشده یا مهمان */
+export interface CatalogViewerRowDto {
+  /** مهمان = true و user=null؛ فرانت «مهمان» نشان می‌دهد */
+  guest: boolean;
+  user: {
+    id: string;
+    userName: string;
+    firstName: string;
+    lastName: string;
+    avatarUrl: string | null;
+    cityName: string | null;
+  } | null;
+  /** تاریخ/ساعت بازدید */
+  at: string;
+}
+
+/** خروجی getMyReportActors — فاعلان گزارش کاتالوگ (۳۰-۱۲ خواستهٔ مالک) */
+export interface CatalogActorsDto {
+  /** true = بستهٔ فعال ندارد — فرانت آپ‌سل «کاربران ویژه» نشان می‌دهد */
+  locked: boolean;
+  /** بازدیدهای اخیر (تا ۶۰ ردیف ۳۰ روز اخیر — ping واقعی صفحهٔ عمومی) */
+  viewers: CatalogViewerRowDto[];
+  /** ذخیره‌کنندگان (تا ۱۰۰ ردیف اخیر) */
+  savers: CatalogSaverRowDto[];
+}
+
 /** حداقل دیتای کاربر که حل تنظیمات نیاز دارد */
 interface UserBrief {
   id: string;
@@ -443,6 +469,78 @@ export class CatalogService {
       topProducts,
       productCount: myProducts.length,
     };
+  }
+
+  // ─── فاعلان گزارش کاتالوگ (۳۰-۱۲ خواستهٔ مالک) — پنل فروشنده ────────────
+
+  /**
+   * POST /catalog/getMyReportActors — «چه کسی؟» پشت شمارنده‌های گزارش:
+   * بازدیدکنندگان (با تاریخ/ساعت — کاربر واردشده با نام، مهمان با برچسب
+   * «مهمان») و ذخیره‌کنندگان. گیت بسته: فقط فروشندهٔ دارای بستهٔ فعال
+   * (activePakageType>0 و انقضای نرسیده) لیست را می‌بیند؛ بقیه locked=true
+   * می‌گیرند و فرانت آپ‌سل بسته‌ها را نشان می‌دهد.
+   */
+  async getMyReportActors(user: AuthUser): Promise<CatalogActorsDto> {
+    const me = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { id: true, userName: true, activePakageType: true, packageExpiresAt: true },
+    });
+    if (!me) throw AppError.notFound('کاربر یافت نشد.');
+
+    // گیت بسته (خواستهٔ مالک ۳۰-۱۲): فاعلان فقط برای کاربران ویژه
+    const hasPackage =
+      (me.activePakageType ?? 0) > 0 &&
+      !!me.packageExpiresAt &&
+      me.packageExpiresAt.getTime() > Date.now();
+    if (!hasPackage) return { locked: true, viewers: [], savers: [] };
+
+    const since30 = new Date(Date.now() - 30 * 86_400_000);
+
+    // بازدیدهای اخیر — ردپای ping صفحهٔ عمومی (ActivityLog.catalog_view)
+    const viewRows = await this.prisma.activityLog.findMany({
+      where: { type: 'catalog_view', catalogUserName: me.userName, createdAt: { gte: since30 } },
+      orderBy: { createdAt: 'desc' },
+      take: 60,
+      select: { userId: true, sessionId: true, createdAt: true },
+    });
+
+    // مشخصات بازدیدکنندگانِ واردشده — یک کوئری گروهی
+    const memberIds = [...new Set(viewRows.map((r) => r.userId).filter((u): u is string => u != null))];
+    const [members, avatarMap] = await Promise.all([
+      memberIds.length
+        ? this.prisma.user.findMany({
+            where: { id: { in: memberIds } },
+            select: { id: true, userName: true, firstName: true, lastName: true, cityId: true, isActive: true },
+          })
+        : Promise.resolve([]),
+      this.avatarMap(memberIds),
+    ]);
+    const memberMap = new Map(members.map((m) => [m.id, m]));
+    const cityMap = await this.cityNames(members.map((m) => m.cityId));
+
+    const viewers: CatalogViewerRowDto[] = viewRows.map((r) => {
+      const m = r.userId != null ? memberMap.get(r.userId) : undefined;
+      return {
+        guest: m == null,
+        user:
+          m && m.isActive !== false
+            ? {
+                id: m.id,
+                userName: m.userName,
+                firstName: m.firstName,
+                lastName: m.lastName,
+                avatarUrl: avatarMap.get(m.id) ?? null,
+                cityName: m.cityId != null ? (cityMap.get(m.cityId) ?? null) : null,
+              }
+            : null,
+        at: fmtDate(r.createdAt),
+      };
+    });
+
+    // ذخیره‌کنندگان — همان getSavers عمومی روی کاتالوگ خودم
+    const savers = await this.getSavers(me.userName);
+
+    return { locked: false, viewers, savers: savers.items };
   }
 
   // ─── خصوصی‌ها ────────────────────────────────────────────────────────
