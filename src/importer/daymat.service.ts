@@ -56,10 +56,12 @@ function imachDbName(): string {
   }
 }
 
-/** پایهٔ URL عمومی فایل‌های دیمت روی Arvan (تأییدشده با GET بدون اعتبارنه) */
+/** پایهٔ URL عمومی فایل‌های دیمت روی Arvan (تأییدشده با GET بدون اعتبارنه).
+ *  (۳۰-۱۲) دیگر به ARVAN_ENDPOINT نگاه نمی‌کند — آن متغیر از این پس متعلق
+ *  به باکت جدید imach (ذخیرهٔ دوگانهٔ storage.ts) است؛ دیمت روی باکت قدیمی
+ *  daymatfilles می‌نشیند و پایه‌اش سخت‌کد + متغیر اختصاصی DAYMAT_FILE_BASE. */
 function daymatFileBase(): string {
-  const ep = (process.env.ARVAN_ENDPOINT || 'https://daymatfilles.s3.ir-thr-at1.arvanstorage.ir').replace(/\/+$/, '');
-  return `${ep}/daymatfilles`;
+  return (process.env.DAYMAT_FILE_BASE || 'https://daymatfilles.s3.ir-thr-at1.arvanstorage.ir/daymatfilles').replace(/\/+$/, '');
 }
 
 /**

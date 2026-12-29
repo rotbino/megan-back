@@ -139,10 +139,38 @@ function makeLineSink(onLine) {
 
 /** رویداد پیشرفت — opts.onEvent سرویس پنل لوکال آن را به job تبدیل می‌کند */
 
+/** (۳۰-۱۲) مبدأ سایت از آدرس API — https://imach.ir/api → https://imach.ir
+ *  (export برای تست واحد پنل — استفادهٔ اصلی درون همین فایل است) */
+export function originOf(api) {
+  if (!api) return '';
+  try {
+    return new URL(api).origin;
+  } catch {
+    return String(api).replace(/\/+$/, '');
+  }
+}
+
+/** (۳۰-۱۲) قرارداد جدید جدول File: URLهای تازهٔ آپلودِ دوگانه «نسبی»‌اند
+ *  (/uploads/… — ذخیرهٔ دیسک+آروان در storage.ts)؛ برای دانلود باید با
+ *  مبدأ سایت مطلق شوند. URLهای مطلق (قدیمی/CDN خارجی) دست‌نخورده می‌مانند.
+ *  (export برای تست واحد پنل) */
+export function absoluteFileUrl(u, origin) {
+  if (!u) return u;
+  const s = String(u);
+  if (/^(https?:)?\/\//i.test(s) || /^data:|^blob:/i.test(s)) return u;
+  if (s.startsWith('/uploads/')) {
+    if (!origin) return u; // مبدأ نامعلوم — fetch خطا می‌دهد و در شمار خطاها دیده می‌شود
+    return `${origin.replace(/\/+$/, '')}${s}`;
+  }
+  return u;
+}
+
 /** تسک‌های دانلود از ردیف‌های جدول File — نام فیلدها در مونگو snake_case است
  *  (Prisma @map: storage_key/thumb_storage_key/thumb_url)؛ املای camelCase
- *  فقط بیمه است. ردیفِ بدون کلید ذخیره‌سازی (URL خارجی) کنار گذاشته می‌شود. */
-function collectFileTasks(rows, liveKeys) {
+ *  فقط بیمه است. ردیفِ بدون کلید ذخیره‌سازی (URL خارجی) کنار گذاشته می‌شود.
+ *  (۳۰-۱۲) url/thumb نسبت به origin مطلق می‌شوند (قرارداد نسبی جدید).
+ *  (export برای تست واحد پنل) */
+export function collectFileTasks(rows, liveKeys, origin = '') {
   const tasks = [];
   for (const r of rows) {
     const key = r.storage_key ?? r.storageKey;
@@ -150,11 +178,11 @@ function collectFileTasks(rows, liveKeys) {
     const thumbUrl = r.thumb_url ?? r.thumbUrl;
     if (key && r.url) {
       liveKeys.add(key);
-      tasks.push({ key, url: r.url, size: r.size });
+      tasks.push({ key, url: absoluteFileUrl(r.url, origin), size: r.size });
     }
     if (thumbKey && thumbUrl) {
       liveKeys.add(thumbKey);
-      tasks.push({ key: thumbKey, url: thumbUrl, size: null });
+      tasks.push({ key: thumbKey, url: absoluteFileUrl(thumbUrl, origin), size: null });
     }
   }
   return tasks;
@@ -375,7 +403,7 @@ export async function restoreBundle(bundlePath, opts = {}) {
           },
         )
         .toArray();
-      const tasks = collectFileTasks(rows, liveKeys);
+      const tasks = collectFileTasks(rows, liveKeys, originOf(o.api));
       emit({ ev: 'files', done: 0, total: tasks.length, errors: 0 });
       const queue = [...tasks];
       const worker = async () => {
@@ -476,6 +504,8 @@ export async function syncFilesOnly(opts = {}) {
     mongoUrl: opts.mongoUrl || process.env.LOCAL_MONGO_URL || 'mongodb://127.0.0.1:27017',
     dbName: opts.dbName || process.env.LOCAL_DB || null,
     uploadsDir: opts.uploadsDir || process.env.LOCAL_UPLOADS_DIR || './uploads',
+    // (۳۰-۱۲) مبدأ دانلود URLهای نسبی — همان آدرس API سرور
+    api: opts.api || process.env.IMCH_API_URL || null,
     pruneFiles: !!opts.pruneFiles,
     refreshSize: !!opts.refreshSize,
   };
@@ -507,7 +537,7 @@ export async function syncFilesOnly(opts = {}) {
       )
       .toArray();
     const liveKeys = new Set();
-    const tasks = collectFileTasks(rows, liveKeys);
+    const tasks = collectFileTasks(rows, liveKeys, originOf(o.api));
     let filesDone = 0;
     let filesErr = 0;
     emit({ ev: 'files', done: 0, total: tasks.length, errors: 0 });

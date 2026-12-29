@@ -239,7 +239,13 @@ async function bootstrap(): Promise<void> {
       `🚀 Megan API (Prisma + Fastify) → http://${env.HOST}:${env.PORT} | Swagger: /docs | پروفایل: ${profile}` +
         (isLocalProfile
           ? ` (DB: مونگوی لوکال | فایل‌ها: ${storage.UPLOAD_PATH} روی دیسک)`
-          : ` (DB: Atlas | فایل‌ها: ${storage.DRIVER === 'local' ? 'دیسک لوکال' : 'آروان'})`),
+          : ` (DB: پارس‌پک | فایل‌ها: ${
+              storage.DRIVER === 'local'
+                ? storage.DUAL_ARVAN
+                  ? 'دیسک پارس‌پک + آروان (دوگانه)'
+                  : 'دیسک لوکال'
+                : 'آروان'
+            })`),
     );
 }
 

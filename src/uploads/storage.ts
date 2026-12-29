@@ -262,9 +262,86 @@ class MirroredStorage implements StorageDriver {
   }
 }
 
+// ─── دوگانه: دیسک پارس‌پک + آروان (خواستهٔ مالک ۳۰-۱۲) ────────────────────────
+// «پارس‌پک فقط بک‌آپ نیست — با سوییچ IMAGE_SOURCE ممکن است روزی کامل به آن
+// برگردیم. پس هر تصویر تازه (آواتار ثبت‌نام، گالری آگهی، تعویض تصویر، پیوست
+// چت/پشتیبانی، ایمپورت) باید همان لحظه در هر دو باشد. اصل کار آروان است: تا
+// PUT آروان موفق نشود آپلود تمام نمی‌شود (سقف ۲۰ث + ۴ تلاش SDK) و به محض
+// موفقیت، ثبت آگهی ادامه می‌یابد؛ کپی دیسک پارس‌پک در همان لحظه «موازی»
+// نوشته می‌شود — چند میلی‌ثانیه است، چیزی به زمان پاسخ اضافه نمی‌کند و در
+// عوض تضمین می‌کند تصویر بلافاصله در هر دو مود نمایش (arvan|local) سالم
+// دیده شود. خطای دیسک هرگز آپلودِ سالم ابری را نمی‌شکند — هشدار سنگین
+// داده می‌شود تا دستِ ادمین برسد.»
+//
+// URL ذخیره‌شده «نسبی» است (/uploads/<key>) — همان قرارداد مهاجرت ۲۹-۱۲؛
+// سوییچر نمایش فرانت (IMAGE_SOURCE=arvan|local در src/lib/image-host.ts)
+// از این پس روی ردیف‌های تازه هم کار می‌کند. حذف/پاک‌سازی هر دو طرف را
+// می‌گیرد؛ urlToKey هر سه شکل (نسبی، مطلقِ دیسک، مطلقِ آروان) را می‌فهمد
+// تا پاک‌سازی ردیف‌های قدیمیِ بی-storageKey هم درست بماند.
+
+class DualStorage implements StorageDriver {
+  constructor(
+    private readonly disk: LocalStorage,
+    private readonly cloud: ArvanStorage,
+  ) {}
+
+  async put(key: string, body: Buffer, contentType: string, cacheControl?: string, mirrorBody?: Buffer): Promise<string> {
+    // دیسک پارس‌پک — موازی شروع می‌شود؛ mirrorBody (نسخهٔ بدون واترمارک،
+    // سیاست ۱۴-۱۱) اگر باشد همان روی دیسک می‌نشیند؛ خطا فقط هشدار است.
+    const diskPut = this.disk.put(key, mirrorBody ?? body, contentType).catch((err: Error) => {
+      console.error(`[storage] ⚠ کپی پارس‌پک «${key}» نتوانست روی دیسک بنشیند: ${err.message}`);
+      return null as string | null;
+    });
+    // آروان — اصلِ کار؛ شکستش یعنی کل آپلود شکست (کاربر دوباره تلاش می‌کند)
+    await this.cloud.put(key, body, contentType, cacheControl);
+    // چند میلی‌ثانیه — تا اینجا معمولاً تمام شده؛ فقط برای اطمینان صبر می‌کنیم
+    await diskPut;
+    return `/uploads/${key}`;
+  }
+
+  async delete(key: string): Promise<void> {
+    // «حذف بهترین‌حال» — هر دو طرف، بدون شکستن جریان اصلی
+    await this.cloud.delete(key).catch(() => undefined);
+    await this.disk.delete(key).catch(() => undefined);
+  }
+
+  urlToKey(url: string): string | null {
+    if (url.startsWith('/uploads/')) return url.slice('/uploads/'.length);
+    return this.disk.urlToKey(url) ?? this.cloud.urlToKey(url);
+  }
+
+  async deletePrefix(prefix: string): Promise<number> {
+    const cloud = await this.cloud.deletePrefix(prefix).catch(() => 0);
+    const disk = await this.disk.deletePrefix(prefix).catch(() => 0);
+    return Math.max(cloud, disk);
+  }
+}
+
+/** کلیدهای آروان کامل‌اند؟ — درست است دوگانه فعال شود، غلط است تک‌نسخه بماند. */
+function arvanConfigured(): boolean {
+  return !!(
+    storage.ARVAN_ENDPOINT &&
+    storage.ARVAN_ACCESS_KEY &&
+    storage.ARVAN_SECRET_KEY &&
+    storage.ARVAN_BUCKET_NAME
+  );
+}
+
 /** در بوت ساخته می‌شود؛ STORAGE_DRIVER=arvan بدون credentials فوری می‌شکند. */
 export function buildStorage(): StorageDriver {
-  if (storage.DRIVER === 'local') return new LocalStorage();
+  if (storage.DRIVER === 'local') {
+    const disk = new LocalStorage();
+    // (۳۰-۱۲) ذخیرهٔ دوگانهٔ دیسک+آروان روی درایور local — پیش‌فرض روشن؛
+    // کلیدهای ناقص فقط هشدار می‌دهند و آپلود تک‌نسخهٔ دیسکی ادامه می‌یابد.
+    if (storage.DUAL_ARVAN) {
+      if (arvanConfigured()) {
+        console.log('[storage] درایور دوگانه فعال: هر آپلود هم‌زمان روی دیسک پارس‌پک و باکت آروان می‌نشیند (URL نسبی /uploads).');
+        return new DualStorage(disk, new ArvanStorage());
+      }
+      console.warn('[storage] ⚠ STORAGE_DUAL_ARVAN روشن است ولی ARVAN_* ناقص است — آپلودها فقط روی دیسک می‌نشینند (فقط-پارس‌پک؛ نسخهٔ آروان مفقود!).');
+    }
+    return disk;
+  }
   const arvan = new ArvanStorage();
   // آینهٔ لوکال (پیش‌فرض روشن) — بایت‌ها هم روی آروان هم زیر UPLOAD_PATH
   return storage.MIRROR_LOCAL ? new MirroredStorage(arvan, new LocalStorage()) : arvan;
