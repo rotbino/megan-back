@@ -13,8 +13,11 @@ export class ProductFeatureDto {
   value!: string;
 }
 
-/** (۳۰-۱۲ سلام‌تامین) پلهٔ تخفیف خرید — [{min, percent}]؛ min = آستانهٔ مقدار
- *  خرید به واحد عمده، percent = درصد تخفیف از کف قیمت (۱ تا ۹۰) */
+/** (۳۰-۱۲ سلام‌تامین) پلهٔ تخفیف خرید — [{min, percent, price?}]؛ min = آستانهٔ
+ *  مقدار خرید به واحد عمده، percent = درصد تخفیف از کف قیمت (۱ تا ۹۰).
+ *  (۳۰-۱۲ بازنگری — ورودی دوگانهٔ فرم) price = قیمت دقیقِ پس از تخفیف هر
+ *  واحد عمده که فروشنده مستقیم وارد کرده (درصد از همان برداشت می‌شود)؛
+ *  نمایش به آن اولویت دارد تا خریدار همان عددِ قول‌داده‌شده را ببیند. */
 export class TieredDiscountDto {
   @Type(() => Number)
   @IsInt()
@@ -26,6 +29,12 @@ export class TieredDiscountDto {
   @Min(1)
   @Max(90)
   percent!: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  price?: number;
 }
 
 /** ورودی getProductList — منطبق ProductQuery فرانت */

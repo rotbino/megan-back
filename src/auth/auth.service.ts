@@ -21,6 +21,11 @@ const LOGIN_FAIL_LIMIT = 5;
 const LOGIN_FAIL_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_LOCK_MS = 15 * 60 * 1000;
 
+// (۳۰-۱۲ «لاگین تلگرامی») پنجرهٔ مهلت استفادهٔ مجدد از رفرش‌توکنِ تازه‌چرخیده —
+// تمدیدِ هم‌زمانِ چند تبِ همان مرورگر همه موفق می‌شوند؛ بیرون از پنجره همان
+// رفتار سخت‌گیرانهٔ قبل (رفرش‌توکن دزدیده‌شده رد می‌شود)
+const REFRESH_REUSE_GRACE_MS = 90 * 1000;
+
 const sha256 = (input: string): string => createHash('sha256').update(input).digest('hex');
 
 // تولید یوزرنیم عمومی به utils مشترک رفت (src/common/user-name.ts) — ثبت‌نام و
@@ -53,8 +58,17 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     try {
       const now = new Date();
       await this.prisma.otpCode.deleteMany({ where: { expiresAt: { lt: now } } });
+      // (۳۰-۱۲ «لاگین تلگرامی») رفرش‌توکنِ revoked فقط بعد از پنجرهٔ مهلتِ
+      // استفادهٔ مجدد (+۱ دقیقه حاشیه) پاک می‌شود — داخل پنجره ممکن است تبِ
+      // دوم همان توکن را تمدید بخواهد؛ حذفِ زودهنگام همان لاگ‌اوتِ ناخواسته
+      // بود. منقضی‌ها مثل قبل آزادانه پاک می‌شوند.
       await this.prisma.refreshToken.deleteMany({
-        where: { OR: [{ expiresAt: { lt: now } }, { revokedAt: { not: null } }] },
+        where: {
+          OR: [
+            { expiresAt: { lt: now } },
+            { revokedAt: { lt: new Date(now.getTime() - REFRESH_REUSE_GRACE_MS - 60_000) } },
+          ],
+        },
       });
     } catch {
       /* reaper هرگز نباید کاربر را بیدار کند */
@@ -678,20 +692,38 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     return { isNewUser, accessToken, refreshToken };
   }
 
-  /** POST /auth/refreshToken — چرخشی: توکن جدید صادر و قبلی باطل می‌شود */
+  /**
+   * POST /auth/refreshToken — چرخشی: توکن جدید صادر و قبلی باطل می‌شود.
+   *
+   * (۳۰-۱۲ بازنگری مالک — «لاگین تلگرامی») پنجرهٔ مهلت استفادهٔ مجدد:
+   * دو تبِ بازِ همان مرورگر ممکن است هم‌زمان هر دو با «یک» رفرش‌توکن تمدید
+   * بخواهند؛ بدون مهلت، دومی رد می‌شد و چون localStorage مشترک است، خروجِ
+   * دومی «هر دو» تب را بیرون می‌انداخت — ریشهٔ واقعی «با هر بیلد همه
+   * لاگ‌اوت شدند» (رفرش‌ها بعد از ری‌استارت سرور هم‌زمان شلیک می‌شدند).
+   * حالا استفادهٔ مجدد تا ۹۰ ثانیه پس از چرخش هم جفتِ تازه می‌گیرد؛ ردیفِ
+   * قبلی revoked می‌ماند و reaper طبق روال پاکش می‌کند. خارج از پنجره =
+   * همان خطای قبلی (توکن دزدیده‌شده هنوز رد می‌شود).
+   */
   async refreshToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
     const tokenHash = sha256(refreshToken);
     const row = await this.prisma.refreshToken.findUnique({ where: { tokenHash } });
+    const now = new Date();
 
-    if (!row || row.revokedAt || row.expiresAt < new Date()) {
+    if (!row || row.expiresAt < now) {
       throw AppError.unauthorized('نشست شما منقضی شده است؛ دوباره وارد شوید.');
     }
-
-    // باطل‌سازی توکن فعلی + صدور جفت جدید (چرخشی)
-    await this.prisma.refreshToken.update({
-      where: { id: row.id },
-      data: { revokedAt: new Date() },
-    });
+    if (row.revokedAt) {
+      const withinGrace = now.getTime() - row.revokedAt.getTime() <= REFRESH_REUSE_GRACE_MS;
+      if (!withinGrace) {
+        throw AppError.unauthorized('نشست شما منقضی شده است؛ دوباره وارد شوید.');
+      }
+      // داخل پنجرهٔ مهلت: تمدید هم‌زمانِ تب دوم — رد نمی‌شود؛ ردیف همان revoked می‌ماند
+    } else {
+      await this.prisma.refreshToken.update({
+        where: { id: row.id },
+        data: { revokedAt: now },
+      });
+    }
     const user = await this.prisma.user.findUnique({ where: { id: row.userId } });
     if (!user) throw AppError.unauthorized('حساب کاربری یافت نشد.');
     // غیرفعال‌شدن کاربر (A3) — نشست‌های باز هم باید بمیرند

@@ -906,15 +906,22 @@ export class ProductsService {
         shippingPayer: dto.shipping ? (dto.shippingPayer ?? null) : null,
         commissionSale: dto.commissionSale ?? false,
         // (۳۰-۱۲ سلام‌تامین) اقتصاد واحد مصرف‌کننده — همه اختیاری؛ پله‌ها
-        // مرتب/یکتا می‌شوند و حاشیه سود خریدار denorm همان لحظه حساب می‌شود
-        consumerUnitAmount: dto.consumerUnitAmount ?? null,
+        // مرتب/یکتا می‌شوند و حاشیه سود خریدار denorm همان لحظه حساب می‌شود.
+        // (۳۰-۱۲ بازنگری — کادر هوشمند) واحد مصرف = واحد عمده ⇒ نسبت ۱ (تضمین
+        // سمت سرور: «تعداد کیلوگرم در کیلوگرم» از هیچ کلاینتی عبور نمی‌کند)
+        consumerUnitAmount:
+          (dto.consumerUnit?.trim() || sub.unit || 'کیلوگرم') === (sub.unit || 'کیلوگرم')
+            ? 1
+            : (dto.consumerUnitAmount ?? null),
         consumerUnit: dto.consumerUnit?.trim() || null,
         consumerPrice: dto.consumerPrice && dto.consumerPrice > 0 ? dto.consumerPrice : null,
-        tieredDiscounts: (normalizeTiers(dto.tieredDiscounts) ?? null) as object | null,
+        tieredDiscounts: (normalizeTiers(dto.tieredDiscounts, dto.minSalePrice) ?? null) as object | null,
         profitPercent: computeProfitPercent(
           dto.minSalePrice,
           dto.consumerPrice,
-          dto.consumerUnitAmount,
+          (dto.consumerUnit?.trim() || sub.unit || 'کیلوگرم') === (sub.unit || 'کیلوگرم')
+            ? 1
+            : dto.consumerUnitAmount,
         ),
         status: 'pending',
         userId: user.id,
@@ -1388,15 +1395,21 @@ export class ProductsService {
         shippingPayer: dto.shipping ? (dto.shippingPayer ?? null) : null,
         commissionSale: dto.commissionSale ?? false,
         // (۳۰-۱۲ سلام‌تامین) اقتصاد واحد مصرف‌کننده — عین ثبت جدید؛ خالی =
-        // پاک‌شدن (فرم ویرایش کل مقادیر را می‌فرستد) و سود denorm تازه می‌شود
-        consumerUnitAmount: dto.consumerUnitAmount ?? null,
+        // پاک‌شدن (فرم ویرایش کل مقادیر را می‌فرستد) و سود denorm تازه می‌شود.
+        // (۳۰-۱۲ بازنگری) واحد مصرف = واحد عمده ⇒ نسبت ۱ (تضمین سمت سرور)
+        consumerUnitAmount:
+          (dto.consumerUnit?.trim() || sub.unit || 'کیلوگرم') === (sub.unit || 'کیلوگرم')
+            ? 1
+            : (dto.consumerUnitAmount ?? null),
         consumerUnit: dto.consumerUnit?.trim() || null,
         consumerPrice: dto.consumerPrice && dto.consumerPrice > 0 ? dto.consumerPrice : null,
-        tieredDiscounts: (normalizeTiers(dto.tieredDiscounts) ?? null) as object | null,
+        tieredDiscounts: (normalizeTiers(dto.tieredDiscounts, dto.minSalePrice) ?? null) as object | null,
         profitPercent: computeProfitPercent(
           dto.minSalePrice,
           dto.consumerPrice,
-          dto.consumerUnitAmount,
+          (dto.consumerUnit?.trim() || sub.unit || 'کیلوگرم') === (sub.unit || 'کیلوگرم')
+            ? 1
+            : dto.consumerUnitAmount,
         ),
         // بدون تایید مجدد (خواسته مالک ۴-۱۱): وضعیت فعلی می‌ماند؛ فقط ردشده
         // برای بازبینیِ اصلاحات به «در انتظار» می‌رود
@@ -2115,8 +2128,9 @@ export class ProductsService {
       consumerPrice: p.consumerPrice ?? null,
       tieredDiscounts: normalizeTiers(
         Array.isArray(p.tieredDiscounts)
-          ? (p.tieredDiscounts as Array<{ min: number; percent: number }>)
+          ? (p.tieredDiscounts as Array<{ min: number; percent: number; price?: number }>)
           : null,
+        p.minSalePrice,
       ),
       profitPercent:
         p.profitPercent != null

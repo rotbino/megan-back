@@ -112,9 +112,14 @@ export const env = Object.freeze({
   NODE_ENV: process.env.NODE_ENV || 'development',
   DATABASE_URL,
   JWT_SECRET: required('JWT_SECRET', process.env.JWT_SECRET, 16),
-  /** «7d» | «15m» | «3600» — عمر توکن دسترسی */
-  JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
-  REFRESH_TOKEN_TTL_DAYS: num('REFRESH_TOKEN_TTL_DAYS', process.env.REFRESH_TOKEN_TTL_DAYS, 30),
+  /** «30d» | «15m» | «3600» — عمر توکن دسترسی. (۳۰-۱۲ بازنگری مالک —
+   *  «لاگین تلگرامی»: با هر بیلد/ری‌استارت کسی نباید دوباره لاگین کند؛
+   *  توکن دسترسی از این پس ۳۰ روز است و رفرشِ سُرخورد ۳۶۵ روزه پشتش است —
+   *  کاربر تا خودش «خروج» نزند لاگین می‌ماند. ابطالِ فوری هم از طریق
+   *  sessions_revoked_at و رفرش‌توکن‌های DB لحظه‌ای است (ری‌استارت بی‌اثر) */
+  JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '30d',
+  /** عمر رفرش‌توکن (روز) — با هر تمدید دوباره ۳۶۵ روز می‌شود (سُرخورد) */
+  REFRESH_TOKEN_TTL_DAYS: num('REFRESH_TOKEN_TTL_DAYS', process.env.REFRESH_TOKEN_TTL_DAYS, 365),
   CORS_ORIGINS: process.env.CORS_ORIGINS || '*',
   // سندباکس/توسعه روشن؛ در پروداکشن به‌جز با opt-in صریح خاموش (B11)
   SWAGGER_ENABLED: bool(process.env.SWAGGER_ENABLED, process.env.NODE_ENV !== 'production'),

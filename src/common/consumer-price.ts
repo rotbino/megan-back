@@ -19,6 +19,10 @@ export interface TieredDiscount {
   min: number;
   /** درصد تخفیف از کف قیمت (۱ تا ۹۰) */
   percent: number;
+  /** (۳۰-۱۲ بازنگری — ورودی دوگانه) قیمت دقیقِ پس از تخفیف هر واحد عمده؛
+   *  اختیاری — فقط وقتی فروشنده قیمت را مستقیم وارد کرده؛ نمایش به آن
+   *  اولویت دارد (خریدار همان عددِ قول‌داده‌شده را می‌بیند) */
+  price?: number;
 }
 
 /**
@@ -41,24 +45,33 @@ export function computeProfitPercent(
 }
 
 /** پله‌های تخفیف پاک‌شده — مرتب بر اساس min صعودی، min یکتا، سقف ۴ پله.
- *  ورودی خراب (غیرعددی/منفی) دور ریخته می‌شود؛ خالی ⇒ null (بدون تخفیف). */
+ *  ورودی خراب (غیرعددی/منفی) دور ریخته می‌شود؛ خالی ⇒ null (بدون تخفیف).
+ *  (۳۰-۱۲ بازنگری) قیمتِ پس از تخفیف همراه پله نگه داشته می‌شود؛ اگر فرم
+ *  فقط قیمت فرستاده باشد و کف قیمت (basePrice) هم معلوم باشد، درصد از همان
+ *  برداشت می‌شود — نتیجهٔ ورودی دوگانهٔ فرم («یکی را بزن، اونیکی حساب شود»). */
 export function normalizeTiers(
-  tiers: Array<{ min: number; percent: number }> | null | undefined,
+  tiers: Array<{ min: number; percent: number; price?: number }> | null | undefined,
+  basePrice?: number | null,
 ): TieredDiscount[] | null {
   if (!Array.isArray(tiers) || tiers.length === 0) return null;
-  const byMin = new Map<number, number>();
+  const byMin = new Map<number, TieredDiscount>();
   for (const t of tiers) {
-    if (!t || !Number.isFinite(t.min) || !Number.isFinite(t.percent)) continue;
-    const min = Math.floor(t.min);
-    const percent = Math.floor(t.percent);
-    if (min < 1 || percent < 1 || percent > 90) continue;
-    // min تکراری → بزرگ‌ترین درصد می‌ماند
-    byMin.set(min, Math.max(byMin.get(min) ?? 0, percent));
+    if (!t) continue;
+    const min = Math.floor(Number(t.min));
+    if (!Number.isFinite(min) || min < 1) continue;
+    let percent = Math.floor(Number(t.percent));
+    const price = Math.floor(Number(t.price));
+    const hasPrice = Number.isFinite(price) && price >= 1;
+    if ((!Number.isFinite(percent) || percent < 1 || percent > 90) && hasPrice && basePrice && basePrice > 0) {
+      percent = Math.round((1 - price / basePrice) * 100);
+    }
+    if (percent < 1 || percent > 90) continue;
+    const prev = byMin.get(min);
+    if (!prev || percent > prev.percent) {
+      byMin.set(min, { min, percent, ...(hasPrice ? { price } : {}) });
+    }
   }
-  const list = [...byMin.entries()]
-    .map(([min, percent]) => ({ min, percent }))
-    .sort((a, b) => a.min - b.min)
-    .slice(0, 4);
+  const list = [...byMin.values()].sort((a, b) => a.min - b.min).slice(0, 4);
   return list.length > 0 ? list : null;
 }
 
