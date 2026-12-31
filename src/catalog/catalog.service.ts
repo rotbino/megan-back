@@ -287,6 +287,8 @@ export class CatalogService {
     });
     if (existing) {
       await this.prisma.savedCatalog.delete({ where: { id: existing.id } });
+      // شبکهٔ فروشنده (ذخیره‌کنندگان) عوض شد — لیست/آمار همکاران فروش را نو کن
+      this.cache.invalidateTag('sales-partners');
       return { saved: false };
     }
 
@@ -298,6 +300,9 @@ export class CatalogService {
       );
     }
     await this.prisma.savedCatalog.create({ data: { userId, catalogId: catalog.id } });
+    // ذخیرهٔ کاتالوگ = عضو شدن در شبکهٔ خریداران فروشنده (نقش همکار فروش،
+    // ۳۱-۱۲) — شمار اعضا آستانهٔ درج در لیست را جابه‌جا می‌کند؛ کش را بشکن
+    this.cache.invalidateTag('sales-partners');
     return { saved: true };
   }
 

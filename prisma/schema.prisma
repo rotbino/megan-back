@@ -238,6 +238,12 @@ model User {
   affiliateProfile      AffiliateProfile?   @relation("AffiliateMarketer")
   /// پرداخت‌هایی که این کاربر به‌عنوان مشتری انجام داده و کمیسیون تولید کرده
   affiliatePaidEarnings AffiliateEarning[]  @relation("AffiliatePayer")
+  /// پروفایل همکار فروش این کاربر (نقش جدید ۳۱-۱۲) — صاحب شبکهٔ خریداران
+  salesPartnerProfile      SalesPartnerProfile?    @relation("SalesPartnerOwner")
+  /// پیشنهادهای همکاری که این کاربر (فروشنده) برای همکاران فرستاده
+  partnerProposalsSent     SalesPartnerProposal[]  @relation("SalesPartnerProposalSeller")
+  /// پیشنهادهای همکاری که این کاربر (به‌عنوان همکار فروش) گرفته
+  partnerProposalsReceived SalesPartnerProposal[]  @relation("SalesPartnerProposalPartner")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -2345,4 +2351,64 @@ model ProformaInvoice {
   updatedAt  DateTime  @updatedAt
 
   @@index([inquiryId, status])
+}
+
+// ─── همکار فروش (۳۱-۱۲) ──────────────────────────────────────────────────────
+// نقش سوم آیمچ در کنار فروشنده و خریدار عمده: «صاحب شبکهٔ خریداران». همکار
+// فروش لزوماً کالای خودش را ندارد؛ دارایی‌اش شبکهٔ خریدارانی است که کاتالوگش
+// را ذخیره کرده‌اند (SavedCatalog — همان دکمهٔ «ذخیره کاتالوگ»؛ مفاهیم دنبال‌کردن
+// و ذخیره عمداً یکی‌اند — خواستهٔ مالک: بدون پیچیدگی جدید). فروشندگان پروفایل
+// او را می‌بینند و با پیشنهاد پورسانت (SalesPartnerProposal) برای رساندن کالا
+// به شبکه‌اش پیشنهاد همکاری می‌دهند. با رسیدن شبکه به حداقل
+// SALES_PARTNER_MIN_FOLLOWERS (۱۰) عضو، خودکار در لیست عمومی /partners می‌نشیند.
+
+/// پروفایل همکار فروش — یک رکورد به‌ازای هر کاربر (upsert با کلید یتا userId)
+model SalesPartnerProfile {
+  id     String @id @default(auto()) @map("_id") @db.ObjectId
+  user   User   @relation("SalesPartnerOwner", fields: [userId], references: [id], onDelete: Cascade)
+  userId String @unique @map("user_id") @db.ObjectId
+
+  /// حوزه‌های تخصصی / صنف‌های شبکه — متن آزاد (لوازم آرایشی، مواد غذایی، …)؛
+  /// خواستهٔ مالک: تایپی ساده با دکمهٔ + ، بدون دیکشنری اجباری
+  specialties String[]
+  /// شهرهای فعالیت — متن آزاد؛ خالی یعنی «سراسر کشور» (فیلتر استان سخت نه)
+  cities      String[]
+  /// معرفی خودِ همکار — شبکه، سابقه، شیوهٔ همکاری (اختیاری)
+  description String?
+
+  /// حذف نرم توسط ادمین (پیش‌دستی برای آینده) — لیست عمومی فقط فعال‌ها
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([isActive])
+}
+
+/// پیشنهاد همکاری فروشنده → همکار فروش؛ پورسانت در ازای عرضهٔ کالا به شبکه.
+/// یک پیشنهاد در انتظار (sent) به‌ازای هر فروشنده→همکار؛ پاسخ = قبول/رد.
+model SalesPartnerProposal {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  /// فروشندهٔ پیشنهاددهنده (صاحب کالا)
+  seller   User   @relation("SalesPartnerProposalSeller", fields: [sellerId], references: [id], onDelete: Cascade)
+  sellerId String @map("seller_id") @db.ObjectId
+  /// همکار فروش گیرنده
+  partner   User  @relation("SalesPartnerProposalPartner", fields: [partnerId], references: [id], onDelete: Cascade)
+  partnerId String @map("partner_id") @db.ObjectId
+
+  /// موضوع/کالای پیشنهاد (اختیاری) — «لوازم آرایشی»، «شوینده‌ها»، …
+  subject    String?
+  /// درصد پورسانت پیشنهادی (اختیاری، ۱ تا ۱۰۰)
+  commission Int?
+  /// متن پیشنهاد — شرایط، کالاها، انتظارات
+  message    String
+
+  /// sent | accepted | rejected
+  status      String    @default("sent") @map("status")
+  respondedAt DateTime? @map("responded_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@index([partnerId, status, createdAt(sort: Desc)])
+  @@index([sellerId, createdAt(sort: Desc)])
 }
