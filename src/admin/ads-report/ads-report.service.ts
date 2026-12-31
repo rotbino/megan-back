@@ -6,6 +6,7 @@ import { CategoriesService } from '../../categories/categories.service';
 import { LocationsService } from '../../locations/locations.service';
 import { UploadsService } from '../../uploads/uploads.service';
 import { AppError } from '../../common/errors/app-error';
+import { buildSearchPlan } from '../../common/search-fa';
 import { BUSKOL_TO_V2, BUSKOL_NAME_TO_V2 } from './buskol-map.generated';
 import {
   TAXONOMY_V2_ROOTS,
@@ -618,7 +619,12 @@ export class AdsReportService {
       ...(dto.cityId ? [{ cityId: dto.cityId }] : []),
     ];
     const s = (dto.search ?? '').trim();
-    if (s) base.push({ productName: { contains: s } });
+    // (۳۱-۱۲) جستجوی توکنی — همان موتور عمومی؛ ادمین هم عبارت‌های واقعی
+    // («قیمت کابل 3در 6 …») را پیدا می‌کند. بدون پلکانه — گزارش باید دقیق باشد.
+    if (s) {
+      const plan = buildSearchPlan(s);
+      if (plan.whereAll) base.push(plan.whereAll as Prisma.ProductWhereInput);
+    }
 
     // شرط گره — همه / نگاشت‌نشده / زیردرخت v2
     if (selection === 'unmapped') {
@@ -667,21 +673,26 @@ export class AdsReportService {
         .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
     } else {
       const listWhere: Prisma.ProductWhereInput = base.length ? { AND: base } : {};
-      const countsWhere: Prisma.ProductWhereInput = {
-        ...(dto.provinceId ? { provinceId: dto.provinceId } : {}),
-        ...(dto.cityId ? { cityId: dto.cityId } : {}),
-        ...(s ? { productName: { contains: s } } : {}),
+      const searchCond = s ? buildSearchPlan(s).whereAll : null;
+      // $and خالی در مونگو خطا است → فقط وقتی شرطی هست AND بسته می‌شود
+      const countConds: Prisma.ProductWhereInput[] = [
+        ...(dto.provinceId ? [{ provinceId: dto.provinceId }] : []),
+        ...(dto.cityId ? [{ cityId: dto.cityId }] : []),
+        ...(searchCond ? [searchCond as Prisma.ProductWhereInput] : []),
         ...(selection === 'unmapped'
-          ? { subCategoryId: { notIn: [...this.mappedBuskolIds] } }
+          ? [{ subCategoryId: { notIn: [...this.mappedBuskolIds] } }]
           : nodeKey
-            ? {
-                OR: [
-                  { subCategoryId: { in: this.keyToBuskolIds.get(nodeKey) ?? [] } },
-                  { categoryId: { in: this.keyToBuskolIds.get(nodeKey) ?? [] } },
-                ],
-              }
-            : {}),
-      };
+            ? [
+                {
+                  OR: [
+                    { subCategoryId: { in: this.keyToBuskolIds.get(nodeKey) ?? [] } },
+                    { categoryId: { in: this.keyToBuskolIds.get(nodeKey) ?? [] } },
+                  ],
+                },
+              ]
+            : []),
+      ];
+      const countsWhere: Prisma.ProductWhereInput = countConds.length ? { AND: countConds } : {};
 
       const byStatus = await this.prisma.product.groupBy({
         by: ['status'],
@@ -789,13 +800,44 @@ export class AdsReportService {
       ...(dto.cityId ? [{ cityId: dto.cityId }] : []),
     ];
     const s = (dto.search ?? '').trim();
-    if (s) base.push({ productName: { contains: s } });
 
     let nodeIds: number[] = [];
     if (nodeKey) {
       nodeIds = this.keyToBuskolIds.get(nodeKey) ?? [];
       if (nodeIds.length === 0) return this.emptyPublicList(page, perPage, nodeKey);
       base.push({ OR: [{ subCategoryId: { in: nodeIds } }, { categoryId: { in: nodeIds } }] });
+    }
+
+    if (s) {
+      // (۳۱-۱۲) موتور جستجوی توکنی — «قیمت کابل 3در 6 …» و «کابل ۳در۶» و
+      // جابه‌جایی واژه‌ها همه پیدا می‌شوند. پلکانی: L1 دقیق (AND همهٔ
+      // توکن‌ها)؛ اگر در همین گره/مکان صفر داد → L2 وسیع (OR توکن‌ها +
+      // دسته‌های هم‌واژه). شمارش پیش‌پردازنده یک count اضافه می‌کند؛ پاسخ
+      // مهمان پشت کش ۶۰ثانیه‌ای می‌نشیند. (بعد از شرط گره تا تصمیمِ
+      // پلکانه با فیلتر فعال گره/مکان گرفته شود)
+      const plan = buildSearchPlan(s);
+      if (plan.whereAll) {
+        let exact = true;
+        try {
+          exact = (await this.prisma.product.count({ where: { AND: [...base, plan.whereAll as Prisma.ProductWhereInput] } })) > 0;
+        } catch {
+          exact = true; // خطای گذرا → همان L1 دقیق
+        }
+        if (exact) {
+          base.push(plan.whereAll as Prisma.ProductWhereInput);
+        } else {
+          const catIds = await this.categories.searchCategoryIdsByTokens(plan.tokens, s);
+          const broad: Prisma.ProductWhereInput = {
+            OR: [
+              plan.whereAny as Prisma.ProductWhereInput,
+              ...(catIds.length > 0
+                ? [{ subCategoryId: { in: catIds } }, { categoryId: { in: catIds } }]
+                : []),
+            ],
+          };
+          base.push(broad);
+        }
+      }
     }
 
     const attrs = nodeKey ? await this.attrsWithCustomOptions(nodeKey) : [];

@@ -82,7 +82,7 @@ export class GetAdsReportDto {
 
   @IsOptional()
   @IsString()
-  @Length(2, 60)
+  @Length(2, 100)
   search?: string;
 
   /** فقط کلید/برچسب‌های تعریف‌شده در تاکسونومی قبول می‌شود (سرویس پاک‌سازی می‌کند) */
@@ -136,7 +136,7 @@ export class GetCatalogListDto {
 
   @IsOptional()
   @IsString()
-  @Length(2, 60)
+  @Length(2, 100)
   search?: string;
 
   /** فقط کلید/برچسب‌های تعریف‌شده در تاکسونومی قبول می‌شود (سرویس پاک‌سازی می‌کند) */

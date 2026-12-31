@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.module';
 import { CacheService, TTL } from '../common/cache/cache.module';
 import { buskolIdsForKey, isTaxonomyKey } from '../common/taxonomy';
+import { normalizeFa, tokenizeSearch } from '../common/search-fa';
 
 export interface CategoryNode {
   id: number;
@@ -157,15 +158,45 @@ export class CategoriesService {
   /**
    * id دسته‌هایی که نامشان عبارت جستجو را دارد — جایگزین جستجوی ستون denorm؛
    * از درخت کش‌شده، بدون کوئری اضافه.
+   * (۳۱-۱۲) توکنی شد: عبارت با نرمال‌سازی فارسی به توکن‌های معنادار شکسته
+   * می‌شود و دسته‌ای می‌خورد که نامش «هر» توکن را دارد — «قیمت کابل» حالا
+   * دستهٔ «کابل» را می‌گیرد (قبلاً عبارت-کامل هیچ‌وقت نمی‌خورد).
    */
   searchCategoryIds(q: string): Promise<number[]> {
-    return this.getNameMap().then((map) => {
-      const ids: number[] = [];
-      for (const node of map.values()) {
-        if (node.category_name.includes(q)) ids.push(node.id);
+    return this.searchCategoryIdsByTokens(tokenizeSearch(q), q);
+  }
+
+  /**
+   * (۳۱-۱۲) جستجوی دسته با توکن‌های از پیش ساخته — خروجی بر اساس تعداد
+   * توکن‌های خورده مرتب می‌شود (دسته‌ای که ۲ واژه از پرس‌وجو را دارد بالاتر
+   * از دسته‌ای که ۱ واژه دارد) و سقف ۸۰ id می‌گیرد تا OR مونگو سبز بماند.
+   * tokens خالی → فالبک عبارت خام.
+   */
+  async searchCategoryIdsByTokens(tokens: string[], raw?: string): Promise<number[]> {
+    const map = await this.getNameMap();
+    const hits: Array<{ id: number; score: number }> = [];
+    for (const node of map.values()) {
+      const name = normalizeFa(node.category_name);
+      if (!name) continue;
+      let score = 0;
+      for (const t of tokens) {
+        if (name.includes(t)) score++;
       }
-      return ids;
-    });
+      if (score > 0) hits.push({ id: node.id, score });
+    }
+    if (hits.length === 0 && raw) {
+      // توکنی نخورد — عبارت خام را مثل قبل امتحان کن (تطابق دقیق قدیمی)
+      const needle = raw.trim();
+      if (needle) {
+        for (const node of map.values()) {
+          if (node.category_name.includes(needle)) hits.push({ id: node.id, score: 1 });
+        }
+      }
+    }
+    return hits
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 80)
+      .map((h) => h.id);
   }
 
   private toDto(c: {

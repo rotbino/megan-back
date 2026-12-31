@@ -8,6 +8,7 @@ import { UploadsService } from '../uploads/uploads.service';
 import { ActiveUsersService } from '../common/active-users/active-users.module';
 import { buskolIdsForKey, isTaxonomyKey, v2KeyForBuskol, v2PathForKey } from '../common/taxonomy';
 import { isPriceExpired } from '../common/price-freshness';
+import { buildSearchPlan } from '../common/search-fa';
 import type { ProductDto } from '../products/products.service';
 import type { GetCityMarketProductsDto } from './dto';
 
@@ -92,22 +93,29 @@ export class CityMarketService {
           ];
         }
 
-        // جستجو — نام محصول + نام دسته (resolve از درخت کش‌شده)
+        // جستجو — (۳۱-۱۲) موتور توکنی مشابه getProductList
         const s = dto.s?.trim();
         if (s) {
-          const catIds = await this.categories.searchCategoryIds(s);
-          const textMatch: Prisma.ProductWhereInput[] = [
-            { productName: { contains: s } },
-            ...(catIds.length > 0
-              ? [{ subCategoryId: { in: catIds } }, { categoryId: { in: catIds } }]
-              : []),
-          ];
-          if (where.OR) {
-            const catFilter = where.OR;
-            where.AND = [{ OR: catFilter }, { OR: textMatch }];
-            delete where.OR;
-          } else {
-            where.OR = textMatch;
+          const plan = buildSearchPlan(s);
+          const catIds = plan.tokens.length
+            ? await this.categories.searchCategoryIdsByTokens(plan.tokens, s)
+            : [];
+          const textMatch: Prisma.ProductWhereInput[] = plan.whereAll
+            ? [
+                plan.whereAll as Prisma.ProductWhereInput,
+                ...(catIds.length > 0
+                  ? [{ subCategoryId: { in: catIds } }, { categoryId: { in: catIds } }]
+                  : []),
+              ]
+            : [];
+          if (textMatch.length > 0) {
+            if (where.OR) {
+              const catFilter = where.OR;
+              where.AND = [{ OR: catFilter }, { OR: textMatch }];
+              delete where.OR;
+            } else {
+              where.OR = textMatch;
+            }
           }
         }
 

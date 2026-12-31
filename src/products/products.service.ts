@@ -5,6 +5,7 @@ import { PrismaService } from '../common/prisma/prisma.module';
 import { CacheService, TTL } from '../common/cache/cache.module';
 import { AppError } from '../common/errors/app-error';
 import { buskolIdsForKey, isTaxonomyKey, v2KeyForBuskol, v2PathForKey } from '../common/taxonomy';
+import { buildSearchPlan, normalizeFa, tokenVariants } from '../common/search-fa';
 import { computeProfitPercent, normalizeTiers, type TieredDiscount } from '../common/consumer-price';
 import { CategoriesService } from '../categories/categories.service';
 import { LocationsService } from '../locations/locations.service';
@@ -313,23 +314,32 @@ export class ProductsService {
           }
         }
 
-        // جستجو — نام محصول + نام دسته (resolve از درخت کش‌شده، بدون ستون denorm)
+        // جستجو — (۳۱-۱۲) موتور توکنی: AND همهٔ واژه‌های معنادار روی نام +
+        // شاخهٔ دسته (نام دسته شامل هر توکن)؛ «قیمت/خرید/عمده» و ترتیب
+        // واژه‌ها دیگر تطابق را نمی‌کشند و رقم فارسی هم می‌خورد.
         const s = dto.s?.trim();
         if (s) {
-          const catIds = await this.categories.searchCategoryIds(s);
-          const textMatch: Prisma.ProductWhereInput[] = [
-            { productName: { contains: s } },
-            ...(catIds.length > 0
-              ? [{ subCategoryId: { in: catIds } }, { categoryId: { in: catIds } }]
-              : []),
-          ];
-          if (where.OR) {
-            // دسته + جستجو همزمان → AND داخلی
-            const catFilter = where.OR;
-            where.AND = [{ OR: catFilter }, { OR: textMatch }];
-            delete where.OR;
-          } else {
-            where.OR = textMatch;
+          const plan = buildSearchPlan(s);
+          const catIds = plan.tokens.length
+            ? await this.categories.searchCategoryIdsByTokens(plan.tokens, s)
+            : [];
+          const textMatch: Prisma.ProductWhereInput[] = plan.whereAll
+            ? [
+                plan.whereAll as Prisma.ProductWhereInput,
+                ...(catIds.length > 0
+                  ? [{ subCategoryId: { in: catIds } }, { categoryId: { in: catIds } }]
+                  : []),
+              ]
+            : [];
+          if (textMatch.length > 0) {
+            if (where.OR) {
+              // دسته + جستجو همزمان → AND داخلی
+              const catFilter = where.OR;
+              where.AND = [{ OR: catFilter }, { OR: textMatch }];
+              delete where.OR;
+            } else {
+              where.OR = textMatch;
+            }
           }
         }
 
@@ -538,7 +548,11 @@ export class ProductsService {
     };
 
     const s = dto.s?.trim();
-    if (s) where.productName = { contains: s };
+    if (s) {
+      // (۳۱-۱۲) موتور توکنی — عبارت‌های واقعی کاربر («قیمت سیب قرمز») پیدا می‌شوند
+      const plan = buildSearchPlan(s);
+      if (plan.whereAll) andParts.push(plan.whereAll as Prisma.ProductWhereInput);
+    }
     if (dto.provinceId) where.provinceId = dto.provinceId;
     if (dto.cityId) where.cityId = dto.cityId;
 
@@ -1921,32 +1935,62 @@ export class ProductsService {
 
   // ─── جستجو ──────────────────────────────────────────────────────────────────
 
-  /** POST /products/searchSuggestions — پیشنهاد زنده هدر (مثل پاسکال) */
+  /**
+   * POST /products/searchSuggestions — پیشنهاد زندهٔ هدر.
+   * (۳۱-۱۲) توکنی شد و پیشنهادها دیگر «ناپیدا» نیستند: قبلاً پیشنهاد
+   * «قیمت کابل 3در 6 …» ساخته می‌شد ولی جستجوی همان عبارت صفر نتیجه می‌داد
+   * (باگ مالک). حالا: نام‌ها با همان موتور توکنی جستجو می‌شوند؛ پیشوند
+   * «قیمت» توقفی است و جستجوی پیشنهاد دقیقاً همان آگهی را برمی‌گرداند.
+   * محصولات (پرمخاطب‌ترین‌ها) اول، بعد دسته‌های هم‌واژه — سقف ۶.
+   */
   async searchSuggestions(typedText: string): Promise<string[]> {
     const q = typedText.trim();
     if (!q) return [];
 
-    // دسته‌ها از کش + نام محصولات (پرمخاطب‌ترین‌ها)
+    const plan = buildSearchPlan(q);
+    // واریانت‌های همهٔ توکن‌ها برای تطبیق نام‌های نرمال‌نشده (رقم فارسی و…)
+    const forms = plan.tokens.flatMap((t) => tokenVariants(t));
+
     const [cats, prods] = await Promise.all([
       this.categories.getAllCategories(), // کش‌شده
       this.prisma.product.findMany({
-        where: { status: 'confirmed', ownerPaused: false, productName: { contains: q }, ...(await this.activeUsers.productVisibleUserWhere()) },
+        where: {
+          status: 'confirmed',
+          ownerPaused: false,
+          ...(await this.activeUsers.productVisibleUserWhere()),
+          ...(plan.whereAll as Prisma.ProductWhereInput | null),
+        },
         select: { productName: true, viewCount: true },
         orderBy: { viewCount: 'desc' },
         take: 8,
       }),
     ]);
 
-    const out = new Set<string>();
+    // خروجی: اول «قیمت {نام}»ها (اکنون خودشان قابل‌جستجویند)، بعد دسته‌ها
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const p of prods) {
+      const label = `قیمت ${p.productName}`;
+      if (!seen.has(label)) {
+        seen.add(label);
+        out.push(label);
+      }
+      if (out.length >= 4) break;
+    }
     const walk = (nodes: Array<{ category_name: string; children: unknown }>): void => {
       for (const n of nodes) {
-        if (n.category_name.includes(q)) out.add(n.category_name);
+        // دسته: نامش «هر» فرم/توکنی از پرس‌وجو را داشته باشد (اتوکامپلتِ آزاد)
+        if (forms.some((f) => normalizeFa(n.category_name).includes(f)) || n.category_name.includes(q)) {
+          if (!seen.has(n.category_name)) {
+            seen.add(n.category_name);
+            out.push(n.category_name);
+          }
+        }
         walk(n.children as Array<{ category_name: string; children: unknown }>);
       }
     };
     walk(cats as unknown as Array<{ category_name: string; children: unknown }>);
-    for (const p of prods) out.add(`قیمت ${p.productName}`);
-    return [...out].slice(0, 6);
+    return out.slice(0, 6);
   }
 
   // ─── داخلی ──────────────────────────────────────────────────────────────────
