@@ -1866,6 +1866,18 @@ export class ImporterService {
     return items;
   }
 
+  /**
+   * (۳۱-۱۲) عدد پاسکال → Int سالم. پاسکال گاهی اعداد دیوانه‌وار (قیمت/
+   * موجودی ۱۲رقمی با صفر اضافه) یا رشتهٔ عددی می‌دهد؛ ستون‌های آیمچ Int32
+   * هستند و بدون این سقف، یک رکورد خراب کلِ createMany یکجای ایمپورت را
+   * می‌شکند (همان خانوادهٔ خطای «Failed to convert 'JSON' to 'BSON'»).
+   */
+  private clampInt32(v: unknown): number {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return Math.min(Math.floor(n), 2_147_483_647);
+  }
+
   /** دادهٔ ساخت/آپدیت یک آگهی پاسکال — خروجی دو شیء آماده برای createMany/
    *  update (ثبت لیستی ۱۵-۱۱؛ الگوی scripts/seed-products.mjs) */
   private async buildProductData(
@@ -1924,9 +1936,9 @@ export class ImporterService {
         // آگهی بی‌مکان پاسکال → NULL مجاز (اسکیمای Int?)
         provinceId: m.province_id ?? null,
         cityId: m.city_id ?? null,
-        stock: m.stock ?? 0,
-        minSaleAmount: m.min_sale_amount ?? 0,
-        minSalePrice: m.min_sale_price ?? 0,
+        stock: this.clampInt32(m.stock),
+        minSaleAmount: this.clampInt32(m.min_sale_amount),
+        minSalePrice: this.clampInt32(m.min_sale_price),
         isElevated: m.is_elevated === 1,
         hasVideo: !!m.has_video,
         status: 'confirmed',
@@ -1947,9 +1959,9 @@ export class ImporterService {
         // آگهی بی‌مکان پاسکال → NULL مجاز (اسکیمای Int?)
         provinceId: m.province_id ?? null,
         cityId: m.city_id ?? null,
-        stock: m.stock ?? 0,
-        minSaleAmount: m.min_sale_amount ?? 0,
-        minSalePrice: m.min_sale_price ?? 0,
+        stock: this.clampInt32(m.stock),
+        minSaleAmount: this.clampInt32(m.min_sale_amount),
+        minSalePrice: this.clampInt32(m.min_sale_price),
         isElevated: m.is_elevated === 1,
         hasVideo: !!m.has_video,
         status: 'confirmed',

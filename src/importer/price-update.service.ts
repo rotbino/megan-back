@@ -89,6 +89,23 @@ function toCount(v: unknown, fallback = 0): number {
 /** Int32 صریح برای دستور خام — عدد لخت در EJSON double می‌شود */
 const int32 = (n: number) => ({ $numberInt: String(Math.floor(n)) });
 
+/**
+ * سقف Int32 — ستون‌های عددی آیمچ (stock/min_sale_price/min_sale_amount) در
+ * مونگو Int32 هستند و پاسکال گاهی اعداد دیوانه‌وار (مثلاً قیمت ۱۲رقمی با
+ * صفر اضافه) می‌دهد. $numberInt خارج از بازه در تبدیل JSON→BSON سمت
+ * موتور Prisma می‌ترکند و تا پیش از این «یک رکورد خراب، کل بچ ۵هزارتایی»
+ * را با Failed to convert 'JSON' to 'BSON' می‌کُشت (رفع ۳۱-۱۲).
+ */
+const INT32_MAX = 2_147_483_647;
+
+/** عدد امن پاسکال + پرچم نامعتبریِ خارج از بازهٔ Int32. کلمپ نمی‌کنیم —
+ *  قیمتِ قلابی روی سایت بدتر از قیمتِ قدیم است؛ رکورد رد می‌شود. */
+function toCount32(v: unknown, fallback = 0): { n: number; invalid: boolean } {
+  const x = Number(v);
+  if (Number.isFinite(x) && x > INT32_MAX) return { n: fallback, invalid: true };
+  return { n: toCount(x, fallback), invalid: false };
+}
+
 /** نرمال‌سازی شمارهٔ موبایل پاسکال → ۰۹xxxxxxxxx؛ ناقص → null */
 function normalizePhone(raw: unknown): string | null {
   if (raw === null || raw === undefined) return null;
@@ -157,6 +174,11 @@ export interface ScanResult {
   updated: number;
   /** در آیمچ بودند ولی هیچ تغییری نداشتند */
   unchanged: number;
+  /** ردشده به‌خاطر دادهٔ نامعتبر پاسکال (عدد خارج از بازهٔ Int32) — آپدیت
+   *  نشدند تا یک رکورد خراب کل بچ را نسوزاند (۳۱-۱۲) */
+  skipped: number;
+  /** idهای ردشده — حداکثر ۲۰تا برای نمایش به مالک */
+  skippedIds?: number[];
   /** در آیمچ نبودند (آگهی جدید پاسکال) */
   notInImach: number;
   /** کاربران یونیک دیده‌شده در این بچ */
@@ -300,6 +322,69 @@ export class PriceUpdateService {
   // ═══════════════════════════ اسکن: آپدیت + شناسایی ═══════════════════════════
 
   /**
+   * اجرای مقاوم دستور خام آپدیت قیمت (۳۱-۱۲): اول همهٔ statementها یک‌جا
+   * (رفت‌وبرگشت واحد — الگوی همیشگی)؛ اگر موتور Prisma در تبدیل JSON→BSON
+   * روی statementی گیر کرد، نصف می‌کنیم تا تک‌تک — رکورد خراب فقط خودش رد
+   * می‌شود (خواستهٔ مالک: «اگر فقط برای یه مورد پیش میاد ردش کنه») و آپدیت
+   * بقیه از دست نمی‌رود. آپدیت‌ها idempotent‌اند ($set مقدار تازه) — اجرای
+   * دوبارهٔ نیمهٔ سالم بی‌ضرر است.
+   */
+  private async runUpdatesResilient(
+    statements: { q: { _id: number }; u: { $set: Record<string, unknown> } }[],
+  ): Promise<{ modified: number; failedIds: number[] }> {
+    const run = (stmts: typeof statements) =>
+      this.prisma.$runCommandRaw({
+        update: 'Product',
+        updates: stmts as unknown as Prisma.InputJsonObject[],
+        ordered: false,
+      });
+    const modifiedOf = (r: unknown, fallback: number) =>
+      Number(
+        (r as { nModified?: number })?.nModified ??
+          (r as { modifiedCount?: number })?.modifiedCount ??
+          (r as { n?: number })?.n ??
+          fallback,
+      );
+
+    if (!statements.length) return { modified: 0, failedIds: [] };
+    try {
+      const r = await run(statements);
+      const writeErrors = (r as { writeErrors?: unknown[] }).writeErrors?.length ?? 0;
+      if (writeErrors) this.logger.warn(`price-sync: ${writeErrors} statement در مونگو رد شد (writeErrors)`);
+      return { modified: modifiedOf(r, statements.length), failedIds: [] };
+    } catch (err) {
+      // خطای «Failed to convert 'JSON' to 'BSON'» سمت کلاینت است — دستور
+      // اصلاً به مونگو نرسیده؛ فقط بخش‌بندی می‌ماند.
+      const why = String((err as Error).message)
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)[0]
+        ?.slice(0, 140);
+      this.logger.warn(`price-sync: دستور یکجای آپدیت رد شد (${why}) — بخش‌بندی برای ایزوله‌کردن رکورد خراب`);
+    }
+    let modified = 0;
+    const failedIds: number[] = [];
+    const walk = async (stmts: typeof statements): Promise<void> => {
+      if (!stmts.length) return;
+      try {
+        modified += modifiedOf(await run(stmts), stmts.length);
+        return;
+      } catch {
+        /* این تکه خراب است — پایین‌تر شکسته می‌شود */
+      }
+      if (stmts.length === 1) {
+        failedIds.push(stmts[0].q._id);
+        return;
+      }
+      const mid = stmts.length >> 1;
+      await walk(stmts.slice(0, mid));
+      await walk(stmts.slice(mid));
+    };
+    await walk(statements);
+    return { modified, failedIds };
+  }
+
+  /**
    * یک تکه از لیست جدیدترین آگهی‌های پاسکال (بدون کوکی، sort_by=RD):
    * قیمت آگهی‌های موجود را تازه می‌کند و کاربران غایبِ تازه‌ثبت‌نام را
    * برمی‌گرداند. idempotent — اجرای دوبارهٔ همان بازه فقط تغییرات تازه را می‌گیرد.
@@ -346,6 +431,7 @@ export class PriceUpdateService {
       inImach: 0,
       updated: 0,
       unchanged: 0,
+      skipped: 0,
       notInImach: 0,
       usersSeen: 0,
       usersMissing: 0,
@@ -378,18 +464,24 @@ export class PriceUpdateService {
         userId: string;
         before: { stock: number; minSalePrice: number; minSaleAmount: number };
       }[] = [];
+      /** رکوردهایی که دادهٔ عددی پاسکالشان خارج از بازهٔ Int32 بود (۳۱-۱۲) */
+      const skippedInvalid: number[] = [];
       for (const it of items) {
         const cur = byId.get(it.main.id);
         if (!cur) continue;
-        const stock = toCount(it.main.stock, cur.stock);
-        const price = toCount(it.main.min_sale_price, cur.minSalePrice);
-        const amount = toCount(it.main.min_sale_amount, cur.minSaleAmount);
-        if (stock === cur.stock && price === cur.minSalePrice && amount === cur.minSaleAmount) continue;
+        const stock = toCount32(it.main.stock, cur.stock);
+        const price = toCount32(it.main.min_sale_price, cur.minSalePrice);
+        const amount = toCount32(it.main.min_sale_amount, cur.minSaleAmount);
+        if (stock.invalid || price.invalid || amount.invalid) {
+          skippedInvalid.push(it.main.id);
+          continue;
+        }
+        if (stock.n === cur.stock && price.n === cur.minSalePrice && amount.n === cur.minSaleAmount) continue;
         updates.push({
           id: it.main.id,
-          stock,
-          price,
-          amount,
+          stock: stock.n,
+          price: price.n,
+          amount: amount.n,
           // همان ادبِ web-import: مهر قیمت از خود پاسکال، نه «الان»
           priceAt: (bkDate(it.main.last_price_update) ?? bkDate(it.main.updated_at) ?? new Date()).toISOString(),
           userId: cur.userId,
@@ -397,37 +489,41 @@ export class PriceUpdateService {
         });
       }
 
-      if (updates.length) {
-        // یک دستور update خام با statements — یک رفت‌وبرگشت به Atlas (الگوی
-        // fix-identity ۲۰-۱۱؛ آپدیت‌های تکی از ورسل ۱۲تایی/ثانیه بود)
-        const statements = updates.map((u) => ({
-          q: { _id: u.id },
-          u: {
-            $set: {
-              stock: int32(u.stock),
-              min_sale_price: int32(u.price),
-              min_sale_amount: int32(u.amount),
-              price_updated_at: { $date: u.priceAt },
-              updated_at: { $date: nowIso },
-            },
+      // یک دستور update خام با statements — یک رفت‌وبرگشت به Atlas (الگوی
+      // fix-identity ۲۰-۱۱؛ آپدیت‌های تکی از ورسل ۱۲تایی/ثانیه بود). اجرای
+      // مقاوم (۳۱-۱۲): اگر رکوردی هنوز هم در تبدیل JSON→BSON گیر کند، فقط
+      // همان رد می‌شود — دیگر دادهٔ خراب کل بچ را نمی‌سوزاند.
+      const statements = updates.map((u) => ({
+        q: { _id: u.id },
+        u: {
+          $set: {
+            stock: int32(u.stock),
+            min_sale_price: int32(u.price),
+            min_sale_amount: int32(u.amount),
+            price_updated_at: { $date: u.priceAt },
+            updated_at: { $date: nowIso },
           },
-        }));
-        const upRes = (await this.prisma.$runCommandRaw({
-          update: 'Product',
-          updates: statements as unknown as Prisma.InputJsonObject[],
-          ordered: false,
-        })) as unknown as { nModified?: number; n?: number; modifiedCount?: number; writeErrors?: unknown[] };
-        res.updated = Number(upRes?.nModified ?? upRes?.modifiedCount ?? upRes?.n ?? updates.length);
-        if (upRes?.writeErrors?.length) {
-          this.logger.warn(`price-sync: ${upRes.writeErrors.length} statement failed`);
-        }
-        res.unchanged = Math.max(0, res.inImach - updates.length);
+        },
+      }));
+      const { modified, failedIds } = await this.runUpdatesResilient(statements);
+      res.updated = modified;
+      res.skipped = skippedInvalid.length + failedIds.length;
+      if (res.skipped) {
+        res.skippedIds = [...skippedInvalid, ...failedIds].slice(0, 20);
+        this.logger.warn(
+          `price-sync: ${res.skipped} رکورد رد شد (دادهٔ پاسکال خارج از بازهٔ Int32 یا تبدیل BSON ناکام) — idها: ${res.skippedIds.join('، ')}`,
+        );
+      }
+      res.unchanged = Math.max(0, res.inImach - (updates.length - failedIds.length) - skippedInvalid.length);
 
-        // سابقهٔ تغییر (رجوع در اختلاف‌ها — همان الگوی web-import) —
-        // best-effort با createMany؛ خطایش هرگز آپدیت قیمت را خراب نمی‌کند
+      // سابقهٔ تغییر (رجوع در اختلاف‌ها — همان الگوی web-import) — فقط برای
+      // آپدیت‌های واقعاً اعمال‌شده؛ best-effort، خطایش هرگز آپدیت را خراب نمی‌کند
+      const failedSet = new Set(failedIds);
+      const applied = updates.filter((u) => !failedSet.has(u.id));
+      if (applied.length) {
         try {
           await this.prisma.productEditHistory.createMany({
-            data: updates.map((u) => ({
+            data: applied.map((u) => ({
               productId: u.id,
               userId: u.userId,
               action: 'price-sync',
@@ -439,8 +535,6 @@ export class PriceUpdateService {
         } catch (err) {
           this.logger.warn(`price-sync history failed: ${(err as Error).message}`);
         }
-      } else {
-        res.unchanged = res.inImach;
       }
     } else {
       res.unchanged = res.inImach;
