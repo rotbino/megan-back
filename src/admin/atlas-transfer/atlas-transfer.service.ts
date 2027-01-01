@@ -1575,9 +1575,18 @@ export class AtlasTransferService implements OnModuleInit {
         const importedFrom = (f.metadata as { importedFrom?: string } | null)?.importedFrom;
         const isBuskool = importedFrom === 'buskool' || /buskool/i.test(originalUrl);
         let out = res.buf;
+        let wmFailed = false;
         if (isProduct && isBuskool) {
           const wm = await cleanPascalWatermark(res.buf);
           if (wm.status === 'removed') out = wm.buf;
+          else if (wm.status === 'failed') {
+            // (۰۱-۰۱ — قانون سخت v6): واترمارک پاک نشد → تصویر نوشته نمی‌شود؛
+            // آیتم failed می‌ماند تا دفعهٔ بعد (با تمپلیت بهتر) دوباره ساخته شود.
+            wmFailed = true;
+          }
+        }
+        if (wmFailed) {
+          return { kind: 'failed', key, relId, reason: 'WM_NOT_REMOVABLE', tries: (prev?.tries ?? 0) + 1, url: originalUrl };
         }
         // واترمارک آیمچ (خواستهٔ مالک ۲۰-۱۲): عکس باسکول بعد از پاک‌شدن
         // نشان پاسکال، نشانِ خودمان را می‌گیرد — عین آپلود عادی سایت.

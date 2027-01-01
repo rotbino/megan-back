@@ -2,14 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.module';
 import { UploadsService } from '../uploads/uploads.service';
 import { AppError } from '../common/errors/app-error';
-import { detectWatermark, isStrong, removeWatermarkRgb, type WmDetection } from './pascal-wm-core';
+import { removeWatermarkFromRgb } from './pascal-wm-clean';
 
 /**
- * حذف خودکار واترمارک پاسکال — سرویس UI (خواستهٔ مالک ۱۹-۱۱).
+ * حذف خودکار واترمارک پاسکال — سرویس UI (خواستهٔ مالک ۱۹-۱۱؛ به‌روز ۰۱-۰۱).
  *
- * پورت TypeScript همان الگوریتم اثبات‌شدهٔ python/image-editing (تمپلیت
- * دوتنه از جفت طلایی) تا مستقیم روی بک‌اند ورسل اجرا شود — بدون پایتون،
- * بدون سرویس جانبی، بدون چیزی برای نصب.
+ * به زنجیرهٔ واحد v6 وصل است (removeWatermarkFromRgb): طرح قدیمی (تمپلیت
+ * طلایی) و طرح نو پاسکال (لنگر سبز + تمپلیت‌های v6 بازسازی‌محور) — پس
+ * دکمهٔ «اصلاح واترمارک» روی عکس‌های طرح نو هم جواب می‌دهد.
  *
  *   • previewOne: دانلود → تشخیص → حذف → «قبل | بعد» به‌صورت data URL —
  *     هیچ چیزی در دیتابیس/استوریج تغییر نمی‌کند (دکمهٔ تست زیر هر تصویر).
@@ -178,7 +178,9 @@ export class PascalWatermarkService {
   }
 
   // ── هستهٔ یک فایل ────────────────────────────────────────────────────────
-  /** پردازش بدون هیچ تغییر دیتابیسی — خروجی برای preview و apply. */
+  /** پردازش بدون هیچ تغییر دیتابیسی — خروجی برای preview و apply.
+   *  (۰۱-۰۱) به زنجیرهٔ واحد v6 وصل است: طرح نو (لنگر سبز) هم پاک می‌شود،
+   *  نه فقط طرح قدیمی — دکمهٔ «اصلاح واترمارک» روی عکس‌های طرح نو هم جواب می‌دهد. */
   async processOne(fileId: string): Promise<WmPreviewResult & { afterJpeg: Buffer | null }> {
     const t0 = Date.now();
     const file = await this.prisma.file.findUnique({ where: { id: fileId } });
@@ -188,29 +190,21 @@ export class PascalWatermarkService {
     }
     const buf = await this.fetchImage(file.url);
     const { rgb, w, h } = await this.decodeImage(buf);
-    const det: WmDetection | null = await detectWatermark(PascalWatermarkService.grayOf(rgb, w, h), w, h);
-    const ms = Date.now() - t0;
-    // فیلدهای گزارش پیش از هر narrowing محاسبه می‌شوند
-    const score = det ? Math.round(det.score * 1000) / 1000 : null;
-    const evidence = det ? Math.round(det.evidence * 10) / 10 : null;
-    const scale = det ? Math.round(det.scale * 100) / 100 : null;
-    const detBox = det ? { x: det.x, y: det.y, w: det.w, h: det.h } : null;
-    if (!isStrong(det)) {
-      return { status: 'not_found', score, evidence, scale, box: detBox, ms, afterJpeg: null };
-    }
     const before = Buffer.from(rgb);
-    const box = removeWatermarkRgb(rgb, w, h, det);
-    if (!box) {
-      return { status: 'not_found', score, evidence, scale, box: null, ms, afterJpeg: null };
+    const r = await removeWatermarkFromRgb(rgb, w, h);
+    const ms = Date.now() - t0;
+    const score = r.score ?? null;
+    if (r.status !== 'removed' || !r.box) {
+      return { status: 'not_found', score, evidence: null, scale: null, box: null, ms, afterJpeg: null };
     }
     const afterJpeg = await this.encodeJpeg(rgb, w, h);
-    const compare = await this.buildCompare(new Uint8Array(before), rgb, w, h, box);
+    const compare = await this.buildCompare(new Uint8Array(before), rgb, w, h, r.box);
     return {
       status: 'removed',
       score,
-      evidence,
-      scale,
-      box: detBox,
+      evidence: null,
+      scale: null,
+      box: { x: r.box!.x1, y: r.box!.y1, w: r.box!.x2 - r.box!.x1, h: r.box!.y2 - r.box!.y1 },
       ms: Date.now() - t0,
       afterDataUrl: this.toDataUrl(afterJpeg),
       compareDataUrl: this.toDataUrl(compare),

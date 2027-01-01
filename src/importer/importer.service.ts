@@ -1633,6 +1633,7 @@ export class ImporterService {
       let uploadBuf = norm.buf;
       let uploadMime = norm.mime;
       let wmOutcome: 'removed' | 'not_found' | 'failed' | undefined;
+      let wmFailed = false;
       if (t.kind === 'product') {
         const wm = await cleanPascalWatermark(norm.buf);
         wmOutcome = wm.status;
@@ -1641,7 +1642,19 @@ export class ImporterService {
           uploadMime = wm.mimetype ?? norm.mime;
           wmCleanedUser++;
           this.bump(job, 'wmCleaned');
+        } else if (wm.status === 'failed') {
+          // (۰۱-۰۱ — قانون سخت v6): واترمارک هست ولی پاک نشد → تصویر «بارگذاری
+          // نمی‌شود» (قبلاً با hasWatermark=true بالا می‌رفت و واترمارک خام روی
+          // سایت می‌نشست). رکورد رد می‌شود؛ بعداً با نمونه‌های بیشتر تمپلیت
+          // بهتر می‌شود و دوباره ایمپورت می‌شود.
+          wmFailed = true;
+          this.bump(job, 'wmFailed');
+          this.log(job, 'warn', `عکس ${t.pid}/${t.i}: واترمارک پیدا شد ولی کامل پاک نشد — بارگذاری نشد (صف اصلاح ایمپورتر)`);
         }
+      }
+      if (wmFailed) {
+        this.bump(job, 'imagesSkippedWm');
+        return;
       }
       try {
         if (t.kind === 'avatar') {
