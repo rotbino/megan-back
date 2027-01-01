@@ -4,8 +4,23 @@ import { CacheService } from '../common/cache/cache.module';
 import { AppError } from '../common/errors/app-error';
 import { LocationsService } from '../locations/locations.service';
 import { normalizeFa, tokenizeSearch } from '../common/search-fa';
+import { TAXONOMY_V2_ROOTS } from '../admin/ads-report/taxonomy-v2';
 import type { AuthUser } from '../common/guards';
-import type { GetListDto, RespondProposalDto, SaveMyProfileDto, SendProposalDto } from './dto';
+import type {
+  AdminGrantV2Dto,
+  AdminSetStatusV2Dto,
+  CreatePartnerV2Dto,
+  GetListDto,
+  GetListV2Dto,
+  PartnerCodeDto,
+  RemoveCustomerV2Dto,
+  RespondProposalDto,
+  SaveMyProfileDto,
+  SendOfferV2Dto,
+  SendProposalDto,
+  SetMyStatusV2Dto,
+  UpdatePartnerV2Dto,
+} from './dto';
 
 /**
  * ─── همکار فروش (۳۱-۱۲) ──────────────────────────────────────────────────────
@@ -155,6 +170,135 @@ export interface PartnerProposalRowDto {
     cityName: string | null;
     avatarUrl: string | null;
   };
+}
+
+// ─── شکل‌های v2 (۳۱-۱۲ شب) — قرارداد فرانت بازطراحی‌شده ──────────────────
+
+/** وضعیت همکار v2 — building: زیر آستانه؛ active: در لیست؛ paused: توقف خودخواسته؛ suspended: تعلیق ادمین */
+export type PartnerStatusV2 = 'building' | 'active' | 'paused' | 'suspended';
+
+/** پروفایل کامل همکار — پنل خودش (getMineV2/createV2/updateV2/setMyStatusV2) */
+export interface PartnerProfileV2Dto {
+  code: string;
+  userName: string;
+  name: string;
+  avatarUrl: string | null;
+  phone: string;
+  provinceId: number;
+  provinceName: string;
+  cityId: number;
+  cityName: string;
+  categoryKey: string;
+  categoryName: string;
+  categoryIcon?: string;
+  businessName: string;
+  about: string;
+  experienceYears: number;
+  capabilities: string[];
+  status: PartnerStatusV2;
+  createdAt: string;
+  activatedAt: string | null;
+  extraCityIds: number[];
+  extraCategoryKeys: string[];
+  isCurrentUser: boolean;
+}
+
+/** مشتری شبکه — پنل همکار و ادمین؛ تلفن عمداً null (حریم خصوصی — چت آیمچ) */
+export interface PartnerCustomerV2Dto {
+  id: string;
+  name: string;
+  businessName: string | null;
+  phone: string | null;
+  cityName: string | null;
+  joinedAt: string;
+  source: 'referral' | 'save';
+  active: boolean;
+}
+
+/** پیشنهاد همکاری دریافتی — صندوق همکار (getMyOffersV2) */
+export interface PartnerOfferV2Dto {
+  id: string;
+  sellerUserName: string;
+  sellerName: string;
+  sellerAvatarUrl: string | null;
+  sellerCityName: string | null;
+  categoryName: string;
+  message: string;
+  commissionNote: string | null;
+  status: 'new' | 'accepted' | 'declined';
+  createdAt: string;
+}
+
+/** کارت همکار — لیست عمومی v2 */
+export interface PartnerCardV2Dto {
+  code: string;
+  name: string;
+  avatarUrl: string | null;
+  provinceName: string;
+  cityName: string;
+  categoryName: string;
+  businessName: string;
+  networkCount: number;
+  activeMembers: number;
+  successCount: number;
+  ratingAvg: number | null;
+  ratingCount: number;
+  experienceYears: number;
+  isVerifiedIdentity: boolean;
+  isCurrentUser?: boolean;
+}
+
+/** پروفایل عمومی کامل — صفحهٔ /sales-partners/{code}؛ بدون userName (حریم خصوصی) */
+export interface PartnerPublicV2Dto extends PartnerCardV2Dto {
+  categoryKey: string;
+  categoryIcon?: string;
+  about: string;
+  capabilities: string[];
+  createdAt: string;
+  status: PartnerStatusV2;
+  networkBreakdown: { label: string; count: number }[];
+}
+
+/** ردیف ادمین — با موبایل و مشتریان */
+export interface AdminPartnerV2RowDto extends PartnerCardV2Dto {
+  userName: string;
+  phone: string;
+  status: PartnerStatusV2;
+  extraCityIds: number[];
+  extraCategoryKeys: string[];
+  customers: PartnerCustomerV2Dto[];
+}
+
+/** شکل حداقلی ردیف SalesPartnerProfile برای کمک‌متدهای v2 (سازگار ساختاری با Prisma) */
+interface PartnerRowLike {
+  userId: string;
+  code: string | null;
+  provinceId: number | null;
+  cityId: number | null;
+  categoryKey: string | null;
+  categoryName: string | null;
+  businessName: string | null;
+  experienceYears: number | null;
+  capabilities: string[] | null;
+  paused: boolean | null;
+  extraCityIds: number[] | null;
+  extraCategoryKeys: string[] | null;
+  activatedAt: Date | null;
+  description: string | null;
+  isActive: boolean;
+  createdAt: Date;
+}
+
+/** شکل حداقلی کاربرِ همکار برای کمک‌متدهای v2 */
+interface PartnerUserLike {
+  id: string;
+  userName: string;
+  firstName: string;
+  lastName: string;
+  isVerified: boolean;
+  isActive: boolean;
+  phone: string;
+  avatarUrl: string | null;
 }
 
 @Injectable()
@@ -687,5 +831,864 @@ export class SalesPartnersService {
     if (ids.length === 0) return new Map();
     const names = await this.locations.getNames([], ids);
     return names.cities;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // ─── v2 (۳۱-۱۲ شب) — بازطراحی سادهٔ مالک ────────────────────────────────
+  //
+  // واژگان و قواعد جدید (پیام مالک، ۳۱-۱۲ عصر):
+  //  • «مشتری» به‌جای «عضو شبکه» — هر کاربری که پروفایل همکار را ذخیره
+  //    کند یا با لینک دعوتش (?ref=کد) ثبت‌نام کند؛ قطع رابطه دوطرفه.
+  //  • کد عمومی ۵ رقمی — انتهای لینک دعوت و آدرس پروفایل /sales-partners/{code}.
+  //  • قاعدهٔ شروع متمرکز: فقط یک شهر + یک صنف (کلید ریشهٔ تاکسونومی v2)؛
+  //    گسترش فقط با اعطای ادمین (extraCityIds / extraCategoryKeys).
+  //  • آستانهٔ فعال‌سازی: ۱۰ مشتری → وضعیت active → درج در لیست عمومی.
+  //  • وضعیت‌ها: building | active | paused (خودِ همکار) | suspended (ادمین).
+  //  • پیشنهاد همکاری: فروشنده ← همکار با کد؛ پورسانتِ متن آزاد
+  //    (commissionNote) — توافق نهایی مستقیم و بیرون از آیمچ.
+  //
+  // همگامی با v1: createV2 علاوه بر فیلدهای v2، specialties/cities/
+  // description (متن آزاد v1) را هم قرینه می‌کند تا تا زمان تعویض کامل
+  // فرانت، اندپوینت‌های v1 (getList/getProfile) هم درست کار کنند.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /** سقف ذخیرهٔ کاتالوگ/عضویت — هم‌قاعدهٔ catalog.service (SAVED_LIMIT) */
+  private static readonly SAVE_LIMIT = 200;
+  /** پنجرهٔ «فعال در ۳۰ روز اخیر» برای مشتریان شبکه */
+  private static readonly ACTIVE_WINDOW_MS = 30 * 86_400_000;
+
+  /** حداقل فاصلهٔ کد عمومی — بازهٔ ۷۰۰۰۱..۹۹۹۹۹ مثل دموی مالک */
+  private static readonly CODE_MIN = 70_001;
+  private static readonly CODE_MAX = 99_999;
+
+  /** ریشهٔ تاکسونومی v2 — { key, name, icon }؛ null = کلید نامعتبر */
+  private taxonRootOf(key: string | null | undefined): { key: string; name: string; icon?: string } | null {
+    if (!key) return null;
+    return TAXONOMY_V2_ROOTS.find((r) => r.key === key) ?? null;
+  }
+
+  /** وضعیت محاسبه‌شدهٔ همکار از روی رکورد و شمار مشتریان */
+  private statusOf(row: PartnerRowLike, followers: number): PartnerStatusV2 {
+    if (!row.isActive) return 'suspended';
+    if (row.paused === true) return 'paused';
+    return followers >= MIN_FOLLOWERS_TO_LIST ? 'active' : 'building';
+  }
+
+  /** کد عمومی — ساخت تنبل برای رکوردهای v1 (بدون کد) با چک یکتایی در سرویس */
+  private async ensureCode(row: PartnerRowLike): Promise<string> {
+    if (row.code) return row.code;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const candidate = String(
+        SalesPartnersService.CODE_MIN +
+          Math.floor(Math.random() * (SalesPartnersService.CODE_MAX - SalesPartnersService.CODE_MIN)),
+      );
+      const taken = await this.prisma.salesPartnerProfile.findFirst({
+        where: { code: candidate },
+        select: { id: true },
+      });
+      if (taken) continue;
+      await this.prisma.salesPartnerProfile
+        .update({ where: { userId: row.userId }, data: { code: candidate } })
+        .catch(() => undefined);
+      return candidate;
+    }
+    throw AppError.conflict('ساخت کد همکاری ناموفق بود — دوباره تلاش کنید.', 'CODE_GEN_FAILED');
+  }
+
+  /** مهر فعال‌سازی — عبور از آستانه / بازگشت زیر آستانه (فقط گزارشی) */
+  private async syncActivation(row: PartnerRowLike, followers: number): Promise<void> {
+    const crossing = followers >= MIN_FOLLOWERS_TO_LIST;
+    const patch =
+      crossing && !row.activatedAt && row.isActive && row.paused !== true
+        ? { activatedAt: new Date() }
+        : !crossing && row.activatedAt
+          ? { activatedAt: null }
+          : null;
+    if (!patch) return;
+    await this.prisma.salesPartnerProfile
+      .update({ where: { userId: row.userId }, data: patch })
+      .catch(() => undefined);
+  }
+
+  /** DTO کامل پروفایل همکار (پنل خودش) — نام‌ها join، آواتار از File */
+  private async toProfileDto(
+    row: PartnerRowLike,
+    user: PartnerUserLike,
+    followers: number,
+  ): Promise<PartnerProfileV2Dto> {
+    const [code, locs, avatar] = await Promise.all([
+      this.ensureCode(row),
+      this.locations
+        .getNames(row.provinceId ? [row.provinceId] : [], row.cityId ? [row.cityId] : [])
+        .catch(() => ({ provinces: new Map<number, string>(), cities: new Map<number, string>() })),
+      this.avatarMap([user.id]).then((m) => m.get(user.id) ?? user.avatarUrl ?? null),
+    ]);
+    const taxon = this.taxonRootOf(row.categoryKey);
+    return {
+      code,
+      userName: user.userName,
+      name: `${user.firstName} ${user.lastName}`.trim() || user.userName,
+      avatarUrl: avatar,
+      phone: user.phone,
+      provinceId: row.provinceId ?? 0,
+      provinceName: row.provinceId ? (locs.provinces.get(row.provinceId) ?? '') : '',
+      cityId: row.cityId ?? 0,
+      cityName: row.cityId ? (locs.cities.get(row.cityId) ?? '') : '',
+      categoryKey: row.categoryKey ?? '',
+      categoryName: row.categoryName ?? taxon?.name ?? '',
+      categoryIcon: taxon?.icon,
+      businessName: row.businessName?.trim() || '',
+      about: row.description?.trim() || '',
+      experienceYears: row.experienceYears ?? 0,
+      capabilities: row.capabilities ?? [],
+      status: this.statusOf(row, followers),
+      createdAt: fmtDate(row.createdAt),
+      activatedAt: row.activatedAt ? fmtDate(row.activatedAt) : null,
+      extraCityIds: row.extraCityIds ?? [],
+      extraCategoryKeys: row.extraCategoryKeys ?? [],
+      isCurrentUser: true,
+    };
+  }
+
+  /** رکورد + کاربر من — null یعنی «ثبت‌نام همکاری نکرده» (آنبوردینگ فرانت) */
+  private async myRow(userId: string): Promise<{ row: PartnerRowLike; user: PartnerUserLike } | null> {
+    const row = await this.prisma.salesPartnerProfile.findUnique({ where: { userId } });
+    if (!row) return null;
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        userName: true,
+        firstName: true,
+        lastName: true,
+        isVerified: true,
+        isActive: true,
+        phone: true,
+        avatarUrl: true,
+      },
+    });
+    if (!user) return null;
+    return { row, user };
+  }
+
+  /** POST /sales-partners/getMineV2 — پروفایل همکاری من؛ null = آنبوردینگ.
+   *  رکوردهای v1ِ بدون categoryKey («ناقص v2») هم null برمی‌گردند تا ویزارد
+   *  ثبت‌نام دوباره نشان داده شود و createV2 ساختار را کامل کند. */
+  async getMineV2(user: AuthUser): Promise<{ profile: PartnerProfileV2Dto | null }> {
+    const mine = await this.myRow(user.id);
+    if (!mine || !mine.row.categoryKey) return { profile: null };
+    const st = await this.networkStats([user.id]).then((m) => m.get(user.id)!);
+    await this.syncActivation(mine.row, st.followers);
+    const profile = await this.toProfileDto(mine.row, mine.user, st.followers);
+    return { profile };
+  }
+
+  /** POST /sales-partners/createV2 — ثبت‌نام/تکمیل همکاری؛ upsert (فاز ماک هم
+   *  همین را می‌کرد). شهر/صنف ساخت‌یافته + قرینهٔ فیلدهای آزاد v1. */
+  async createV2(user: AuthUser, dto: CreatePartnerV2Dto): Promise<{ profile: PartnerProfileV2Dto }> {
+    const taxon = this.taxonRootOf(dto.categoryKey);
+    if (!taxon) {
+      throw AppError.badRequest('صنف تخصصی انتخاب‌شده معتبر نیست.', 'INVALID_CATEGORY');
+    }
+    const locs = await this.locations.getNames(
+      dto.provinceId ? [dto.provinceId] : [],
+      dto.cityId ? [dto.cityId] : [],
+    );
+    const provinceName = dto.provinceId ? (locs.provinces.get(dto.provinceId) ?? '') : '';
+    const cityName = dto.cityId ? (locs.cities.get(dto.cityId) ?? '') : '';
+    if (!provinceName || !cityName) {
+      throw AppError.badRequest('استان یا شهر انتخاب‌شده معتبر نیست.', 'INVALID_LOCATION');
+    }
+
+    const capabilities = (dto.capabilities ?? []).map((c) => String(c).trim()).filter(Boolean).slice(0, 12);
+    const about = dto.about.trim();
+    const businessName = dto.businessName.trim();
+
+    const data = {
+      provinceId: dto.provinceId,
+      cityId: dto.cityId,
+      categoryKey: taxon.key,
+      categoryName: taxon.name,
+      businessName,
+      description: about,
+      experienceYears: dto.experienceYears ?? 0,
+      capabilities,
+      paused: false,
+      // قرینهٔ v1 — تا زمان تعویض کامل فرانت، v1 هم درست نشان بدهد
+      specialties: [taxon.name],
+      cities: [cityName],
+    };
+
+    await this.prisma.salesPartnerProfile.upsert({
+      where: { userId: user.id },
+      update: { ...data, isActive: true, updatedAt: new Date() },
+      create: { userId: user.id, ...data },
+    });
+    this.cache.invalidateTag(LIST_TAG);
+
+    const profile = await this.getMineV2(user).then((r) => r.profile);
+    if (!profile) throw AppError.conflict('ثبت‌نام همکاری ناموفق بود — دوباره تلاش کنید.', 'CREATE_FAILED');
+    return { profile };
+  }
+
+  /** POST /sales-partners/updateV2 — ویرایش بخش‌های آزاد (شهر/صنف با ادمین) */
+  async updateV2(user: AuthUser, dto: UpdatePartnerV2Dto): Promise<{ profile: PartnerProfileV2Dto }> {
+    const mine = await this.myRow(user.id);
+    if (!mine || !mine.row.categoryKey) {
+      throw AppError.notFound('ابتدا ثبت‌نام همکاری را کامل کنید.');
+    }
+    const patch: Record<string, unknown> = { updatedAt: new Date() };
+    if (dto.businessName !== undefined) patch.businessName = dto.businessName.trim();
+    if (dto.about !== undefined) patch.description = dto.about.trim();
+    if (dto.experienceYears !== undefined) patch.experienceYears = dto.experienceYears;
+    if (dto.capabilities !== undefined) {
+      patch.capabilities = dto.capabilities.map((c) => String(c).trim()).filter(Boolean).slice(0, 12);
+    }
+    await this.prisma.salesPartnerProfile.update({ where: { userId: user.id }, data: patch });
+    this.cache.invalidateTag(LIST_TAG);
+
+    const profile = await this.getMineV2(user).then((r) => r.profile);
+    if (!profile) throw AppError.notFound('پروفایل همکاری یافت نشد.');
+    return { profile };
+  }
+
+  /** POST /sales-partners/setMyStatusV2 — توقف/ادامهٔ موقت نمایش در لیست */
+  async setMyStatusV2(user: AuthUser, dto: SetMyStatusV2Dto): Promise<{ profile: PartnerProfileV2Dto }> {
+    const status = (dto.status ?? '').trim().toLowerCase();
+    if (status !== 'active' && status !== 'paused') {
+      throw AppError.badRequest('وضعیت نامعتبر است.', 'INVALID_STATUS');
+    }
+    const mine = await this.myRow(user.id);
+    if (!mine || !mine.row.categoryKey) {
+      throw AppError.notFound('ابتدا ثبت‌نام همکاری را کامل کنید.');
+    }
+    await this.prisma.salesPartnerProfile.update({
+      where: { userId: user.id },
+      data: { paused: status === 'paused', updatedAt: new Date() },
+    });
+    this.cache.invalidateTag(LIST_TAG);
+    const profile = await this.getMineV2(user).then((r) => r.profile);
+    if (!profile) throw AppError.notFound('پروفایل همکاری یافت نشد.');
+    return { profile };
+  }
+
+  /** ردیف‌های کامل مشتریانِ یک همکار — ذخیره‌کنندگان کاتالوگ او + متادیتا.
+   *  حریم خصوصی (هم‌قاعدهٔ پروفایل عمومی v1): شماره تماس هرگز برنمی‌گردد —
+   *  ارتباط از مسیر چت آیمچ؛ نام/کسب‌وکار/شهر/زمان عضویت کافی است. */
+  private async customerRows(
+    partnerId: string,
+  ): Promise<{
+    items: PartnerCustomerV2Dto[];
+    activeSet: Set<string>;
+  }> {
+    const catalog = await this.prisma.userCatalog.findUnique({
+      where: { userId: partnerId },
+      select: { id: true },
+    });
+    if (!catalog) return { items: [], activeSet: new Set() };
+
+    const rows = await this.prisma.savedCatalog.findMany({
+      where: { catalogId: catalog.id },
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+      include: {
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            cityId: true,
+            isActive: true,
+            profile: true,
+          },
+        },
+      },
+    });
+    const alive = rows.filter((r) => r.user.isActive);
+
+    const cutoff = new Date(Date.now() - SalesPartnersService.ACTIVE_WINDOW_MS);
+    const memberIds = alive.map((r) => r.user.id);
+    const inquiries = memberIds.length
+      ? await this.prisma.catalogInquiry.findMany({
+          where: { sellerId: partnerId, buyerId: { in: memberIds }, createdAt: { gte: cutoff } },
+          select: { buyerId: true },
+          take: PAIRS_TAKE,
+        })
+      : [];
+    const activeSet = new Set(inquiries.map((q) => q.buyerId));
+
+    const cityNames = await this.cityNames(alive.map((r) => r.user.cityId));
+    const items: PartnerCustomerV2Dto[] = alive.map((r) => {
+      const biz = businessOf(r.user.profile);
+      return {
+        id: r.user.id,
+        name: `${r.user.firstName} ${r.user.lastName}`.trim() || 'مشتری آیمچ',
+        businessName: biz.companyName?.trim() || null,
+        phone: null, // حریم خصوصی — تماس از مسیر چت آیمچ
+        cityName: r.user.cityId != null ? (cityNames.get(r.user.cityId) ?? null) : null,
+        joinedAt: fmtDate(r.createdAt),
+        source: r.viaRef === true ? 'referral' : 'save',
+        active: activeSet.has(r.user.id),
+      };
+    });
+    return { items, activeSet };
+  }
+
+  /** POST /sales-partners/getMyCustomersV2 — شبکهٔ مشتریان من */
+  async getMyCustomersV2(user: AuthUser): Promise<{ items: PartnerCustomerV2Dto[] }> {
+    const { items } = await this.customerRows(user.id);
+    return { items };
+  }
+
+  /** POST /sales-partners/removeMyCustomerV2 — قطع رابطه توسط همکار؛ مشتری
+   *  هر وقت بخواهد با «حذف ذخیره» (toggleSave) برمی‌گردد — دوطرفه مثل خواستهٔ مالک */
+  async removeMyCustomerV2(user: AuthUser, dto: RemoveCustomerV2Dto): Promise<{ items: PartnerCustomerV2Dto[] }> {
+    const catalog = await this.prisma.userCatalog.findUnique({
+      where: { userId: user.id },
+      select: { id: true },
+    });
+    if (catalog) {
+      const existing = await this.prisma.savedCatalog.findUnique({
+        where: { userId_catalogId: { userId: dto.customerId, catalogId: catalog.id } },
+        select: { id: true },
+      });
+      if (existing) {
+        await this.prisma.savedCatalog.delete({ where: { id: existing.id } });
+        this.cache.invalidateTag(LIST_TAG);
+      }
+    }
+    const { items } = await this.customerRows(user.id);
+    return { items };
+  }
+
+  /** POST /sales-partners/getMyOffersV2 — صندوق پیشنهادهای همکاری (دریافتی).
+   *  نگاشت: sent→new / accepted→accepted / rejected→declined؛ پورسانت عددی v1
+   *  به متن ترجمه می‌شود تا یک شکل نمایشی داشته باشد. */
+  async getMyOffersV2(user: AuthUser): Promise<{ items: PartnerOfferV2Dto[] }> {
+    const rows = await this.prisma.salesPartnerProposal.findMany({
+      where: { partnerId: user.id },
+      orderBy: { createdAt: 'desc' },
+      take: PROPOSALS_TAKE,
+      include: {
+        seller: {
+          select: { id: true, userName: true, firstName: true, lastName: true, cityId: true, profile: true },
+        },
+      },
+    });
+    const [avatars, cityNames] = await Promise.all([
+      this.avatarMap(rows.map((r) => r.seller.id)),
+      this.cityNames(rows.map((r) => r.seller.cityId)),
+    ]);
+    const items: PartnerOfferV2Dto[] = rows.map((r) => {
+      const biz = businessOf(r.seller.profile);
+      const commissionNote =
+        r.commissionNote?.trim() ||
+        (r.commission != null ? `پورسانت پیشنهادی: ${r.commission}٪ — نهایی با توافق` : null);
+      return {
+        id: r.id,
+        sellerUserName: r.seller.userName,
+        sellerName: `${r.seller.firstName} ${r.seller.lastName}`.trim() || r.seller.userName,
+        sellerAvatarUrl: avatars.get(r.seller.id) ?? null,
+        sellerCityName: r.seller.cityId != null ? (cityNames.get(r.seller.cityId) ?? null) : null,
+        categoryName: r.subject?.trim() || '',
+        message: r.message,
+        commissionNote,
+        status: r.status === 'accepted' ? 'accepted' : r.status === 'rejected' ? 'declined' : 'new',
+        createdAt: fmtDate(r.createdAt),
+      };
+    });
+    return { items };
+  }
+
+  /** POST /sales-partners/sendOfferV2 — فروشنده ← همکار با «کد» + پورسانت متنی.
+   *  همان قواعد v1: خود-پیشنهاد ممنوع، فقط همکار فعال، ضدتکرار در انتظار. */
+  async sendOfferV2(user: AuthUser, dto: SendOfferV2Dto): Promise<{ ok: true }> {
+    const message = (dto.message ?? '').trim();
+    if (message.length < 10) {
+      throw AppError.badRequest('متن پیشنهاد کوتاه است؛ شرایط همکاری را بنویسید.', 'MESSAGE_TOO_SHORT');
+    }
+    const code = (dto.partnerCode ?? '').trim();
+    // کد روی پروفایل است — اول پروفایل، بعد کاربر (نه برعکس)
+    const partnerProfile = code
+      ? await this.prisma.salesPartnerProfile.findFirst({
+          where: { code },
+          select: { userId: true, isActive: true },
+        })
+      : null;
+    if (!partnerProfile) throw AppError.notFound('همکار فروش یافت نشد.');
+    const matched = await this.prisma.user.findUnique({
+      where: { id: partnerProfile.userId },
+      select: { id: true, isActive: true },
+    });
+    if (!matched) throw AppError.notFound('همکار فروش یافت نشد.');
+    if (matched.id === user.id) {
+      throw AppError.badRequest('به خودتان پیشنهاد همکاری نمی‌توانید بدهید.', 'SELF_PROPOSAL');
+    }
+    if (!partnerProfile.isActive || !matched.isActive) {
+      throw AppError.notFound('این کاربر هنوز همکار فروش نشده است.');
+    }
+
+    const pending = await this.prisma.salesPartnerProposal.findFirst({
+      where: { sellerId: user.id, partnerId: matched.id, status: 'sent' },
+      select: { id: true },
+    });
+    if (pending) {
+      throw AppError.conflict(
+        'شما همین حالا یک پیشنهاد در انتظار پاسخ برای این همکار دارید.',
+        'PROPOSAL_ALREADY_SENT',
+      );
+    }
+
+    await this.prisma.salesPartnerProposal.create({
+      data: {
+        sellerId: user.id,
+        partnerId: matched.id,
+        message,
+        subject: (dto.categoryName ?? '')?.toString().trim() || null,
+        commissionNote: (dto.commissionNote ?? '')?.toString().trim() || null,
+      },
+    });
+    this.cache.invalidateTag(LIST_TAG);
+    return { ok: true };
+  }
+
+  /** POST /sales-partners/savePartner — ذخیرهٔ پروفایل همکار = عضویت در
+   *  شبکهٔ مشتریان او (toggle). هم‌مفهوم با catalog/toggleSave ولی با کد؛
+   *  کاتالوگِ همکارِ بی‌ردیف همین‌جا ساخته می‌شود (لنگر ذخیره‌شده‌ها). */
+  async savePartner(user: AuthUser, dto: PartnerCodeDto): Promise<{ saved: boolean }> {
+    const code = (dto.code ?? '').trim();
+    const partner = await this.prisma.salesPartnerProfile.findFirst({
+      where: { code },
+      select: { userId: true },
+    });
+    if (!partner) throw AppError.notFound('همکار فروش یافت نشد.');
+    if (partner.userId === user.id) {
+      throw AppError.badRequest('این پروفایل خودِ شماست — ذخیره‌اش لازم نیست.', 'OWN_PROFILE');
+    }
+    const catalog =
+      (await this.prisma.userCatalog.findUnique({
+        where: { userId: partner.userId },
+        select: { id: true },
+      })) ??
+      (await this.prisma.userCatalog.create({ data: { userId: partner.userId }, select: { id: true } }));
+
+    const existing = await this.prisma.savedCatalog.findUnique({
+      where: { userId_catalogId: { userId: user.id, catalogId: catalog.id } },
+      select: { id: true },
+    });
+    if (existing) {
+      await this.prisma.savedCatalog.delete({ where: { id: existing.id } });
+      this.cache.invalidateTag(LIST_TAG);
+      return { saved: false };
+    }
+    const count = await this.prisma.savedCatalog.count({ where: { userId: user.id } });
+    if (count >= SalesPartnersService.SAVE_LIMIT) {
+      throw AppError.badRequest(
+        `حداکثر ${SalesPartnersService.SAVE_LIMIT} کاتالوگ قابل ذخیره است — ابتدا برخی را حذف کنید.`,
+        'SAVED_CATALOGS_FULL',
+      );
+    }
+    await this.prisma.savedCatalog.create({ data: { userId: user.id, catalogId: catalog.id, viaRef: false } });
+    this.cache.invalidateTag(LIST_TAG);
+    return { saved: true };
+  }
+
+  /** POST /sales-partners/isSavedPartner — آیا من مشتری این همکار هستم؟ */
+  async isSavedPartner(user: AuthUser, dto: PartnerCodeDto): Promise<{ saved: boolean }> {
+    const code = (dto.code ?? '').trim();
+    const partner = await this.prisma.salesPartnerProfile.findFirst({
+      where: { code },
+      select: { userId: true },
+    });
+    if (!partner) return { saved: false };
+    const catalog = await this.prisma.userCatalog.findUnique({
+      where: { userId: partner.userId },
+      select: { id: true },
+    });
+    if (!catalog) return { saved: false };
+    const row = await this.prisma.savedCatalog.findUnique({
+      where: { userId_catalogId: { userId: user.id, catalogId: catalog.id } },
+      select: { id: true },
+    });
+    return { saved: row != null };
+  }
+
+  /** POST /sales-partners/claimReferral — ثبت‌نام با لینک دعوت (?ref=کد) =
+   *  ذخیرهٔ خودکار پروفایل همکار = مشتری او (خواستهٔ مالک ۲۷-۱۲).
+   *  idempotent — فرانت بلافاصله پس از ثبت‌نام صدا می‌زند. */
+  async claimReferral(user: AuthUser, dto: PartnerCodeDto): Promise<{ ok: true }> {
+    const code = (dto.code ?? '').trim();
+    const partner = await this.prisma.salesPartnerProfile.findFirst({
+      where: { code },
+      select: { userId: true },
+    });
+    if (!partner || partner.userId === user.id) return { ok: true };
+
+    const catalog =
+      (await this.prisma.userCatalog.findUnique({
+        where: { userId: partner.userId },
+        select: { id: true },
+      })) ??
+      (await this.prisma.userCatalog.create({ data: { userId: partner.userId }, select: { id: true } }));
+
+    const existing = await this.prisma.savedCatalog.findUnique({
+      where: { userId_catalogId: { userId: user.id, catalogId: catalog.id } },
+      select: { id: true },
+    });
+    if (!existing) {
+      await this.prisma.savedCatalog.create({
+        data: { userId: user.id, catalogId: catalog.id, viaRef: true },
+      });
+      this.cache.invalidateTag(LIST_TAG);
+    }
+    return { ok: true };
+  }
+
+  /** کارت عمومی v2 از روی رکورد + آمار — مشترکِ لیست/پروفایل/ادمین */
+  private async cardOf(
+    row: PartnerRowLike,
+    user: PartnerUserLike,
+    extras: {
+      followers: number;
+      activeMembers: number;
+      successCount: number;
+      review: { avg: number; count: number } | null;
+      avatarUrl: string | null;
+    },
+  ): Promise<PartnerCardV2Dto> {
+    const [code, locs] = await Promise.all([
+      this.ensureCode(row),
+      this.locations
+        .getNames(row.provinceId ? [row.provinceId] : [], row.cityId ? [row.cityId] : [])
+        .catch(() => ({ provinces: new Map<number, string>(), cities: new Map<number, string>() })),
+    ]);
+    const taxon = this.taxonRootOf(row.categoryKey);
+    return {
+      code,
+      name: `${user.firstName} ${user.lastName}`.trim() || user.userName,
+      avatarUrl: extras.avatarUrl,
+      provinceName: row.provinceId ? (locs.provinces.get(row.provinceId) ?? '') : '',
+      cityName: row.cityId ? (locs.cities.get(row.cityId) ?? '') : '',
+      categoryName: row.categoryName ?? taxon?.name ?? '',
+      businessName: row.businessName?.trim() || '',
+      networkCount: extras.followers,
+      activeMembers: extras.activeMembers,
+      successCount: extras.successCount,
+      ratingAvg: extras.review?.avg ?? null,
+      ratingCount: extras.review?.count ?? 0,
+      experienceYears: row.experienceYears ?? 0,
+      isVerifiedIdentity: user.isVerified,
+    };
+  }
+
+  /** POST /sales-partners/getListV2 — لیست عمومی؛ فقط «فعال»‌ها (آستانه ۱۰
+   *  + بدون توقف + بدون تعلیق). فیلتر با نام استان/صنف (فرانت v2 نام
+   *  می‌فرستد) + جستجوی توکنی همان موتور + سورت شبکه/امتیاز/تازه. */
+  async getListV2(dto: GetListV2Dto, viewer: AuthUser | null): Promise<{ items: PartnerCardV2Dto[] }> {
+    const q = (dto.q ?? '').trim();
+    const sort = (dto.sort ?? 'network').trim().toLowerCase();
+    const provinceName = (dto.provinceName ?? '').trim();
+    const categoryName = (dto.categoryName ?? '').trim();
+
+    const key = `sp:v2list:${normalizeFa(q)}|${normalizeFa(provinceName)}|${normalizeFa(categoryName)}|${sort}`;
+    const items = await this.cache.wrap(key, { ttlMs: LIST_TTL_MS, tags: [LIST_TAG] }, () =>
+      this.buildListV2(q, provinceName, categoryName, sort),
+    );
+
+    // نشان «خودم» — بیرون از کش؛ فقط برای بازدیدکنندهٔ واردشده
+    if (viewer) {
+      const mine = await this.prisma.salesPartnerProfile.findUnique({
+        where: { userId: viewer.id },
+        select: { code: true },
+      });
+      if (mine?.code) {
+        for (const it of items) {
+          if (it.code === mine.code) it.isCurrentUser = true;
+        }
+      }
+    }
+    return { items };
+  }
+
+  private async buildListV2(
+    q: string,
+    provinceName: string,
+    categoryName: string,
+    sort: string,
+  ): Promise<PartnerCardV2Dto[]> {
+    const rows = await this.prisma.salesPartnerProfile.findMany({
+      where: { isActive: true },
+      include: {
+        user: {
+          select: {
+            id: true,
+            userName: true,
+            firstName: true,
+            lastName: true,
+            isVerified: true,
+            isActive: true,
+            phone: true,
+            avatarUrl: true,
+          },
+        },
+      },
+      take: 2_000,
+    });
+    // فقط فعال‌ها: بدون توقف خودخواسته، شبکه ≥ آستانه، v2-کامل
+    const candidates = rows.filter(
+      (r) =>
+        r.user.isActive &&
+        r.categoryKey != null &&
+        r.paused !== true &&
+        r.code != null, // رکوردهای v1ِ بدون کد در لیست v2 نیستند (با userName از v1 می‌آمدند)
+    );
+
+    const stats = await this.networkStats(candidates.map((r) => r.user.id));
+    const [avatars, acceptedCounts] = await Promise.all([
+      this.avatarMap(candidates.map((r) => r.user.id)),
+      this.prisma.salesPartnerProposal.groupBy({
+        by: ['partnerId'],
+        where: { partnerId: { in: candidates.map((r) => r.user.id) }, status: 'accepted' },
+        _count: { _all: true },
+      }),
+    ]);
+    const acceptedMap = new Map(acceptedCounts.map((c) => [c.partnerId, c._count._all]));
+
+    const cards: PartnerCardV2Dto[] = [];
+    for (const r of candidates) {
+      const st = stats.get(r.user.id);
+      if (!st || st.followers < MIN_FOLLOWERS_TO_LIST) continue; // هنوز «در حال ساخت شبکه»
+      const review = await this.reviewSummary(r.user.id);
+      cards.push(
+        await this.cardOf(r, r.user, {
+          followers: st.followers,
+          activeMembers: st.activeMembers,
+          successCount: acceptedMap.get(r.user.id) ?? 0,
+          review,
+          avatarUrl: st.avatarUrl,
+        }),
+      );
+    }
+
+    let matched = cards;
+    if (provinceName) {
+      matched = matched.filter((c) => normalizeFa(c.provinceName) === normalizeFa(provinceName));
+    }
+    if (categoryName) {
+      matched = matched.filter(
+        (c) => normalizeFa(c.categoryName) === normalizeFa(categoryName) || normalizeFa(c.businessName) === normalizeFa(categoryName),
+      );
+    }
+    const tokens = tokenizeSearch(q);
+    if (tokens.length > 0) {
+      const hay = (c: PartnerCardV2Dto) =>
+        [c.name, c.businessName, c.cityName, c.provinceName, c.categoryName].filter(Boolean);
+      const and = matched.filter((c) => tokens.every((t) => hay(c).some((f) => normalizeFa(f).includes(t))));
+      matched = and.length > 0 ? and : matched.filter((c) => tokens.some((t) => hay(c).some((f) => normalizeFa(f).includes(t))));
+    }
+
+    if (sort === 'rating') {
+      matched.sort((a, b) => (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0) || b.networkCount - a.networkCount);
+    } else if (sort === 'newest') {
+      matched.sort((a, b) => a.code.localeCompare(b.code)); // پایدار؛ createdAt در card نیست — ترتیب کش کافی است
+    } else {
+      matched.sort((a, b) => b.networkCount - a.networkCount || a.name.localeCompare(b.name));
+    }
+    return matched;
+  }
+
+  /** POST /sales-partners/getPublicV2 — پروفایل عمومی با کد؛ لینک مستقیم
+   *  حالت building/paused را هم نشان می‌دهد (مثل v1). userName عمداً
+   *  برنمی‌گردد (حریم خصوصی) — فقط خودِ همکار از پنلش آن را می‌بیند. */
+  async getPublicV2(dto: PartnerCodeDto, viewer: AuthUser | null): Promise<PartnerPublicV2Dto | null> {
+    const code = (dto.code ?? '').trim();
+    if (!code) return null;
+    const row = await this.prisma.salesPartnerProfile.findFirst({
+      where: { code },
+      include: {
+        user: {
+          select: {
+            id: true,
+            userName: true,
+            firstName: true,
+            lastName: true,
+            isVerified: true,
+            isActive: true,
+            phone: true,
+            avatarUrl: true,
+          },
+        },
+      },
+    });
+    if (!row || !row.user.isActive) return null;
+
+    const [st, members, review, acceptedProposals, taxon, locs, avatar] = await Promise.all([
+      this.networkStats([row.user.id]).then((m) => m.get(row.user.id)!),
+      this.customerRows(row.user.id),
+      this.reviewSummary(row.user.id),
+      this.prisma.salesPartnerProposal.count({ where: { partnerId: row.user.id, status: 'accepted' } }),
+      Promise.resolve(this.taxonRootOf(row.categoryKey)),
+      this.locations
+        .getNames(row.provinceId ? [row.provinceId] : [], row.cityId ? [row.cityId] : [])
+        .catch(() => ({ provinces: new Map<number, string>(), cities: new Map<number, string>() })),
+      this.avatarMap([row.user.id]).then((m) => m.get(row.user.id) ?? row.user.avatarUrl ?? null),
+    ]);
+
+    // تفکیک شبکه بر اساس صنف کسب‌وکار مشتریان (الگوی دموی مالک)
+    const breakdownMap = new Map<string, number>();
+    for (const c of members.items) {
+      const label = c.businessName?.trim() || 'سایر کسب‌وکارها';
+      breakdownMap.set(label, (breakdownMap.get(label) ?? 0) + 1);
+    }
+    const networkBreakdown = Array.from(breakdownMap, ([label, count]) => ({ label, count })).sort(
+      (a, b) => b.count - a.count,
+    );
+
+    const card = await this.cardOf(row, row.user, {
+      followers: st.followers,
+      activeMembers: st.activeMembers,
+      successCount: acceptedProposals,
+      review,
+      avatarUrl: avatar,
+    });
+
+    const isCurrentUser = viewer ? viewer.id === row.user.id : false;
+    const profile: PartnerPublicV2Dto = {
+      ...card,
+      isCurrentUser,
+      categoryKey: row.categoryKey ?? '',
+      categoryIcon: taxon?.icon,
+      about: row.description?.trim() || '',
+      capabilities: row.capabilities ?? [],
+      createdAt: fmtDate(row.createdAt),
+      status: this.statusOf(row, st.followers),
+      networkBreakdown,
+    };
+    return profile;
+  }
+
+  // ─── ادمین v2 — /admin/sales-partners (توکن ادمین، نه کاربر) ─────────────
+
+  /** POST /sales-partners/adminGetPartners — همهٔ همکاران با هر وضعیت +
+   *  موبایل (ادمین می‌بیند) + مشتریان + اعطاها. */
+  async adminGetPartnersV2(): Promise<{ items: AdminPartnerV2RowDto[] }> {
+    const rows = await this.prisma.salesPartnerProfile.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+      include: {
+        user: {
+          select: {
+            id: true,
+            userName: true,
+            firstName: true,
+            lastName: true,
+            isVerified: true,
+            isActive: true,
+            phone: true,
+            avatarUrl: true,
+          },
+        },
+      },
+    });
+
+    const items: AdminPartnerV2RowDto[] = [];
+    for (const r of rows) {
+      const [st, customers, review, accepted, locs, avatar, code] = await Promise.all([
+        this.networkStats([r.user.id]).then((m) => m.get(r.user.id)!),
+        this.customerRows(r.user.id),
+        this.reviewSummary(r.user.id),
+        this.prisma.salesPartnerProposal.count({ where: { partnerId: r.user.id, status: 'accepted' } }),
+        this.locations
+          .getNames(r.provinceId ? [r.provinceId] : [], r.cityId ? [r.cityId] : [])
+          .catch(() => ({ provinces: new Map<number, string>(), cities: new Map<number, string>() })),
+        this.avatarMap([r.user.id]).then((m) => m.get(r.user.id) ?? r.user.avatarUrl ?? null),
+        this.ensureCode(r),
+      ]);
+      const taxon = this.taxonRootOf(r.categoryKey);
+      items.push({
+        code,
+        userName: r.user.userName,
+        name: `${r.user.firstName} ${r.user.lastName}`.trim() || r.user.userName,
+        avatarUrl: avatar,
+        provinceName: r.provinceId ? (locs.provinces.get(r.provinceId) ?? '') : '',
+        cityName: r.cityId ? (locs.cities.get(r.cityId) ?? '') : '',
+        categoryName: r.categoryName ?? taxon?.name ?? '',
+        businessName: r.businessName?.trim() || '',
+        networkCount: st.followers,
+        activeMembers: st.activeMembers,
+        successCount: accepted,
+        ratingAvg: review?.avg ?? null,
+        ratingCount: review?.count ?? 0,
+        experienceYears: r.experienceYears ?? 0,
+        isVerifiedIdentity: r.user.isVerified,
+        phone: r.user.phone,
+        status: this.statusOf(r, st.followers),
+        extraCityIds: r.extraCityIds ?? [],
+        extraCategoryKeys: r.extraCategoryKeys ?? [],
+        customers: customers.items,
+      });
+    }
+    return { items };
+  }
+
+  /** POST /sales-partners/adminSetPartnerStatus — تعلیق/رفع تعلیق (حذف نرم) */
+  async adminSetPartnerStatusV2(dto: AdminSetStatusV2Dto): Promise<{ ok: true }> {
+    const status = (dto.status ?? '').trim().toLowerCase();
+    if (status !== 'active' && status !== 'suspended') {
+      throw AppError.badRequest('وضعیت نامعتبر است.', 'INVALID_STATUS');
+    }
+    const row = await this.prisma.salesPartnerProfile.findFirst({
+      where: { code: (dto.code ?? '').trim() },
+      select: { userId: true },
+    });
+    if (!row) throw AppError.notFound('همکار فروش یافت نشد.');
+    await this.prisma.salesPartnerProfile.update({
+      where: { userId: row.userId },
+      data: { isActive: status === 'active', updatedAt: new Date() },
+    });
+    this.cache.invalidateTag(LIST_TAG);
+    return { ok: true };
+  }
+
+  /** POST /sales-partners/adminGrant — اعطای صنف/شهر بیشتر (پاداش رشد).
+   *  نام‌های تازه به آرایه‌های آزاد v1 هم قرینه می‌شوند (جستجوی v1). */
+  async adminGrantV2(dto: AdminGrantV2Dto): Promise<{ ok: true }> {
+    const row = await this.prisma.salesPartnerProfile.findFirst({
+      where: { code: (dto.code ?? '').trim() },
+    });
+    if (!row) throw AppError.notFound('همکار فروش یافت نشد.');
+
+    const extraCategoryKeys = Array.from(
+      new Set([...(row.extraCategoryKeys ?? []), ...(dto.extraCategoryKeys ?? [])].filter(Boolean)),
+    )
+      .map((k) => k.trim())
+      .filter((k) => this.taxonRootOf(k) != null)
+      .slice(0, 15);
+    const extraCityIds = Array.from(
+      new Set([...(row.extraCityIds ?? []), ...(dto.extraCityIds ?? [])].filter((n) => Number.isFinite(n))),
+    ).slice(0, 30);
+
+    // قرینهٔ v1 — نام‌های تازه به متن آزاد
+    const newCatNames = extraCategoryKeys
+      .map((k) => this.taxonRootOf(k)?.name ?? '')
+      .filter(Boolean)
+      .filter((n) => !(row.specialties ?? []).some((s) => normalizeFa(s) === normalizeFa(n)));
+    const cityNames = await this.cityNames(extraCityIds);
+    const newCityNames = [...cityNames.values()].filter(
+      (n) => !(row.cities ?? []).some((c) => normalizeFa(c) === normalizeFa(n)),
+    );
+
+    await this.prisma.salesPartnerProfile.update({
+      where: { userId: row.userId },
+      data: {
+        extraCategoryKeys,
+        extraCityIds,
+        specialties: [...(row.specialties ?? []), ...newCatNames],
+        cities: [...(row.cities ?? []), ...newCityNames],
+        updatedAt: new Date(),
+      },
+    });
+    this.cache.invalidateTag(LIST_TAG);
+    return { ok: true };
   }
 }

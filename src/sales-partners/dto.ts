@@ -108,3 +108,182 @@ export class RespondProposalDto {
   @IsString()
   action!: string;
 }
+
+// ─── v2 (۳۱-۱۲ شب) — بازطراحی سادهٔ مالک: مشتریان، کد عمومی، یک شهر/صنف ─────
+
+/** کلید عمومی — کد ۵ رقمی همکار (لینک دعوت ?ref= و آدرس پروفایل) */
+export class PartnerCodeDto {
+  @IsString()
+  @Length(4, 12)
+  code!: string;
+}
+
+/** ثبت‌نام همکاری v2 — قاعدهٔ شروع متمرکز: یک شهر + یک صنف */
+export class CreatePartnerV2Dto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  provinceId!: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  cityId!: number;
+
+  /** کلید ریشهٔ تاکسونومی v2 (food/health/…) — فرانت از درخت می‌فرستد */
+  @IsString()
+  @Length(2, 60)
+  categoryKey!: string;
+
+  /** «نام کسب‌وکار» — برند شخصی همکار؛ الزامی (فرانت چک می‌کند) */
+  @IsString()
+  @MinLength(2)
+  @MaxLength(60)
+  businessName!: string;
+
+  /** دربارهٔ من و شبکه‌ام — حداقل ۲۰ حرف (هم‌قاعدهٔ فرانت) */
+  @IsString()
+  @MinLength(10)
+  @MaxLength(1000)
+  about!: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(50)
+  experienceYears?: number;
+
+  /** روش‌های فروش — چیپ‌های فرانت */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  capabilities?: string[];
+}
+
+/** ویرایش بخش‌های آزاد پروفایل v2 — شهر/صنف با ادمین */
+export class UpdatePartnerV2Dto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(60)
+  businessName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(10)
+  @MaxLength(1000)
+  about?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(50)
+  experienceYears?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  capabilities?: string[];
+}
+
+/** توقف/ادامهٔ موقت نمایش در لیست — خودِ همکار */
+export class SetMyStatusV2Dto {
+  /** 'active' | 'paused' */
+  @IsString()
+  status!: string;
+}
+
+/** حذف مشتری از شبکه — توسط همکار (قطع رابطه) */
+export class RemoveCustomerV2Dto {
+  /** userId مشتری (اعضای شبکه = ذخیره‌کنندگان کاتالوگ من) */
+  @IsString()
+  @Length(10, 40)
+  customerId!: string;
+}
+
+/** ارسال پیشنهاد v2 — فروشنده → همکار، با کد عمومی و پورسانتِ متنی */
+export class SendOfferV2Dto {
+  /** کد عمومی همکار گیرنده (به‌جای userName — آدرس/حریم خصوصی v2) */
+  @IsString()
+  @Length(4, 12)
+  partnerCode!: string;
+
+  @IsString()
+  @MinLength(10)
+  @MaxLength(2000)
+  message!: string;
+
+  /** زمینهٔ همکاری — نام صنف (خروجی select درخت در فرانت) */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  categoryName?: string | null;
+
+  /** پورسانت پیشنهادی — متن آزاد («۲۰٪ از هر فاکتور»)؛ توافق نهایی بیرون از آیمچ */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  commissionNote?: string | null;
+}
+
+/** لیست عمومی v2 — فیلتر با «نام» استان/صنف (هم‌قاعدهٔ فرانت) + مرتب‌سازی */
+export class GetListV2Dto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  q?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  provinceName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  categoryName?: string;
+
+  /** 'network' (پیش‌فرض) | 'rating' | 'newest' */
+  @IsOptional()
+  @IsString()
+  sort?: string;
+}
+
+/** ادمین: تغییر وضعیت — تعلیق/رفع تعلیق */
+export class AdminSetStatusV2Dto {
+  @IsString()
+  @Length(4, 12)
+  code!: string;
+
+  /** 'active' | 'suspended' */
+  @IsString()
+  status!: string;
+}
+
+/** ادمین: اعطای صنف/شهر بیشتر — پاداش رشد */
+export class AdminGrantV2Dto {
+  @IsString()
+  @Length(4, 12)
+  code!: string;
+
+  /** کلیدهای ریشهٔ تاکسونومی v2 */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(15)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  extraCategoryKeys?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @Type(() => Number)
+  @IsInt({ each: true })
+  extraCityIds?: number[];
+}

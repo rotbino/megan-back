@@ -1818,6 +1818,11 @@ model SavedCatalog {
   catalog   UserCatalog @relation("SavedCatalogTarget", fields: [catalogId], references: [id], onDelete: Cascade)
   catalogId String      @map("catalog_id") @db.ObjectId
 
+  /// (v2 ۳۱-۱۲) عضویت از طریق لینک دعوت همکار (?ref=کد) هنگام ثبت‌نام؟
+  /// ذخیرهٔ عادی از پروفایل همکار = false/null؛ فقط claimReferral می‌نویسد.
+  /// رکوردهای قدیمی = null → «save» تلقی می‌شوند.
+  viaRef    Boolean? @map("via_ref")
+
   createdAt DateTime @default(now()) @map("created_at")
 
   @@unique([userId, catalogId])
@@ -2376,6 +2381,37 @@ model SalesPartnerProfile {
   /// معرفی خودِ همکار — شبکه، سابقه، شیوهٔ همکاری (اختیاری)
   description String?
 
+  /// ─── فیلدهای v2 (۳۱-۱۲ شب — بازطراحی سادهٔ مالک) ────────────────────────
+  /// همه optional تا رکوردهای v1 دیروز بدون db-push هم سالم خوانده شوند؛
+  /// مقداردهی همیشه صریح در سرویس است (بدون اتکا به default).
+
+  /// کد عمومی ۵ رقمی (۷۰۰۰۱–۹۹۹۹۹) — انتهای لینک دعوت ?ref= و آدرس
+  /// پروفایل /sales-partners/{code}؛ برای رکوردهای v1 = null → ساخت تنبل
+  /// در اولین خواندن/نوشتنِ v2 (ensureCode). یکتایی در سرویس چک می‌شود
+  /// (chance collision ~۰) و با db-push بعدی ایندکس یکتا هم می‌نشیند.
+  code        String? @unique @map("code")
+  /// استان/شهر فعالیت ساخت‌یافته — قاعدهٔ شروع متمرکز: فقط یک شهر
+  provinceId  Int?    @map("province_id")
+  cityId      Int?    @map("city_id")
+  /// صنف تخصصی — کلید ریشهٔ تاکسونومی v2 (food/health/tools/…)؛ نام جدا
+  /// ذخیره می‌شود تا نمایش بدون join با درخت ممکن باشد
+  categoryKey  String? @map("category_key")
+  categoryName String? @map("category_name")
+  /// «نام کسب‌وکار» — برند شخصی همکار (مغازه/پخش/…)؛ جدا از companyName
+  /// پروفایلِ کاربر (آن مال حقوقی است، این برند فروشگاهی همکار)
+  businessName    String? @map("business_name")
+  experienceYears Int?    @map("experience_years")
+  /// روش‌های فروش (چیپ‌های از پیش‌تعیین‌شدهٔ فرانت) — اسناد قدیمی = default []
+  capabilities    String[] @default([])
+  /// توقف موقت نمایش در لیست — توسط خودِ همکار (setMyStatus)
+  paused          Boolean? @map("paused")
+  /// شهرهای اضافهٔ اعطاشده از ادمین (پاداش رشد — قاعدهٔ شروع متمرکز)
+  extraCityIds     Int[]    @default([]) @map("extra_city_ids")
+  /// اصناف اضافهٔ اعطاشده از ادمین — کلیدهای ریشهٔ تاکسونومی v2
+  extraCategoryKeys String[] @default([]) @map("extra_category_keys")
+  /// لحظهٔ عبور از آستانهٔ ۱۰ مشتری (فعال‌سازی خودکار) — صرفاً گزارشی
+  activatedAt DateTime? @map("activated_at")
+
   /// حذف نرم توسط ادمین (پیش‌دستی برای آینده) — لیست عمومی فقط فعال‌ها
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at")
@@ -2400,6 +2436,9 @@ model SalesPartnerProposal {
   subject    String?
   /// درصد پورسانت پیشنهادی (اختیاری، ۱ تا ۱۰۰)
   commission Int?
+  /// (v2) پورسانت پیشنهادی به‌صورت متن آزاد («۲۰٪ از هر فاکتور») — فرانت v2
+  /// فقط همین را می‌گیرد؛ توافق نهایی بیرون از آیمچ است
+  commissionNote String? @map("commission_note")
   /// متن پیشنهاد — شرایط، کالاها، انتظارات
   message    String
 
