@@ -11,6 +11,11 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ObjectId } from 'mongodb';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const DB = 'imach_dev';
 const PORT = 4000;
@@ -90,15 +95,30 @@ const userDoc = (o) => ({
   updated_at: now,
 });
 
-// ─── مکان‌ها ─────────────────────────────────────────────────────────────
-await db.collection('Location').insertMany([
-  { _id: 'province:8', buskool_id: 8, type: 'province', parent_id: null, name: 'همدان', en_name: null, latitude: null, longitude: null, is_active: true },
-  { _id: 'city:777', buskool_id: 777, type: 'city', parent_id: 'province:8', name: 'همدان', en_name: null, latitude: null, longitude: null, is_active: true },
-  { _id: 'city:778', buskool_id: 778, type: 'city', parent_id: 'province:8', name: 'ملایر', en_name: null, latitude: null, longitude: null, is_active: true },
-  { _id: 'province:1', buskool_id: 1, type: 'province', parent_id: null, name: 'تهران', en_name: null, latitude: null, longitude: null, is_active: true },
-  { _id: 'city:101', buskool_id: 101, type: 'city', parent_id: 'province:1', name: 'تهران', en_name: null, latitude: null, longitude: null, is_active: true },
-  { _id: 'city:102', buskool_id: 102, type: 'city', parent_id: 'province:1', name: 'کرج', en_name: null, latitude: null, longitude: null, is_active: true },
-]);
+// ─── مکان‌ها — دیتاست واقعی پاسکال (۳۱ استان + ۴۷۴ شهر؛ ۰۲-۰۱ تک‌کادر
+//      جستجوی شهر باید با دادهٔ واقعیِ پروداکشن تست شود) ───────────────
+const DATA_DIR = join(__dirname, 'data');
+const readJson = (name) => JSON.parse(readFileSync(join(DATA_DIR, name), 'utf8'));
+{
+  const provinces = readJson('provinces.json');
+  const cities = readJson('cities.json');
+  const locDocs = [
+    ...provinces.map((p) => ({
+      _id: `province:${p.id}`, buskool_id: p.id, type: 'province', parent_id: null,
+      name: (p.province_name ?? '').trim(), en_name: p.province_en_name ?? null,
+      latitude: p.latitude != null ? Number(p.latitude) : null,
+      longitude: p.longitude != null ? Number(p.longitude) : null, is_active: true,
+    })),
+    ...cities.map((c) => ({
+      _id: `city:${c.id}`, buskool_id: c.id, type: 'city', parent_id: `province:${c.province_id}`,
+      name: (c.city_name ?? '').trim(), en_name: c.city_en_name ?? null,
+      latitude: c.latitude != null ? Number(c.latitude) : null,
+      longitude: c.longitude != null ? Number(c.longitude) : null, is_active: true,
+    })),
+  ];
+  await db.collection('Location').insertMany(locDocs);
+  console.log(`  Location: ${locDocs.length} سند واقعی (همان دیتاست پرود)`);
+}
 
 // ─── همکاران فروش ────────────────────────────────────────────────────────
 const maryam = new ObjectId();
@@ -109,13 +129,13 @@ const yaser = new ObjectId();
 const choco = new ObjectId();
 
 for (const u of [
-  userDoc({ _id: maryam, phone: '09120000001', userName: 'maryamhmd', firstName: 'مریم', lastName: 'احمدی', isVerified: true, isSeller: true, isBuyer: false, cityId: 777, provinceId: 8, profile: { companyName: 'پخشیه مریم', businessCategory: 'لوازم آرایشی' }, createdAt: new Date('2023-03-15'), pakage: 2 }),
-  userDoc({ _id: ali, phone: '09120000055', userName: 'alibiz', firstName: 'علی', lastName: 'رضایی', isVerified: true, isSeller: true, isBuyer: false, cityId: 101, provinceId: 1, profile: { companyName: 'پخش البرز علی', businessCategory: 'مواد غذایی' }, createdAt: new Date('2024-01-10') }),
-  userDoc({ _id: sara, phone: '09120000077', userName: 'sarahm', firstName: 'سارا', lastName: 'موسوی', isVerified: false, isSeller: true, isBuyer: false, cityId: 102, provinceId: 1, profile: { companyName: 'خانهٔ پوشاک سارا', businessCategory: 'پوشاک' }, createdAt: new Date('2024-09-01') }),
-  userDoc({ _id: hassan, phone: '09120000088', userName: 'hassannori', firstName: 'حسن', lastName: 'نوری', isVerified: false, isSeller: true, isBuyer: false, cityId: 777, provinceId: 8, profile: { companyName: 'یدک‌پویا', businessCategory: 'قطعات یدکی' }, createdAt: new Date('2025-06-20') }),
+  userDoc({ _id: maryam, phone: '09120000001', userName: 'maryamhmd', firstName: 'مریم', lastName: 'احمدی', isVerified: true, isSeller: true, isBuyer: false, cityId: 427, provinceId: 30, profile: { companyName: 'پخشیه مریم', businessCategory: 'لوازم آرایشی' }, createdAt: new Date('2023-03-15'), pakage: 2 }),
+  userDoc({ _id: ali, phone: '09120000055', userName: 'alibiz', firstName: 'علی', lastName: 'رضایی', isVerified: true, isSeller: true, isBuyer: false, cityId: 87, provinceId: 8, profile: { companyName: 'پخش البرز علی', businessCategory: 'مواد غذایی' }, createdAt: new Date('2024-01-10') }),
+  userDoc({ _id: sara, phone: '09120000077', userName: 'sarahm', firstName: 'سارا', lastName: 'موسوی', isVerified: false, isSeller: true, isBuyer: false, cityId: 66, provinceId: 5, profile: { companyName: 'خانهٔ پوشاک سارا', businessCategory: 'پوشاک' }, createdAt: new Date('2024-09-01') }),
+  userDoc({ _id: hassan, phone: '09120000088', userName: 'hassannori', firstName: 'حسن', lastName: 'نوری', isVerified: false, isSeller: true, isBuyer: false, cityId: 427, provinceId: 30, profile: { companyName: 'یدک‌پویا', businessCategory: 'قطعات یدکی' }, createdAt: new Date('2025-06-20') }),
   // فروشندگان پیشنهاددهنده
-  userDoc({ _id: yaser, phone: '09120000099', userName: 'yascos', firstName: 'یاسر', lastName: 'کریمی', isVerified: true, isSeller: true, isBuyer: false, cityId: 101, provinceId: 1, profile: { companyName: 'تولیدی یاس', businessCategory: 'لوازم آرایشی' }, createdAt: new Date('2022-11-05'), pakage: 3 }),
-  userDoc({ _id: choco, phone: '09120000033', userName: 'mehrfact', firstName: 'مهدی', lastName: 'شریفی', isVerified: true, isSeller: true, isBuyer: false, cityId: 101, provinceId: 1, profile: { companyName: 'کارخانهٔ شکلات مهر', businessCategory: 'مواد غذایی' }, createdAt: new Date('2023-08-12'), pakage: 1 }),
+  userDoc({ _id: yaser, phone: '09120000099', userName: 'yascos', firstName: 'یاسر', lastName: 'کریمی', isVerified: true, isSeller: true, isBuyer: false, cityId: 87, provinceId: 8, profile: { companyName: 'تولیدی یاس', businessCategory: 'لوازم آرایشی' }, createdAt: new Date('2022-11-05'), pakage: 3 }),
+  userDoc({ _id: choco, phone: '09120000033', userName: 'mehrfact', firstName: 'مهدی', lastName: 'شریفی', isVerified: true, isSeller: true, isBuyer: false, cityId: 87, provinceId: 8, profile: { companyName: 'کارخانهٔ شکلات مهر', businessCategory: 'مواد غذایی' }, createdAt: new Date('2023-08-12'), pakage: 1 }),
 ]) {
   await db.collection('User').insertOne(u);
 }
@@ -138,7 +158,7 @@ const buyers = [];
 for (let i = 0; i < 60; i++) {
   const id = new ObjectId();
   const name = `${BIZ_A[i % BIZ_A.length].replace('%', '')} ${BIZ_B[(i * 5 + 3) % BIZ_B.length]}`;
-  const cityId = i % 3 === 0 ? 777 : i % 3 === 1 ? 101 : 102;
+  const cityId = i % 3 === 0 ? 427 : i % 3 === 1 ? 87 : 66;
   await db.collection('User').insertOne(
     userDoc({
       _id: id,
