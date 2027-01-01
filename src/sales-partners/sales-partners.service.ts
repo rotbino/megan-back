@@ -5,10 +5,13 @@ import { AppError } from '../common/errors/app-error';
 import { LocationsService } from '../locations/locations.service';
 import { normalizeFa, tokenizeSearch } from '../common/search-fa';
 import { TAXONOMY_V2_ROOTS } from '../admin/ads-report/taxonomy-v2';
+import { SiteSettingsService } from '../site-settings/site-settings.service';
+import { normSalesPartner } from '../site-settings/billing';
 import type { AuthUser } from '../common/guards';
 import type {
   AdminGrantV2Dto,
   AdminSetStatusV2Dto,
+  AdminPartnerSettingsDto,
   CreatePartnerV2Dto,
   GetListDto,
   GetListV2Dto,
@@ -40,7 +43,10 @@ import type {
  *    دیده می‌شود).
  */
 
-/** حداقل اعضای شبکه برای درج در لیست عمومی (خواستهٔ مالک: ۱۰ خریدار) */
+/** حداقل اعضای شبکه برای درج در لیست عمومی — v1 (موقت) هنوز همین ثابت را
+ *  می‌خواند. v2 از تنظیمات ادمین می‌خواند: SiteSetting.data.salesPartner.
+ *  minToList (پیش‌فرض ۰ از ۰۲-۰۱؛ قبلاً ۱۰ hardcode بود — خواستهٔ مالک:
+ *  «محدودیت نمایش برو توی صفحه ادمین، پیش‌فرض صفر»). */
 export const MIN_FOLLOWERS_TO_LIST = 10;
 
 const SPECIALTIES_MAX = 6;
@@ -177,8 +183,16 @@ export interface PartnerProposalRowDto {
 /** وضعیت همکار v2 — building: زیر آستانه؛ active: در لیست؛ paused: توقف خودخواسته؛ suspended: تعلیق ادمین */
 export type PartnerStatusV2 = 'building' | 'active' | 'paused' | 'suspended';
 
+/** تنظیمات همکاری از ادمین — همراه پاسخ‌های v2 برای نمایش پویا در فرانت */
+export interface PartnerSettingsV2Dto {
+  /** حداقل مشتری برای درج در لیست عمومی — ۰ = همه */
+  minToList: number;
+}
+
 /** پروفایل کامل همکار — پنل خودش (getMineV2/createV2/updateV2/setMyStatusV2) */
 export interface PartnerProfileV2Dto {
+  /** حداقل مشتری برای فعال‌سازی/درج در لیست — از تنظیمات ادمین (۰۲-۰۱) */
+  minToList: number;
   code: string;
   userName: string;
   name: string;
@@ -256,6 +270,8 @@ export interface PartnerPublicV2Dto extends PartnerCardV2Dto {
   capabilities: string[];
   createdAt: string;
   status: PartnerStatusV2;
+  /** حداقل مشتری برای درج در لیست — از تنظیمات ادمین (۰۲-۰۱) */
+  minToList: number;
   networkBreakdown: { label: string; count: number }[];
 }
 
@@ -307,7 +323,15 @@ export class SalesPartnersService {
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
     private readonly locations: LocationsService,
+    private readonly settings: SiteSettingsService,
   ) {}
+
+  /** آستانهٔ فعال‌سازی/درج در لیست — از سند SiteSetting (کش ۱۵ثانیه‌ای سرویس
+   *  تنظیمات)؛ ۰ تا ۱۰۰٬۰۰۰. پیش‌فرض ۰ (خواستهٔ مالک ۰۲-۰۱). */
+  private async minToList(): Promise<number> {
+    const cfg = await this.settings.getBilling().catch(() => null);
+    return normSalesPartner(cfg?.salesPartner).minToList;
+  }
 
   // ─── لیست عمومی — /partners (عمومی، جستجوی صنف/شهر/نام) ─────────────────
 
@@ -867,11 +891,11 @@ export class SalesPartnersService {
     return TAXONOMY_V2_ROOTS.find((r) => r.key === key) ?? null;
   }
 
-  /** وضعیت محاسبه‌شدهٔ همکار از روی رکورد و شمار مشتریان */
-  private statusOf(row: PartnerRowLike, followers: number): PartnerStatusV2 {
+  /** وضعیت محاسبه‌شدهٔ همکار از روی رکورد و شمار مشتریان — آستانه از ادمین */
+  private statusOf(row: PartnerRowLike, followers: number, minToList: number): PartnerStatusV2 {
     if (!row.isActive) return 'suspended';
     if (row.paused === true) return 'paused';
-    return followers >= MIN_FOLLOWERS_TO_LIST ? 'active' : 'building';
+    return followers >= minToList ? 'active' : 'building';
   }
 
   /** کد عمومی — ساخت تنبل برای رکوردهای v1 (بدون کد) با چک یکتایی در سرویس */
@@ -896,8 +920,8 @@ export class SalesPartnersService {
   }
 
   /** مهر فعال‌سازی — عبور از آستانه / بازگشت زیر آستانه (فقط گزارشی) */
-  private async syncActivation(row: PartnerRowLike, followers: number): Promise<void> {
-    const crossing = followers >= MIN_FOLLOWERS_TO_LIST;
+  private async syncActivation(row: PartnerRowLike, followers: number, minToList: number): Promise<void> {
+    const crossing = followers >= minToList;
     const patch =
       crossing && !row.activatedAt && row.isActive && row.paused !== true
         ? { activatedAt: new Date() }
@@ -915,6 +939,7 @@ export class SalesPartnersService {
     row: PartnerRowLike,
     user: PartnerUserLike,
     followers: number,
+    minToList: number,
   ): Promise<PartnerProfileV2Dto> {
     const [code, locs, avatar] = await Promise.all([
       this.ensureCode(row),
@@ -925,6 +950,7 @@ export class SalesPartnersService {
     ]);
     const taxon = this.taxonRootOf(row.categoryKey);
     return {
+      minToList,
       code,
       userName: user.userName,
       name: `${user.firstName} ${user.lastName}`.trim() || user.userName,
@@ -941,7 +967,7 @@ export class SalesPartnersService {
       about: row.description?.trim() || '',
       experienceYears: row.experienceYears ?? 0,
       capabilities: row.capabilities ?? [],
-      status: this.statusOf(row, followers),
+      status: this.statusOf(row, followers, minToList),
       createdAt: fmtDate(row.createdAt),
       activatedAt: row.activatedAt ? fmtDate(row.activatedAt) : null,
       extraCityIds: row.extraCityIds ?? [],
@@ -977,9 +1003,12 @@ export class SalesPartnersService {
   async getMineV2(user: AuthUser): Promise<{ profile: PartnerProfileV2Dto | null }> {
     const mine = await this.myRow(user.id);
     if (!mine || !mine.row.categoryKey) return { profile: null };
-    const st = await this.networkStats([user.id]).then((m) => m.get(user.id)!);
-    await this.syncActivation(mine.row, st.followers);
-    const profile = await this.toProfileDto(mine.row, mine.user, st.followers);
+    const [st, minToList] = await Promise.all([
+      this.networkStats([user.id]).then((m) => m.get(user.id)!),
+      this.minToList(),
+    ]);
+    await this.syncActivation(mine.row, st.followers, minToList);
+    const profile = await this.toProfileDto(mine.row, mine.user, st.followers, minToList);
     return { profile };
   }
 
@@ -1381,9 +1410,10 @@ export class SalesPartnersService {
     };
   }
 
-  /** POST /sales-partners/getListV2 — لیست عمومی؛ فقط «فعال»‌ها (آستانه ۱۰
-   *  + بدون توقف + بدون تعلیق). فیلتر با نام استان/صنف (فرانت v2 نام
-   *  می‌فرستد) + جستجوی توکنی همان موتور + سورت شبکه/امتیاز/تازه. */
+  /** POST /sales-partners/getListV2 — لیست عمومی؛ فقط «فعال»‌ها (آستانه از
+   *  تنظیمات ادمین — پیش‌فرض ۰ یعنی همهٔ ثبت‌نام‌شده‌ها + بدون توقف + بدون
+   *  تعلیق). فیلتر با نام استان/صنف (فرانت v2 نام می‌فرستد) + جستجوی توکنی
+   *  همان موتور + سورت شبکه/امتیاز/تازه. */
   async getListV2(dto: GetListV2Dto, viewer: AuthUser | null): Promise<{ items: PartnerCardV2Dto[] }> {
     const q = (dto.q ?? '').trim();
     const sort = (dto.sort ?? 'network').trim().toLowerCase();
@@ -1416,6 +1446,7 @@ export class SalesPartnersService {
     categoryName: string,
     sort: string,
   ): Promise<PartnerCardV2Dto[]> {
+    const minToList = await this.minToList();
     const rows = await this.prisma.salesPartnerProfile.findMany({
       where: { isActive: true },
       include: {
@@ -1457,7 +1488,7 @@ export class SalesPartnersService {
     const cards: PartnerCardV2Dto[] = [];
     for (const r of candidates) {
       const st = stats.get(r.user.id);
-      if (!st || st.followers < MIN_FOLLOWERS_TO_LIST) continue; // هنوز «در حال ساخت شبکه»
+      if (!st || st.followers < minToList) continue; // هنوز «در حال ساخت شبکه»
       const review = await this.reviewSummary(r.user.id);
       cards.push(
         await this.cardOf(r, r.user, {
@@ -1522,7 +1553,7 @@ export class SalesPartnersService {
     });
     if (!row || !row.user.isActive) return null;
 
-    const [st, members, review, acceptedProposals, taxon, locs, avatar] = await Promise.all([
+    const [st, members, review, acceptedProposals, taxon, locs, avatar, minToList] = await Promise.all([
       this.networkStats([row.user.id]).then((m) => m.get(row.user.id)!),
       this.customerRows(row.user.id),
       this.reviewSummary(row.user.id),
@@ -1532,6 +1563,7 @@ export class SalesPartnersService {
         .getNames(row.provinceId ? [row.provinceId] : [], row.cityId ? [row.cityId] : [])
         .catch(() => ({ provinces: new Map<number, string>(), cities: new Map<number, string>() })),
       this.avatarMap([row.user.id]).then((m) => m.get(row.user.id) ?? row.user.avatarUrl ?? null),
+      this.minToList(),
     ]);
 
     // تفکیک شبکه بر اساس صنف کسب‌وکار مشتریان (الگوی دموی مالک)
@@ -1561,7 +1593,8 @@ export class SalesPartnersService {
       about: row.description?.trim() || '',
       capabilities: row.capabilities ?? [],
       createdAt: fmtDate(row.createdAt),
-      status: this.statusOf(row, st.followers),
+      status: this.statusOf(row, st.followers, minToList),
+      minToList,
       networkBreakdown,
     };
     return profile;
@@ -1570,8 +1603,12 @@ export class SalesPartnersService {
   // ─── ادمین v2 — /admin/sales-partners (توکن ادمین، نه کاربر) ─────────────
 
   /** POST /sales-partners/adminGetPartners — همهٔ همکاران با هر وضعیت +
-   *  موبایل (ادمین می‌بیند) + مشتریان + اعطاها. */
-  async adminGetPartnersV2(): Promise<{ items: AdminPartnerV2RowDto[] }> {
+   *  موبایل (ادمین می‌بیند) + مشتریان + اعطاها + تنظیمات نمایش (minToList). */
+  async adminGetPartnersV2(): Promise<{
+    items: AdminPartnerV2RowDto[];
+    settings: PartnerSettingsV2Dto;
+  }> {
+    const minToList = await this.minToList();
     const rows = await this.prisma.salesPartnerProfile.findMany({
       orderBy: { createdAt: 'desc' },
       take: 500,
@@ -1622,13 +1659,28 @@ export class SalesPartnersService {
         experienceYears: r.experienceYears ?? 0,
         isVerifiedIdentity: r.user.isVerified,
         phone: r.user.phone,
-        status: this.statusOf(r, st.followers),
+        status: this.statusOf(r, st.followers, minToList),
         extraCityIds: r.extraCityIds ?? [],
         extraCategoryKeys: r.extraCategoryKeys ?? [],
         customers: customers.items,
       });
     }
-    return { items };
+    return { items, settings: { minToList } };
+  }
+
+  /** POST /sales-partners/adminSetPartnerSettings — حداقل مشتری برای درج در
+   *  لیست عمومی (خواستهٔ مالک ۰۲-۰۱: از کد به پنل ادمین؛ پیش‌فرض ۰). فقط
+   *  کلید salesPartner سند SiteSetting لمس می‌شود — بقیهٔ پیکربندی صورتحساب
+   *  دست‌نخورده می‌ماند؛ کش لیست ۶۰ثانیه‌ای هم‌زمان بیات می‌شود. */
+  async adminSetPartnerSettingsV2(
+    adminId: string,
+    dto: AdminPartnerSettingsDto,
+  ): Promise<{ ok: true; settings: PartnerSettingsV2Dto }> {
+    const cur = await this.settings.getBilling();
+    const salesPartner = normSalesPartner({ minToList: dto.minToList });
+    await this.settings.updateBilling({ ...cur, salesPartner }, adminId);
+    this.cache.invalidateTag(LIST_TAG);
+    return { ok: true, settings: salesPartner };
   }
 
   /** POST /sales-partners/adminSetPartnerStatus — تعلیق/رفع تعلیق (حذف نرم) */

@@ -3,12 +3,14 @@ import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard, OptionalJwtAuthGuard } from '../common/guards';
 import { AdminJwtAuthGuard } from '../admin/admin-auth/admin-jwt.guard';
+import { AdminId } from '../admin/admin-auth/admin-auth.controller';
 import { CurrentUser, MaybeCurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/guards';
 import { ok } from '../common/api-response';
 import { SalesPartnersService } from './sales-partners.service';
 import {
   AdminGrantV2Dto,
+  AdminPartnerSettingsDto,
   AdminSetStatusV2Dto,
   CreatePartnerV2Dto,
   GetListDto,
@@ -216,6 +218,17 @@ export class SalesPartnersController {
   @ApiOperation({ summary: 'v2 — ادمین: همهٔ همکاران + موبایل + شبکه + وضعیت' })
   async adminGetPartners() {
     return ok(await this.partners.adminGetPartnersV2());
+  }
+
+  @UseGuards(AdminJwtAuthGuard)
+  @ApiBearerAuth()
+  @Post('adminSetPartnerSettings')
+  @ApiOperation({ summary: 'v2 — ادمین: حداقل مشتری برای درج در لیست عمومی (پیش‌فرض ۰)' })
+  async adminSetPartnerSettings(@AdminId() adminId: string, @Body() dto: AdminPartnerSettingsDto) {
+    return ok(
+      await this.partners.adminSetPartnerSettingsV2(adminId, dto),
+      'تنظیمات نمایش همکاران فروش ذخیره شد.',
+    );
   }
 
   @UseGuards(AdminJwtAuthGuard)

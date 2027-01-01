@@ -287,3 +287,14 @@ export class AdminGrantV2Dto {
   @IsInt({ each: true })
   extraCityIds?: number[];
 }
+
+/** ادمین: تنظیمات نمایش همکاران (۰۲-۰۱) — آستانهٔ درج در لیست عمومی */
+export class AdminPartnerSettingsDto {
+  /** حداقل شمار مشتری شبکه برای درج در لیست — ۰ = همهٔ ثبت‌نام‌شده‌ها */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(100_000)
+  minToList?: number;
+}

@@ -39,15 +39,26 @@ export interface GroupSendConfig {
   perRecipientPrice: number;
 }
 
+/** همکار فروش — تنظیمات نقش سوم (۰۲-۰۱ خواستهٔ مالک: آستانه از کد به ادمین) */
+export interface SalesPartnerConfig {
+  /** حداقل شمار مشتری شبکه برای فعال‌شدن پروفایل و درج در لیست عمومی.
+   *  ۰ = همهٔ همکارانِ ثبت‌شده بلافاصله در لیست می‌آیند (پیش‌فرض فعلی)؛
+   *  تا ۰۲-۰۱ این عدد hardcode ۱۰ بود. */
+  minToList: number;
+}
+
 /** کل پیکربندی صورتحساب — شکل JSON در SiteSetting.data */
 export interface BillingConfig {
   chargePackages: ChargePackageRow[];
   customCharge: CustomChargeRules;
   ladder: LadderConfig;
   groupSend: GroupSendConfig;
+  salesPartner: SalesPartnerConfig;
 }
 
-/** پیش‌فرض‌ها — عین مقادیر hardcode قبلی (مهاجرت بدون تغییر رفتار) */
+/** پیش‌فرض‌ها — عین مقادیر hardcode قبلی (مهاجرت بدون تغییر رفتار).
+ *  salesPartner.minToList = ۰ (خواستهٔ ۰۲-۰۱): همکار تازه‌ثبت‌نام بدون شبکه هم
+ *  در لیست عمومی دیده می‌شود؛ ادمین هر وقت خواست عدد را بالا ببرد. */
 export const DEFAULT_BILLING: BillingConfig = {
   chargePackages: [
     { key: 'p100', amount: 100_000, bonusPercent: 0 },
@@ -63,6 +74,7 @@ export const DEFAULT_BILLING: BillingConfig = {
   },
   ladder: { monthlyPrice: 50_000, maxMonths: 4 },
   groupSend: { perRecipientPrice: 5_000 },
+  salesPartner: { minToList: 0 },
 };
 
 /** درصد شارژ اضافه مبلغ دلخواه — از پله‌های پیکربندی‌شده (dynamic) */
@@ -154,6 +166,14 @@ function normGroupSend(raw: unknown): GroupSendConfig {
   };
 }
 
+/** نرمال‌سازی تنظیمات همکار فروش — اسناد قدیمیِ بدون این کلید → پیش‌فرض ۰ */
+export function normSalesPartner(raw: unknown): SalesPartnerConfig {
+  const d = DEFAULT_BILLING.salesPartner;
+  if (!raw || typeof raw !== 'object') return d;
+  const o = raw as Record<string, unknown>;
+  return { minToList: toInt(o.minToList, d.minToList, 0, 100_000) };
+}
+
 /** اعتبارسنجی + نرمال‌سازی کل پیکربندی — ورودی ادمین هرگز خام ذخیره نمی‌شود */
 export function normalizeBilling(raw: unknown): BillingConfig {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
@@ -162,6 +182,7 @@ export function normalizeBilling(raw: unknown): BillingConfig {
     customCharge: normCustomCharge(o.customCharge),
     ladder: normLadder(o.ladder),
     groupSend: normGroupSend(o.groupSend),
+    salesPartner: normSalesPartner(o.salesPartner),
   };
 }
 
